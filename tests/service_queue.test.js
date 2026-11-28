@@ -180,9 +180,12 @@ test('playNext after the queue was played to its end: the item becomes the queue
     try {
         await h.req({ cmd: 'play', tracks: [1, 2], index: 1 });
         await until(() => st(h).then((x) => x.state === 'idle'), 8000, 'the queue played to its end');
+        const k = h.spawns.length;
         assert.deepStrictEqual(await h.req({ cmd: 'playNext', itemId: 8 }), { id: 1, ok: true, queueLength: 1 });
-        const p = await until(() => st(h).then((x) => x.state === 'playing' && x), 8000, 'playing');
-        assert.strictEqual(p.track.id, 8); assert.strictEqual(p.queueIndex, 0);
+        await until(() => h.spawns.length > k, 3000, 'a player');
+        assert.strictEqual(spawnId(h.spawns[k]), 8);
+        const q = await h.req({ cmd: 'queue' });
+        assert.deepStrictEqual(ids(q), ['8']); assert.strictEqual(q.index, 0);
     } finally { await h.close(); await files.close(); }
 });
 

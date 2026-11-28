@@ -21,6 +21,15 @@
  *                           paused. At the track's end or past it: the next track. A video starts again at the HLS
  *                           segment holding the position (baseMs -> MGU_BASE_MS: that segment's start).
  *   pb.restore(queue)       a queue from queue.json: idle, ready for resume
+ *   pb.playOrder()          { order: [queue indexes in play order], index: the playing one's place in it (-1: none) }.
+ *                           The one place the play order is read (F3); today the stored order. F2 (shuffle) gives
+ *                           its own order here
+ *   pb.page(offset, limit)  the queue in play order: { total, index, offset, items: [{ id, kind }] } (contract 5,
+ *                           `queue`; the service describes each item)
+ *   pb.jump(i) -> false     past the end or an empty queue. Plays the play order's item i at once, from its start (no
+ *                           skip wait: one deliberate choice, not a run of presses)
+ *   pb.playNext(id, kind) -> the queue's new length; the item right after the one playing (the newest first); an
+ *                           empty queue, or one played to its end: [item], played. A full queue (MAX_QUEUE): bad-request
  *   pb.status()             the contract's status.player (plus `skipped`: the tracks passed over, and why; `video`:
  *                           the picture { file, width, height } once the video player says it is open, else null)
  *   pb.active()             loading, playing, buffering or paused
@@ -49,6 +58,7 @@ const PLAYLIST_TRIES = 3;
 const PLAYLIST_MAX_BYTES = 1024 * 1024;
 const DEFAULT_VIDEO_HEIGHT = 720;
 const ACTIVE = ['loading', 'playing', 'buffering', 'paused'];
+const MAX_QUEUE = 1000;                  // play's limit; playNext past it is refused
 
 function codeError(code, message) { const e = new Error(message || code); e.code = code; return e; }
 /** seconds for the log: at most one decimal */
@@ -71,6 +81,7 @@ function createPlayback(opts) {
     let cur = null;                       // the track being played: see startTrack
     let idle = { state: 'idle', error: null };   // what status says when nothing plays
     let skipped = [];
+    let ended = false;                    // the queue was played to its end (playNext then starts a new one)
     let killChain = Promise.resolve();   // a new player starts once every one before it has ended (the sound device)
     const pl = { running: 0, exits: 0, lastExit: null };
 
@@ -117,6 +128,7 @@ function createPlayback(opts) {
             quality: f.quality || null, url: null, codec: null, said: false, error: null, player: null, stream: null, timer: null, paused: !!f.paused, over: false, ended: false, playerError: null,
             hls: null, video: null, decoder: null, begun: false };
         cur = c;
+        ended = false;
         idle = { state: 'idle', error: null };
         saveQueue();
         return c;
@@ -202,6 +214,7 @@ function createPlayback(opts) {
         if (c.index + 1 < tracks.length) return startTrack(c.index + 1, 'queue', from);
         log('queue: the last track is over');
         endTrack(c);
+        ended = true;
         cur = null;
         idle = { state: 'idle', error: null };
         saveQueue();
@@ -519,6 +532,39 @@ function createPlayback(opts) {
         idle = { state: 'idle', error: null };
         saveQueue();
     }
+    /* ---------- the queue in play order (contract 5: queue, jump, playNext) ---------- */
+    /** the play order: the queue's indexes as they play, and where the playing one is in it (F2 replaces this body) */
+    function playOrder() {
+        return { order: tracks.map((t, i) => i), index: tracks.length ? index : -1 };
+    }
+    function page(offset, limit) {
+        const po = playOrder(), off = Math.max(0, offset || 0), lim = Math.max(0, limit || 0);
+        return { total: po.order.length, index: po.index, offset: off,
+            items: po.order.slice(off, off + lim).map((i) => ({ id: tracks[i], kind: kindAt(i) })) };
+    }
+    function jump(i) {
+        const po = playOrder();
+        if (!(i >= 0 && i < po.order.length)) return false;
+        skipped = [];
+        startTrack(po.order[i], 'jump');
+        return true;
+    }
+    function playNext(id, kind) {
+        const k = kind === 'video' ? 'video' : 'track';
+        if (!tracks.length || (ended && !cur)) {
+            log('play next: ' + k + ' ' + id + ', a new queue');
+            play([id], 0, [k]);
+            return 1;
+        }
+        if (tracks.length >= MAX_QUEUE) throw codeError('bad-request', 'the queue is full (' + MAX_QUEUE + ')');
+        const at = Math.max(0, index) + 1;
+        tracks.splice(at, 0, id);
+        kinds.splice(at, 0, k);
+        log('play next: ' + k + ' ' + id + ' (' + (at + 1) + ' of ' + tracks.length + ')');
+        saveQueue();
+        return tracks.length;
+    }
+
     function restore(q) {
         if (!q || !Array.isArray(q.tracks)) return;
         tracks = q.tracks.slice();
@@ -549,7 +595,8 @@ function createPlayback(opts) {
         active: () => !!(cur && ACTIVE.indexOf(cur.state) >= 0),
         players: () => ({ running: pl.running > 0, exits: pl.exits, lastExit: pl.lastExit }),
         queue: () => ({ tracks: tracks.slice(), index: index, position: cur ? cur.position : 0 }),
+        playOrder: playOrder, page: page, jump: jump, playNext: playNext,
     };
 }
 
-module.exports = { createPlayback: createPlayback, codeError: codeError, SKIP_WAIT_MS: SKIP_WAIT_MS };
+module.exports = { createPlayback: createPlayback, codeError: codeError, SKIP_WAIT_MS: SKIP_WAIT_MS, MAX_QUEUE: MAX_QUEUE };

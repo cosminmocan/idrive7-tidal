@@ -33,6 +33,7 @@ const path = require('path');
 const { createState, rmrf } = require('./state');
 const { createClientLink } = require('./client');
 const { createPlayback } = require('./playback');
+const QI = require('./queueitems');
 const { createPlayerProcess } = require('./player');
 const { createLog } = require('./log');
 
@@ -51,7 +52,8 @@ const TICK_MS = 5000;
 const NET_UID = 13150;    // component.json "uids": the only uid of this tool mgu-uplink routes
 
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
-    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit'];
+    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit',
+    'queue', 'jump', 'playNext'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -87,6 +89,10 @@ const PARAMS = {
     prefs: (r) => (r.quality === undefined || QUALITIES.indexOf(r.quality) >= 0) && (r.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(r.videoHeight) >= 0),
     seek: (r) => typeof r.position === 'number' && isFinite(r.position) && r.position >= 0,
     log: (r) => r.lines === undefined || (isInt(r.lines) && r.lines >= 1 && r.lines <= 200),
+    // contract 5 (F3): the queue
+    queue: paging,
+    jump: (r) => isInt(r.index) && r.index >= 0 && r.index < 1000,
+    playNext: (r) => isInt(r.itemId) && r.itemId >= 1 && (r.kind === undefined || KINDS.indexOf(r.kind) >= 0),
 };
 /** the request's id (or null), and whether it is a valid request */
 function check(r) {
@@ -368,6 +374,16 @@ function createService(opts) {
             return { prefs: prefsOut() };
         },
         log: (r) => ({ lines: lg.lines(r.lines) }),
+        // contract 5 (F3): the queue in play order (queueitems.js describes its items; TIDAL is not asked), a jump in
+        // it, an item put right after the one playing (looked up once when the service has not seen it: not-found)
+        queue: (r) => QI.answer(pb.page(r.offset || 0, r.limit || 50), (id, kind) => tracks.get(keyOf(kind, id)) || null),
+        jump: (r) => { needLogin(); if (!pb.jump(r.index)) throw codeError('bad-request', 'no item ' + r.index + ' in the queue'); return {}; },
+        playNext: (r) => {
+            needLogin();
+            const kind = r.kind || 'track';
+            return QI.confirm(r.itemId, kind, { known: (id, k) => tracks.get(keyOf(k, id)), lookUp: (id, k) => tidal[k](id), remember: remember })
+                .then(() => ({ queueLength: pb.playNext(r.itemId, kind) }));
+        },
         exit: () => { log('exit: asked by the app'); setTimeout(() => stop(0), 50); return {}; },
     };
     Object.keys(lists).forEach((k) => { handlers[k] = list; });
