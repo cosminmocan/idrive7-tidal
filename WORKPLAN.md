@@ -25,7 +25,7 @@ has not seen the earlier discussion can pick up any task.
 ### Resume here (next session)
 
 **Now: video (V1), the owner's go 2026-11-28:** build, commit, push, until it works; the picture also while driving,
-with a setting "Picture only while parked" (off by default). V0 (contract 4), V1a (`tidal-video`), V1b (service + TIDAL module), V1c (app) and V1d (`make e2e` 15/15 three
+with a setting "Picture only while parked" (off by default then; on by default from P0, 2026-11-29). V0 (contract 4), V1a (`tidal-video`), V1b (service + TIDAL module), V1c (app) and V1d (`make e2e` 15/15 three
 times, a real HLS video end to end) done and merged 2026-11-28; the service's limits raised for video (2 cores,
 256 MiB). Released; next: the owner's car check (V1e). T1 (arm64) done.
 
