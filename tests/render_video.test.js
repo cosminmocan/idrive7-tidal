@@ -14,7 +14,7 @@
  * and nothing else on the screen (no header, no bar).
  *
  * Needs MGU_RENDER=<the binary> (`make test-render`); without it (in `make test`) the test skips. MGU_RENDER_OUT=<dir>:
- * the pictures are kept there as PNG (video-fit.png, video-fill.png, video-zoom.png).
+ * the pictures are kept there as PNG (video-fit.png, video-fill.png, video-zoom.png, video-fill-controls.png).
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -73,14 +73,15 @@ function replay(stream, name) {
 /**
  * The drawn picture against the source put at rect r (screen px): every 20 px of the screen, away from a block's
  * edge, has the grey of the source's block there; outside r it is black. Returns { inside, outside, blocks: the
- * blocks seen, as 'col,row' }.
+ * blocks seen, as 'col,row' }. area: only the points in that part of the screen.
  */
-function check(pic, r, what) {
+function check(pic, r, what, area) {
     const seen = {};
     let inside = 0, outside = 0, bad = 0, first = null;
     const bw = r.w / COLS, bh = r.h / ROWS;
     for (let y = 10; y < pic.h; y += 20) {
         for (let x = 10; x < pic.w; x += 20) {
+            if (area && (x < area.x || y < area.y || x >= area.x + area.w || y >= area.y + area.h)) continue;
             const got = pic.at(x, y);
             const u = (x + 0.5 - r.x) / bw, v = (y + 0.5 - r.y) / bh;
             if (u < 0 || v < 0 || u >= COLS || v >= ROWS) {
@@ -159,8 +160,9 @@ if (!RENDER) {
     const { kitApp } = require('./lib/kit_display');
     const { createFakeService, defaultState, VIDEO } = require('./fakes/fake_service');
 
-    /** the app in the car's layout, a 1280 x 720 video playing, "videoScale" as given, 4 s gone: its stream, drawn */
-    async function appPicture(mode) {
+    /** the app in the car's layout, a 1280 x 720 video playing, "videoScale" as given, 4 s gone (or, with `controls`,
+     *  just opened: header, bar and overlay still there): its stream, drawn */
+    async function appPicture(mode, controls) {
         const sock = path.join(tmp, 'service-' + mode + '.sock');
         const st = Object.assign(defaultState(), { login: 'logged-in' });
         st.player = { state: 'playing', track: VIDEO, position: 30, duration: 175, queueIndex: 0, queueLength: 1, quality: 'HIGH', error: null, skipped: [], video: { file: FILE, width: SW, height: SH } };
@@ -171,15 +173,15 @@ if (!RENDER) {
             await waitFor(() => h.app.state().player && h.app.state().player.video, 3000, 'the video');
             h.app.act({ type: 'open-now-playing' });
             await h.frame();
-            t += 4100;
-            await h.frame();
+            if (!controls) { t += 4100; await h.frame(); }
             assert.deepStrictEqual(h.logs.filter((l) => /^error|^warn (draw|display)/.test(l)), []);
         } finally { h.close(); await svc.close(); }
-        const stream = path.join(tmp, 'app-' + mode + '.bin');
+        const name = mode + (controls ? '-controls' : '');
+        const stream = path.join(tmp, 'app-' + name + '.bin');
         fs.writeFileSync(stream, fs.readFileSync(h.stream));
         const frames = G.messages(fs.readFileSync(stream)).filter((m) => m.type === 7);
         assert.strictEqual(G.videoOps(frames[frames.length - 1].p).length, 1, 'the last frame draws the video');
-        return replay(stream, 'video-' + mode);
+        return replay(stream, 'video-' + name);
     }
 
     test('the app\'s stream, Best fit, controls hidden: mgu-render shows the whole 16:9 picture 1280 x 720 in the middle of the 1920 x 720 screen, black bars, nothing else', async () => {
@@ -201,6 +203,15 @@ if (!RENDER) {
         assert.deepStrictEqual([r.x, r.y, r.w, r.h], [160, -90, 1600, 900]);
         assert.deepStrictEqual(rowsOf(got.blocks), [0, 1, 2, 3, 4, 5], 'a part of every row, the first and the last cut short');
         assert.ok(got.outside > 50, 'bars of 160 px: ' + got.outside);
+    }, { timeout: 180000 });
+
+    test('the app\'s stream, Fill, controls shown: the kit\'s header and bar and the overlay are over the picture, and between them the picture is exactly where it is without them (it does not jump)', async () => {
+        const pic = await appPicture('fill', true);
+        const got = check(pic, V.rect(SW, SH, SCREEN, 'fill'), 'Fill under the controls', { x: 100, y: 140, w: 1700, h: 280 });
+        assert.ok(got.inside > 200, 'the picture between header and overlay: ' + got.inside + ' points');
+        // the header's strip at the top left is the kit's (black, its tabs), not the picture's row 1 (grey 56 and up)
+        const head = pic.at(100, 6);
+        assert.ok(Math.max(head[0], head[1], head[2]) < 40, 'the header is over the picture: ' + head);
     }, { timeout: 180000 });
 }
 

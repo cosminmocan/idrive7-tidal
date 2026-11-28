@@ -20,8 +20,8 @@
  *                             driving: D7)
  *   focus {area, bar, tab, row, key}   where the controller is (U1): area 'page' (a list's row, a message's choice,
  *                             search's letters), 'bar' (bar: 0 PREVIOUS, 1 PLAY / PAUSE, 2 NEXT), 'tabs' (tab: 0 LIBRARY,
- *                             1 NOW PLAYING, then SETTINGS), 'progress' (now playing's progress line); row: a message
- *                             page's choice; key: the search letter
+ *                             1 NOW PLAYING, then SETTINGS), 'progress' (now playing's progress line), 'scale' (a video's
+ *                             scale button over its picture, V2); row: a message page's choice; key: the search letter
  *   show-library              the LIBRARY tab: where the library was left (the list open, its row)
  *   show-queue                the list that plays (played's queue), on the playing track
  * A new screen or another list puts the controller on the page (now playing: on PLAY / PAUSE in the bar).
@@ -38,7 +38,7 @@ const PLAYER_STATES = ['idle', 'loading', 'playing', 'paused', 'buffering', 'err
 const NO_SERVICE_TEXT = 'The TIDAL service is not installed or not running';
 const MOVING_TEXT = 'Search can be typed only while the car is parked';
 const MAX_QUERY = 200;
-const AREAS = ['page', 'bar', 'tabs', 'progress'];
+const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale'];
 const BAR_BUTTONS = 3;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), DIGITS = '0123456789'.split('');
 /** search's one row of characters: letters (or digits), the switch between them, space, delete, OK */
@@ -457,10 +457,12 @@ function area(s) {
     const a = s.focus.area;
     if (s.screen === 'NOW_PLAYING') {
         if (a === 'progress') return seekable(s) ? 'progress' : 'bar';
+        // a video's scale button over its picture (V2): only while the status has a picture
+        if (a === 'scale') return trackOn(s) && s.player.video ? 'scale' : 'bar';
         if (a === 'page' && trackOn(s)) return 'bar';
         return a;
     }
-    return a === 'progress' ? 'bar' : a;
+    return a === 'progress' || a === 'scale' ? 'bar' : a;
 }
 
 module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,

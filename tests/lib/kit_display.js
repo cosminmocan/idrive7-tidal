@@ -101,7 +101,7 @@ function kitApp(o) {
     // the renderer's READY comes on the next turn: the placement, then the kit runs the screen
     return new Promise((resolve) => setImmediate(resolve)).then(() => {
         app = createApp(ctx, Object.assign({ socketPath: o.socketPath, pollMs: 150, setImage() {}, decodeJpeg: require(path.join(ROOT, 'apps', 'cmocan_tidal', 'jpeg')) },
-            o.video ? { video: { setVideo: renderd.setVideo, videoOp: renderd.videoOp } } : {}, o.kit || {}));
+            o.video ? { video: { setVideo: renderd.setVideo, videoOp: renderd.videoOp, left: () => require(path.join(ROOT, 'kit', 'runtime', 'display')).HMI7.left } } : {}, o.kit || {}));
         h.app = app;
         send();                         // the controller's state at rest: what the first turn counts from
         return h;

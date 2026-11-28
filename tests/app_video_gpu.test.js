@@ -56,7 +56,7 @@ async function staged(o) {
     } finally { await rd.close(); await svc.close(); }
 }
 
-test('status.player.video set: a VIDEO message names /dev/shm/mgu-video-cmocan-tidal, then the frames draw op 19 at the fitted rect', async () => {
+test('status.player.video set: a VIDEO message names /dev/shm/mgu-video-cmocan-tidal, then the frames draw op 19 at the fitted rect (the whole screen\'s height)', async () => {
     const { rd } = await staged({});
     const v = videos(rd.msgs);
     assert.strictEqual(v.length, 1, 'named once: ' + JSON.stringify(v));
@@ -67,8 +67,11 @@ test('status.player.video set: a VIDEO message names /dev/shm/mgu-video-cmocan-t
     assert.ok(rd.msgs.indexOf(withOp[0]) > v[0].at, 'named before the first frame that draws it');
     const op = opsOf(withOp[withOp.length - 1]);
     assert.strictEqual(op.length, 1);
-    // 1280 x 720 into the page (1600 x 520): 520 high, 924.4 wide, centred
-    assert.ok(op[0].id === 1 && op[0].r === 0 && near(op[0].x, 337.78) && near(op[0].y, 0) && near(op[0].w, 924.44) && near(op[0].h, 520), JSON.stringify(op[0]));
+    // V2: where the kit runs the screen the picture has the whole surface: 1280 x 720 Best fit on 1920 x 720 is as
+    // high as the screen, centred (the op is in the page's units: through the placement, in screen pixels)
+    const pl = rd.msgs.filter((m) => m.type === 2).pop().p, sc = pl.readFloatLE(16), ox = pl.readFloatLE(20), oy = pl.readFloatLE(24);
+    const dev = { x: op[0].x * sc + ox, y: op[0].y * sc + oy, w: op[0].w * sc, h: op[0].h * sc };
+    assert.ok(op[0].id === 1 && op[0].r === 0 && near(dev.x, 320) && near(dev.y, 0) && near(dev.w, 1280) && near(dev.h, 720), JSON.stringify([op[0], dev]));
     // every frame still parses (op 19 is known to the kit's walker: pictures after it keep mgu-render/1's form)
     fs2.forEach((f) => G.imageOps(f.p, 'native'));
 }, { timeout: 60000 });

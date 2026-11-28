@@ -927,7 +927,7 @@ function screenSent(h) {
     const G = require('./lib/staged_gpu');
     const msgs = G.messages(fs.readFileSync(h.stream));
     const pl = msgs.filter((m) => m.type === 2).pop().p, sc = pl.readFloatLE(16), ox = pl.readFloatLE(20), oy = pl.readFloatLE(24);
-    const dev = (r) => ({ x: Math.round(r.x * sc + ox), y: Math.round(r.y * sc + oy), w: Math.round(r.w * sc), h: Math.round(r.h * sc) });
+    const dev = (r) => ({ x: Math.round(r.x * sc + ox) + 0, y: Math.round(r.y * sc + oy) + 0, w: Math.round(r.w * sc), h: Math.round(r.h * sc) });
     const frame = msgs.filter((m) => m.type === 7).pop().p;
     const cl = msgs.filter((m) => m.type === 9).pop().p, claims = [];
     for (let i = 0; i < cl.readUInt32LE(0); i++) claims.push(dev({ x: cl.readFloatLE(4 + i * 16), y: cl.readFloatLE(8 + i * 16), w: cl.readFloatLE(12 + i * 16), h: cl.readFloatLE(16 + i * 16) }));

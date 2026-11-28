@@ -9,13 +9,14 @@
  *           act: called by the canvas's touch targets (cv.target); cover / thumb: a decoded cover for now playing
  *           (400 px) / a list row (small), or null; position, duration: the progress line's (seconds); seeking: the
  *           position is a target the user is choosing (seek.js); volume: the car's volume popup; toastUntil: a
- *           message shows until then; video: a music video's picture on now playing, { w, h, overlay, draw(cv, x, y, w,
- *           h) } (tidal.js: the GPU renderer draws its frames there, op 19), drawn over the page's full width with
- *           the aspect kept and black bars, the title and the seek bar over it while overlay; videoNote: without the
+ *           message shows until then; video: a music video's picture on now playing, { w, h, mode, view, clip, overlay,
+ *           draw(cv, x, y, w, h) } (tidal.js: the GPU renderer draws its frames there, op 19): drawn in its scale
+ *           mode's rect ('fit', 'fill', 'zoom': video.js) in view (a box in the page's units; none: the page), the
+ *           title, the scale button and the seek bar over it while overlay (drawVideo); videoNote: without the
  *           picture, a line on now playing's cover view saying why
  *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video }  (video: the picture's rect)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
- *           'choice:0', 'key:19', 'progress'), or null when the controller is on the bar or the tabs (the kit draws it
+ *           'choice:0', 'key:19', 'progress', 'np-scale'), or null when the controller is on the bar or the tabs (the kit draws it
  *           there); barFocus: the controller is on now playing's progress line
  *   defaultAct(state, info)      what a press on the page's focused choice does
  *   palette(theme)               the colours drawn, all from the theme: text, dim, focus (theme.sel), plate, warn, off
@@ -325,30 +326,51 @@ function progressLine(c, x, by, w) {
 }
 
 /**
- * now playing a music video with its picture: black over the page, the picture fitted in (aspect kept), a tap on it
- * asks for the controls (tidal.js: 4 s); with them (or the controller on the progress line, or a seek under way) the
- * title, the artists and the progress line on a band over its bottom. The bar's PREVIOUS / PAUSE / NEXT stay the kit's.
+ * now playing a music video with its picture (V2). The picture's rect is its scale mode's (video.js rect: Best fit,
+ * Fill, Zoom) in the view (v.view: the renderer's whole surface in the page's units where the kit runs the screen,
+ * else the page), black around it; what of it lies outside the view the renderer cuts. The rect is the same with
+ * and without the controls: the picture never jumps.
+ * Controls hidden (tidal.js: 4 s of playing without a touch): nothing but the picture, and the whole view is one
+ * target that asks for them. Controls shown (v.overlay, or a seek under way): the title, the artists, the scale
+ * button and the progress line on a band over the picture's bottom; black and picture are then drawn inside v.clip
+ * (the kit leaves the HMI's back column see-through). The header and the bar's PREVIOUS / PAUSE / NEXT are the kit's.
  */
 function drawVideo(c) {
     const s = c.s, cv = c.cv, p = s.player, tr = p.track, v = c.ui.video;
-    cv.fillRect(0, 0, W, H, '#000000');
-    const r = V.fit(v.w, v.h, { x: 0, y: 0, w: W, h: H });
+    const view = v.view || { x: 0, y: 0, w: W, h: H };
+    const shown = v.overlay === true || c.ui.seeking === true;
+    const edge = shown && v.clip ? v.clip : view;
+    cv.clip(edge.x, edge.y, edge.w, edge.h);
+    cv.fillRect(edge.x, edge.y, edge.w, edge.h, '#000000');
+    const r = V.rect(v.w, v.h, view, v.mode);
     v.draw(cv, r.x, r.y, r.w, r.h);
+    cv.noclip();
     c.info.video = r;
-    target(c, { x: 0, y: 0, w: W, h: H, key: 'np-video', act: { type: 'video-overlay' } }, 0);
+    // (the app takes the last hit under a finger, nav.js hitAt; the kit the first target, display.js _touch: so the
+    // picture is the first hit here and the last target below)
+    const tap = { x: edge.x, y: edge.y, w: edge.w, h: edge.h, key: 'np-video', act: { type: 'video-overlay' } };
+    c.info.hits.push(tap);
     if (messageOn(c)) {
-        cv.fillRect(0, 0, W, 60, alpha(c.p.bg, 0.8));
+        cv.fillRect(edge.x, 0, edge.w, 60, alpha(c.p.bg, 0.8));
         ICON.warn(cv, 70, 27, 24, c.p.warn);
         txt(c, s.message, 94, 38, 23, c.p.warn, { w: W - 160 });
     }
-    if (!(v.overlay || P.area(s) === 'progress' || c.ui.seeking === true)) return;
-    const x = 96, w = W - 2 * x, top = H - 176;
-    cv.fillRect(0, top, W, H - top, alpha(c.p.bg, 0.8));
-    const state = NP_STATE[p.state] || '';
-    txt(c, tr.title, x, top + 50, 38, c.p.text, { font: 'light', w: w - 200 });
-    if (state) txt(c, state, x + w, top + 48, 23, c.p.dim, { align: 'right' });
-    txt(c, L.joinArtists(tr.artists), x, top + 84, 24, c.p.dim, { w: w });
-    progressLine(c, x, top + 108, w);
+    if (shown) {
+        const x = 96, w = W - 2 * x, top = H - 176;
+        cv.fillRect(edge.x, top, edge.w, edge.y + edge.h - top, alpha(c.p.bg, 0.8));
+        // the scale button, right on the title's line: its word is the mode the picture is in
+        const bw = 176, bh = 50, bx = x + w - bw, by = top + 14;
+        if (P.area(s) === 'scale') focusPlate(c, 'np-scale', bx, by, bw, bh, bh / 2);
+        else { cv.roundRect(bx, by, bw, bh, bh / 2, c.p.tile); cv.strokeRoundRect(bx, by, bw, bh, bh / 2, 1.5, c.p.line); }
+        txt(c, V.MODE_LABELS[V.mode(v.mode)], bx + bw / 2, by + 33, 23, c.p.text, { align: 'center' });
+        target(c, { x: bx, y: by, w: bw, h: bh, key: 'np-scale', act: { type: 'video-scale' } }, bh / 2);
+        const state = NP_STATE[p.state] || '', tw = w - bw - 40;
+        const used = txt(c, tr.title, x, top + 50, 38, c.p.text, { font: 'light', w: state ? tw - 160 : tw });
+        if (state) txt(c, state, x + used + 28, top + 48, 23, c.p.dim);
+        txt(c, L.joinArtists(tr.artists), x, top + 84, 24, c.p.dim, { w: tw });
+        progressLine(c, x, top + 108, w);
+    }
+    if (typeof cv.target === 'function' && c.ui.act) cv.target(tap.x, tap.y, tap.w, tap.h, () => c.ui.act(tap.act), tap.key, 0);
 }
 
 function drawNowPlaying(c) {

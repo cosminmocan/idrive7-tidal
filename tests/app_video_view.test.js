@@ -340,7 +340,7 @@ async function started(o) {
 const noErrors = (ctx) => assert.deepStrictEqual(ctx.logs.filter((l) => /^error|^warn draw/.test(l)), []);
 const hiddenFrame = (cv) => cv.texts.length === 0;
 
-test('app: the picture comes with the controls for 4 s; then only the picture; the app asks for the frame without them by itself', async () => {
+test('app: the picture comes with the controls for 4 s; then only the picture', async () => {
     const h = await started();
     try {
         let cv = await h.frame();
@@ -483,7 +483,7 @@ test('app: the choice is remembered: started with the setting "videoScale" zoom,
     } finally { await h.done(); }
 });
 
-test('app: the picture gone (the next track is music) while the controller was on the scale button: it is on the bar again, nothing breaks', async () => {
+test('app: the picture gone (the next track is music) while the controller was on the scale button: it is on the progress line, nothing breaks', async () => {
     const h = await started();
     try {
         await h.frame();
@@ -495,7 +495,7 @@ test('app: the picture gone (the next track is music) while the controller was o
         h.add(10000);
         const cv = await h.frame();
         assert.ok(cv.has('Around the World'), 'the cover view, with its texts, however long ago the last input: ' + cv.all());
-        assert.strictEqual(P.area(h.app.state()), 'bar');
+        assert.strictEqual(P.area(h.app.state()), 'progress', 'the place under the button');
         noErrors(h.ctx);
     } finally { await h.done(); }
 });
@@ -511,7 +511,7 @@ function sentTo(h) {
     const frame = msgs.filter((m) => m.type === FRAME).pop().p;
     const cl = msgs.filter((m) => m.type === CLAIM).pop().p, claims = [];
     for (let i = 0; i < cl.readUInt32LE(0); i++) claims.push({ x: cl.readFloatLE(4 + i * 16), y: cl.readFloatLE(8 + i * 16), w: cl.readFloatLE(12 + i * 16), h: cl.readFloatLE(16 + i * 16) });
-    const dev = (r) => ({ x: Math.round(r.x * place.scale + place.ox), y: Math.round(r.y * place.scale + place.oy), w: Math.round(r.w * place.scale), h: Math.round(r.h * place.scale) });
+    const dev = (r) => ({ x: Math.round(r.x * place.scale + place.ox) + 0, y: Math.round(r.y * place.scale + place.oy) + 0, w: Math.round(r.w * place.scale), h: Math.round(r.h * place.scale) });     // (+ 0: never -0)
     return { place: place, video: G.videoOps(frame).map(dev), chrome: G.ops(frame).some((o) => o.op === OP_XF), claims: claims.map(dev) };
 }
 async function onKit(o) {

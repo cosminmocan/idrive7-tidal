@@ -38,6 +38,8 @@
     { "key": "cluster", "label": "Show the track on the instrument cluster", "type": "bool", "default": true },
     { "key": "hmiBack", "label": "Back arrow: one level up in lists (trial)", "type": "bool", "default": false },
     { "key": "videoParkedOnly", "label": "Picture only while parked", "type": "bool", "default": false },
+    { "key": "videoScale", "label": "Video picture (also the button over the picture)", "type": "choice", "default": "fit",
+      "options": [["fit", "Best fit (the whole picture)"], ["fill", "Fill (the screen filled, the picture's edges cut)"], ["zoom", "Zoom (half way between)"]] },
     { "key": "videoHeight", "label": "Video size (from the next video)", "type": "choice", "default": "720",
       "options": [["480", "480p"], ["720", "720p"], ["1080", "1080p"]] }
   ]

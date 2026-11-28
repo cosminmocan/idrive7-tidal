@@ -549,6 +549,13 @@ seconds.
 
 ## Not part of the contract
 
+How the app shows a video's picture (task V2) is the app's alone: nothing of it is in `status`, in `prefs` or in the
+players. The video player always writes whole frames at the size `player.video` says. The app draws them with the
+renderer's op 19 in one of three rects (its setting `videoScale`: Best fit, Fill, Zoom; `apps/cmocan_tidal/video.js`);
+a rect larger than the screen is cut by mgu-render at its surface's edges (`tests/render_video.test.js`, `make
+test-render`). While a video plays, the app takes its header, bar, title and seek bar out of the frame after 4 s
+and brings them back on a touch or a controller step (`apps/cmocan_tidal/kitvideo.js`).
+
 How `service.js` talks to `client.js` (the TIDAL client running as the internet uid) is internal to the service
 (task C2). The model is aurelm-tvhplayer: JSON lines on stdin/stdout, and the track's bytes in frames (stream id,
 length) on fd 4, passed on to the player's stdin with the pipes' backpressure.

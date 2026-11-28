@@ -52,4 +52,4 @@ docker run --rm --platform "$PLATFORM" -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$
     echo "== $failed file(s) failed"
     [ "$failed" -eq 0 ]
 '
-echo "kept: build/test-render/ (now-playing.bin, mgu-render.log, now-playing.png; the video view: probe-*.png, video-fit.png, video-fill.png, video-zoom.png)"
+echo "kept: build/test-render/ (now-playing.bin, mgu-render.log, now-playing.png; the video view: probe-*.png, video-fit.png, video-fill.png, video-zoom.png, video-fill-controls.png)"
