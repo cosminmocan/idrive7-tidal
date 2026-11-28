@@ -22,8 +22,11 @@ const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0)
 const isInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === v;
 
 const VIDEO_HEIGHTS = [480, 720, 1080];
+const REPEATS = ['off', 'all', 'one'];
 const VALID = {
-    prefs: (s) => QUALITIES.indexOf(s.quality) >= 0 && (s.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(s.videoHeight) >= 0),
+    // shuffle and repeat (F2): absent in a file from before them (off, off)
+    prefs: (s) => QUALITIES.indexOf(s.quality) >= 0 && (s.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(s.videoHeight) >= 0) &&
+        (s.shuffle === undefined || typeof s.shuffle === 'boolean') && (s.repeat === undefined || REPEATS.indexOf(s.repeat) >= 0),
     // kinds (a queue with videos): 'track' or 'video' for each id
     queue: (s) => Array.isArray(s.tracks) && s.tracks.length <= 1000 && s.tracks.every((t) => isInt(t) && t > 0) &&
         isInt(s.index) && s.index >= -1 && s.index < s.tracks.length && (s.tracks.length > 0 || s.index === -1) &&

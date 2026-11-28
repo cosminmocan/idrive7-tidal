@@ -484,8 +484,14 @@ in `prefs.json` (section 3), so they survive a restart; shown in `status.player`
   play order is what `queue`, `queueIndex`, `next` and `jump` mean from then on. **Previous** goes back through what
   was played. **Shuffle off** brings back the order the queue was made in, the item playing kept (playing on, at its
   place in that order). A new `play` or `radio` with shuffle on is shuffled the same way: the chosen item first.
-- **Repeat `all`**: after the last item the first; **`one`**: the item playing starts again at its end (`next` and
-  `prev` still move, and the new one repeats); **`off`**: after the last item playback stops (`idle`), as before.
+  (F2: "the rest" is every other item of the queue, so the item playing becomes the first of the play order,
+  `queueIndex` 0, and `next` reaches each other item once. `prev` with nothing played before since the last `play`:
+  the item before in the made order with shuffle off, the item again with shuffle on; past 3 s, the item again, as
+  always.)
+- **Repeat `all`**: after the last item the first (also for `next` on the last); **`one`**: the item playing starts
+  again at its end (`next` and `prev` still move, and the new one repeats; an item TIDAL cannot give is skipped, not
+  tried again); **`off`**: after the last item playback stops (`idle`), as before. A queue in which nothing can be
+  played stops after one round, whatever repeat says.
 
 ```json request
 {"id": 42, "cmd": "mode", "shuffle": true}
