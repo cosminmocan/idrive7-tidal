@@ -37,6 +37,7 @@ const { createPlayback } = require('./playback');
 const QI = require('./queueitems');
 const { createPlayerProcess } = require('./player');
 const { createLog } = require('./log');
+const { startRadio } = require('./radio');
 
 const VERSION = '0.1.4';
 const MAX_LINE = 64 * 1024;
@@ -54,7 +55,7 @@ const NET_UID = 13150;    // component.json "uids": the only uid of this tool mg
 
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
     'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'mode', 'log', 'exit',
-    'queue', 'jump', 'playNext'];
+    'queue', 'jump', 'playNext', 'radio'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -90,6 +91,7 @@ const PARAMS = {
         (r.kinds === undefined || (Array.isArray(r.kinds) && r.kinds.length === r.tracks.length && r.kinds.every((k) => KINDS.indexOf(k) >= 0))),
     prefs: (r) => (r.quality === undefined || QUALITIES.indexOf(r.quality) >= 0) && (r.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(r.videoHeight) >= 0),
     mode: (r) => (r.shuffle === undefined || typeof r.shuffle === 'boolean') && (r.repeat === undefined || REPEATS.indexOf(r.repeat) >= 0),
+    radio: (r) => isInt(r.trackId) && r.trackId >= 1,
     seek: (r) => typeof r.position === 'number' && isFinite(r.position) && r.position >= 0,
     log: (r) => r.lines === undefined || (isInt(r.lines) && r.lines >= 1 && r.lines <= 200),
     // contract 5 (F3): the queue
@@ -366,6 +368,8 @@ function createService(opts) {
         next: () => { pb.next(); return {}; },
         prev: () => { pb.prev(); return {}; },
         stop: () => { pb.stop(); return {}; },
+        // contract 5 (F6): TIDAL's track radio as the queue (radio.js)
+        radio: (r) => { needLogin(); return startRadio({ tidal: tidal, pb: pb, remember: remember, log: log }, r.trackId); },
         // with nothing playing (idle, stopped, an error) there is nothing to move: bad-request
         seek: (r) => { if (!pb.seek(r.position)) throw codeError('bad-request'); return {}; },
         // a new videoHeight applies from the next video; quality is HIGH only (F0), accepted so old apps keep working

@@ -81,8 +81,8 @@ test('shuffle toggles, repeat steps off -> all -> one -> off: both through mode'
     assert.deepStrictEqual(B.press(playing({}), 'repeat')[0].params, { repeat: 'all' }, 'an old service: from off');
 });
 
-test('radio sends radio {trackId}; lyrics and queue open (and close) their view on now playing; a button not enabled does nothing', () => {
-    assert.deepStrictEqual(B.press(playing(), 'radio'), [{ type: 'command', cmd: 'radio', params: { trackId: TRACK.id } }]);
+test('radio sends radio {trackId} (F6: as the radio act, tests/app_radio.test.js); lyrics and queue open (and close) their view on now playing; a button not enabled does nothing', () => {
+    assert.deepStrictEqual(B.press(playing(), 'radio'), [{ type: 'radio', trackId: TRACK.id, title: TRACK.title, track: TRACK }]);
     assert.deepStrictEqual(B.press(playing(), 'lyrics'), [{ type: 'np-view', view: 'lyrics' }]);
     assert.deepStrictEqual(B.press(playing(), 'queue'), [{ type: 'np-view', view: 'queue' }]);
     const open = ev(playing(), { type: 'np-view', view: 'lyrics' });

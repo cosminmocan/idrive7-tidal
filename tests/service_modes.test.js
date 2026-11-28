@@ -393,6 +393,32 @@ test('F2+F3: jump starts at once (no skip wait) and goes into the history: prev 
     } finally { await r.pb.close(); }
 });
 
+test('F2+F6: a radio with shuffle on is shuffled inside play(), on the keep path too (the seed plays on, first)', async () => {
+    const r = rig({ mode: { shuffle: true, repeat: 'off' } });
+    try {
+        const RADIO = [4, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+        r.pb.play(TEN, 3);
+        await settle();
+        r.last().at(20);
+        assert.strictEqual(playing(r.pb), 4);
+        assert.strictEqual(r.pb.play(RADIO, 0, undefined, { keep: true }), true, 'kept');
+        await settle();
+        assert.strictEqual(r.players.length, 1, 'no new player: the seed plays on');
+        const po = r.pb.playOrder();
+        assert.strictEqual(po.index, 0);
+        assert.strictEqual(po.tracks[0], 4);
+        assert.deepStrictEqual(po.tracks.slice().sort((a, b) => a - b), RADIO);
+        assert.notDeepStrictEqual(po.tracks, RADIO, 'the rest shuffled');
+        r.pb.mode({ shuffle: false });
+        assert.deepStrictEqual(order(r.pb), RADIO, 'off: the radio\'s own order');
+        // not the one on: the new queue is shuffled and its chosen item started
+        r.pb.mode({ shuffle: true });
+        assert.strictEqual(r.pb.play([30, 31, 32, 33], 2, undefined, { keep: true }), false);
+        assert.strictEqual(r.pb.playOrder().tracks[0], 32);
+        assert.strictEqual(playing(r.pb), 32);
+    } finally { await r.pb.close(); }
+});
+
 /* ---------- state.js: prefs.json with the modes ---------- */
 test('prefs.json: an old file without shuffle and repeat is valid; with them valid; another word or type makes it invalid', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-f2-'));

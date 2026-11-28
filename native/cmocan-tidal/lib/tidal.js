@@ -9,6 +9,7 @@
  *   tidal.favorites(kind, offset, limit) / playlists / playlist / album / mixes / mix / search -> { items, total }
  *   tidal.track(trackId) -> track (GET tracks/<id>; not-found when TIDAL has none)
  *   tidal.video(videoId) -> video (GET videos/<id>; a `kind: 'video'` item)
+ *   tidal.radio(trackId) -> { items, total } (the track's radio, up to 100 tracks, itself first; lib/tidal/radio.js)
  *   tidal.streamUrl(trackId, quality) -> { url, codec, quality }
  *   tidal.videoUrl(videoId, height) -> { url (the HLS master playlist), quality }
  *   tidal.cover(coverId) -> Buffer (JPEG 320x320, cached)
@@ -23,6 +24,7 @@ const createApi = require('./tidal/api').createApi;
 const createLibrary = require('./tidal/library').createLibrary;
 const createStream = require('./tidal/stream').createStream;
 const createCovers = require('./tidal/covers').createCovers;
+const createRadio = require('./tidal/radio').createRadio;
 
 function createTidal(o) {
     const opts = o || {};
@@ -51,6 +53,7 @@ function createTidal(o) {
     const library = createLibrary(ctx, api, { pageSize: opts.pageSize });
     const stream = createStream(ctx, api);
     const covers = createCovers(ctx, { dir: coverDir, cacheBytes: opts.coverCacheBytes });
+    const radio = createRadio(ctx, api, library, { pageSize: opts.pageSize });
 
     function logout() {
         login.cancel();
@@ -76,6 +79,7 @@ function createTidal(o) {
         video: library.video,
         search: library.search,
         artist: library.artist,
+        radio: radio,
         streamUrl: stream.streamUrl,
         videoUrl: stream.videoUrl,
         cover: covers.cover,

@@ -564,6 +564,12 @@ first: docs/live-check-results.md, L5) and plays its first item, as `play` would
 length; the app asks `queue` for the items. `not-found`: no such track; `not-available`: TIDAL has no radio for it
 (the queue is left as it was).
 
+F6, 2026-11-29: when the track asked for is the item on (playing, paused or loading: the now-playing button), it is
+not started again: it plays on where it is, as the new queue's first item, and the radio's other tracks follow it.
+The queue holds each track once, the track itself first (put there if TIDAL's list has it elsewhere or not at all),
+without the tracks TIDAL says cannot be streamed. When `tracks/<id>/radio` fails (an error or an empty list), the
+track's own mix (`tracks/<id>` `mixes.TRACK_MIX`, read as `mix`) stands in for it (L5: the same items).
+
 ```json request
 {"id": 48, "cmd": "radio", "trackId": 17927864}
 ```

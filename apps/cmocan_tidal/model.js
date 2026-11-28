@@ -70,6 +70,7 @@ const NP_BUTTONS = 6;       // npbuttons.js IDS
 const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
 const BAR_BUTTONS = 3;
 
+const NO_RADIO_TEXT = 'No radio for this track';
 /** what each error code does: the screen it leads to (null: the screen stays) and the message shown */
 const ERRORS = {
     // the contract's codes (docs/PROTOCOL.md section 1)
@@ -280,6 +281,8 @@ function onStatus(s, ev) {
 function onError(s, code, extra) {
     const e = ERRORS[code] || UNKNOWN_ERROR;
     let n = s;
+    // a track without a radio (F6): the track itself is fine
+    if (code === 'not-available' && extra && extra.cmd === 'radio') return assign(n, { message: NO_RADIO_TEXT });
     if (code === 'not-available' && extra && extra.trackId != null) {
         const u = assign(s.unavailable, {});
         u[extra.trackId] = true;

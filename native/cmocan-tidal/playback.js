@@ -13,8 +13,10 @@
  *                               streamTimeoutMs, segmentTries,
  *                               mode: { shuffle, repeat } (at start: prefs.json's), onMode({ shuffle, repeat }) (each change),
  *                               random() -> [0, 1) (Math.random; the tests give their own) });
- *   pb.play(ids, index, kinds)  pb.pause()  pb.resume()  pb.next()  pb.prev()  pb.stop()
- *                           kinds: 'track' or 'video' for each id (none: every id is a track)
+ *   pb.play(ids, index, kinds, { keep })  pb.pause()  pb.resume()  pb.next()  pb.prev()  pb.stop()
+ *                           kinds: 'track' or 'video' for each id (none: every id is a track); keep (the radio, F6):
+ *                           the item at index, when it is the one on, plays on in the new queue (-> true); with
+ *                           shuffle on (F2) the new queue is shuffled with that item first, kept or started
                            next/prev: status shows the new item at once (loading); it is fetched and played once no
                            further next/prev came for SKIP_WAIT_MS (the skip wait, O1; see skipTo)
  *   pb.seek(seconds) -> false when nothing plays. A new player for the same track, started at the position
@@ -553,12 +555,26 @@ function createPlayback(opts) {
     }
 
     /* ---------- the commands ---------- */
-    function play(list, i, k) {
-        setQueue(list, k);
+    /**
+     * A new queue, its item i played. With opt.keep (the radio, F6): when item i is the one on (loading, playing,
+     * buffering or paused), it goes on as it is, at its new place in the new queue, not started again. -> kept
+     * Shuffle on (F2): the new queue is shuffled with item i first, on both paths (a radio with shuffle on too).
+     */
+    function play(list, i, k, opt) {
+        const nk = Array.isArray(k) && k.length === list.length ? k.map((x) => (x === 'video' ? 'video' : 'track')) : list.map(() => 'track');
+        const c = cur;
+        const keep = !!(opt && opt.keep && c && live(c) && !c.over && ACTIVE.indexOf(c.state) >= 0 && c.id === list[i] && c.kind === nk[i]);
+        setQueue(list, nk);
         skipped = [];
+        let at = i;
         // shuffle on: the chosen item first, the rest shuffled after it
-        if (md.shuffle) { index = i; reorder(shuffled(i)); return startTrack(0, 'play'); }
-        startTrack(i, 'play');
+        if (md.shuffle) { index = i; reorder(shuffled(i)); at = 0; }
+        if (!keep) { startTrack(at, 'play'); return false; }
+        index = at;
+        c.index = at;
+        log('play: ' + what(c) + ' plays on (' + (at + 1) + ' of ' + tracks.length + ')');
+        saveQueue();
+        return true;
     }
     function pause() {
         const c = cur;
