@@ -72,7 +72,7 @@ function fakeFs(x) {
         calls: calls,
         constants: fs.constants,
         readFileSync: (p) => { calls.push('read ' + p); if (files[p] === undefined || files[p] === null) throw enoent(p); return files[p]; },
-        statSync: (p) => { calls.push('stat ' + p); const d = dirs[p]; if (!d) throw enoent(p); return { mode: d.mode, uid: d.uid, gid: d.gid, isDirectory: () => true }; },
+        statSync: (p) => { calls.push('stat ' + p); const d = dirs[p]; if (!d) throw enoent(p); return { mode: d.mode, uid: d.uid, gid: d.gid, isDirectory: () => !d.file }; },
         accessSync: (p, mode) => {
             calls.push('access ' + p + ' ' + mode);
             if (!dirs[p]) throw enoent(p);
@@ -135,6 +135,12 @@ test('each line is short (at most 300 characters), at most 5 lines, even with ma
     lines.forEach((l) => assert.ok(l.length <= 300, l.length + ': ' + l));
     lines.forEach((l) => assert.ok(/^storage: /.test(l), l));
     assert.ok(/ \+\d+ more$/.test(lines[lines.length - 1]), 'what does not fit is counted: ' + lines[lines.length - 1]);
+});
+
+test('a mount that is a file (a container\'s /etc/hostname) is no place for a cache: left out', async () => {
+    const lines = await SP.probe(opts(fakeFs({ files: { '/proc/mounts': MOUNTS + '/dev/vdb1 /etc/hostname ext4 rw 0 0\n' },
+        dirs: { '/etc/hostname': { mode: 0o100644, uid: 0, gid: 0, file: true } } }), fakeDf()));
+    assert.ok(lines.join(' ').indexOf('/etc/hostname') < 0, lines.join('\n'));
 });
 
 test('a missing /proc/mounts gives "?" for the kind, filesystem and device; df still gives the space', async () => {

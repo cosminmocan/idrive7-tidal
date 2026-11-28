@@ -448,6 +448,8 @@ function createService(opts) {
         online();
         if (link) link.start();
         ticker = setInterval(tick, o.tickMs || TICK_MS);
+        // C0: where a cache could live, a few lines in the log once, a few seconds after the start (storage_probe.js)
+        try { (o.storageProbe || require('./storage_probe').schedule)({ log: log, stateDir: o.stateDir }); } catch (e) { log('storage: ? (' + e.message + ')'); }
     }
     function stop(code) {
         if (stopping) return stopping;
