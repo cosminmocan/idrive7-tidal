@@ -7,6 +7,9 @@
  * fake audio manager. The renderer misbehaving (garbage, closing, never reading) must never reach the app (R1).
  * K6b: the card's progress bar with the two times: its geometry, what is sent when it moves (only the changed rects),
  * how often, and what happens on pause, an unknown duration, a seek and another track.
+ * K6c: "brief and back off": the card for SHOW_MS (10 s) when a track or video starts, then its layer dropped; dropped
+ * at once when the car wants the slot (the panel locked or held by another, our layer suspended), and not taken again
+ * until the next item. The card's clock is the test's (w.skew moves it on), so ten seconds or a minute pass at once.
  */
 const assert = require('assert');
 const crypto = require('crypto');
@@ -130,6 +133,8 @@ function createRenderer(sockPath, mode) {
         });
     });
     r.of = (op) => r.ops.filter((o) => o.op === op);
+    /** an event of the renderer's own (a target's or a layer's state) to every open connection */
+    r.say = (o) => r.conns.forEach((c) => { if (!c.destroyed) c.write(json(o)); });
     r.close = () => new Promise((res) => { r.conns.forEach((c) => c.destroy()); server.close(() => res()); });
     return new Promise((res) => server.listen(sockPath, () => res(r)));
 }
@@ -141,12 +146,12 @@ const RED = [200, 30, 40];
 
 /** the card with its surroundings as values a test changes: w.player, w.speakers, w.on, w.stopped; w.hold: the
  *  cover's answer waits until it is false again; w.at: where the track is ({ pos, dur }, as progress.js at()), or null:
- *  the player's own position and duration (playing(): 1 s of 320 s) */
+ *  the player's own position and duration (playing(): 1 s of 320 s); w.skew: ms the card's clock is ahead of the real one */
 function card(sockPath, extra) {
-    const w = { player: playing(), speakers: Object.assign({}, SPEAKERS), on: true, stopped: false, logs: [], asked: [], cover: 'ok', hold: false, at: null };
+    const w = { player: playing(), speakers: Object.assign({}, SPEAKERS), on: true, stopped: false, logs: [], asked: [], cover: 'ok', hold: false, at: null, skew: 0 };
     const log = { info: (m) => w.logs.push('info ' + m), warn: (m) => w.logs.push('warn ' + m), debug() {}, error: (m) => w.logs.push('error ' + m) };
     w.cluster = need('cluster').createCluster(Object.assign({
-        log: log, Canvas: Canvas, socketPath: sockPath, tickMs: 20,
+        log: log, Canvas: Canvas, socketPath: sockPath, tickMs: 20, now: () => Date.now() + w.skew,
         enabled: () => w.on, player: () => w.player, speakers: () => w.speakers, stopped: () => w.stopped, where: () => w.at,
         request: (cmd, p) => { w.asked.push(p.coverId); return waitFor(() => !w.hold, 15000, 'the cover let go').then(() => w.cover === 'ok' ? { ok: true, mime: 'image/jpeg', data: Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64') } : { ok: false, error: 'not-found' }); },
         decode: () => { const d = new Uint8Array(8 * 8 * 4); for (let i = 0; i < 64; i++) { d[i * 4] = RED[0]; d[i * 4 + 1] = RED[1]; d[i * 4 + 2] = RED[2]; d[i * 4 + 3] = 255; } return { width: 8, height: 8, data: d }; },
@@ -708,6 +713,220 @@ test('the bar and a stalled renderer, and a where() that throws or answers nonse
     } finally { await w.end(); await rs.close(); }
 }, { timeout: 30000 });
 
+/* ---------- K6c: brief and back off ---------- */
+const OTHER = { id: 99, title: 'Contact', artists: ['Daft Punk'], coverId: null, duration: 380 };
+const shownN = (r) => r.of('set').filter((o) => o.visible === 1).length;
+/** the card's clock moved on by ms, and a few looks for it to see that */
+async function later(w, ms) { w.skew += ms; await sleep(80); }
+/** the cluster's lines in the log: each one short (they reach the QR log) */
+function shortLines(w) {
+    const lines = w.logs.filter((l) => / cluster: /.test(l)).map((l) => l.replace(/^\w+ /, ''));
+    lines.forEach((l) => assert.ok(l.length <= 80, 'under 80 characters: ' + l));
+    return lines;
+}
+/** a new item, shown: the next layer, made visible */
+async function nextShown(c, player, n) {
+    c.w.player = player;
+    await waitFor(() => c.r.of('layer').length === n && shownN(c.r) === n, 4000, 'layer ' + n + ' shown');
+    await waitFor(() => c.w.cluster.state().state === 'shown', 2000, 'the renderer\'s "shown" taken (' + n + ')');
+    return c.r.of('layer')[n - 1].ref;
+}
+
+test('K6c: a new track: the card at once, its bar moving, and its layer dropped after SHOW_MS (10 s); one short line each', async () => {
+    const C = need('cluster');
+    assert.strictEqual(C.SHOW_MS, 10000, 'one constant: 10 s');
+    const c = await shownCard({ pos: 5, dur: 320 });
+    try {
+        await waitFor(() => c.w.cluster.state().state === 'shown', 2000, 'shown');
+        // the bar works during the 10 s (K6b)
+        await later(c.w, 2000);
+        c.w.at = { pos: 7, dur: 320 };
+        await waitFor(() => partial(c.r).length >= 1, 2000, 'the bar moved within the 10 s');
+        await later(c.w, 7000);
+        assert.strictEqual(c.r.of('drop').length, 0, 'still there at 9 s');
+        assert.strictEqual(c.w.cluster.state().state, 'shown');
+        await later(c.w, 1001);
+        await waitFor(() => c.r.of('drop').length === 1, 1000, 'dropped after 10 s');
+        assert.strictEqual(c.r.of('drop')[0].ref, c.ref, 'its own layer');
+        assert.strictEqual(c.w.cluster.state().state, 'done', 'the state says why');
+        assert.strictEqual(c.r.accepted, 1, 'the connection stays');
+        assert.strictEqual(c.r.open, 1);
+        const lines = shortLines(c.w);
+        assert.ok(lines.some((l) => /^cluster: a new track: the card for 10 s$/.test(l)), lines.join('\n'));
+        assert.ok(lines.some((l) => /^cluster: the card is off \(its 10 s are up\)$/.test(l)), lines.join('\n'));
+        assert.deepStrictEqual(c.w.logs.filter((l) => /^(warn|error)/.test(l)), []);
+    } finally { await c.end(); }
+});
+
+test('K6c: after the 10 s a seek, the bar moving and a pause and play again do not bring the card back', async () => {
+    const c = await shownCard({ pos: 5, dur: 320 });
+    try {
+        await later(c.w, 10001);
+        await waitFor(() => c.r.of('drop').length === 1, 1000, 'dropped after 10 s');
+        const n = c.r.all.length;
+        for (let i = 0; i < 20; i++) { c.w.at = { pos: 15 + i, dur: 320 }; await later(c.w, 1000); }
+        c.w.at = { pos: 200, dur: 320 };                       // a seek
+        await sleep(100);
+        c.w.at = { pos: 30, dur: 320 };                        // and back
+        await sleep(100);
+        c.w.player = playing(NOCOVER, 'paused'); await sleep(80);
+        c.w.player = playing(NOCOVER, 'buffering'); await sleep(80);
+        c.w.player = playing(NOCOVER); await sleep(150);
+        assert.strictEqual(c.r.all.length, n, 'nothing sent at all: ' + JSON.stringify(c.r.ops.slice(-3)));
+        assert.strictEqual(c.r.of('layer').length, 1, 'no new layer');
+        assert.strictEqual(c.w.cluster.state().state, 'done');
+    } finally { await c.end(); }
+});
+
+test('K6c: the next track (a skip) shows it again for 10 s, and so does a video with the same id as the track', async () => {
+    const c = await shownCard({ pos: 5, dur: 320 });
+    try {
+        await later(c.w, 10001);
+        await waitFor(() => c.r.of('drop').length === 1, 1000, 'the first track\'s 10 s');
+        await nextShown(c, playing(OTHER), 2);
+        await later(c.w, 9000);
+        assert.strictEqual(c.r.of('drop').length, 1, 'the second track\'s card: still there at 9 s');
+        await later(c.w, 1001);
+        await waitFor(() => c.r.of('drop').length === 2, 1000, 'the second track\'s 10 s');
+        await nextShown(c, playing(Object.assign({}, OTHER, { kind: 'video', duration: 0 })), 3);
+        assert.strictEqual(shortLines(c.w).filter((l) => /a new (track|video)/.test(l)).length, 3, 'one line per item');
+    } finally { await c.end(); }
+});
+
+test('K6c: the panel locked by the car (waiting, slot locked): the layer dropped at once, and not taken again until the next track', async () => {
+    const c = await shownCard({ pos: 5, dur: 320 });
+    try {
+        await waitFor(() => c.w.cluster.state().state === 'shown', 2000, 'shown');
+        const t0 = Date.now();
+        c.r.say({ ev: 'target', target: 'panel', state: 'waiting', holder: 'none', reason: 'slot locked' });
+        c.r.say({ ev: 'layer', ref: c.ref, state: 'waiting', reason: 'target waiting: slot locked' });
+        await waitFor(() => c.r.of('drop').length === 1, 1000, 'dropped at once');
+        assert.ok(Date.now() - t0 < 500, 'at once: ' + (Date.now() - t0) + ' ms');
+        assert.strictEqual(c.w.cluster.state().state, 'backed-off');
+        const lines = shortLines(c.w);
+        assert.ok(lines.some((l) => /^cluster: the car wants the panel \(.*slot locked.*\): off till the next track$/.test(l)), lines.join('\n'));
+        // the slot free again, the bar, a seek, a pause, still inside the track's 10 s: not taken back
+        const n = c.r.all.length;
+        c.r.say({ ev: 'target', target: 'panel', state: 'idle', holder: 'none', reason: '' });
+        await sleep(100);
+        c.w.at = { pos: 8, dur: 320 }; await later(c.w, 2000);
+        c.w.at = { pos: 120, dur: 320 }; await sleep(100);
+        c.w.player = playing(NOCOVER, 'paused'); await sleep(80);
+        c.w.player = playing(NOCOVER); await sleep(150);
+        assert.strictEqual(c.r.all.length, n, 'nothing sent while backed off');
+        assert.strictEqual(c.w.cluster.state().state, 'backed-off');
+        // the next track: the card again, for 10 s
+        await nextShown(c, playing(OTHER), 2);
+        await later(c.w, 10001);
+        await waitFor(() => c.r.of('drop').length === 2, 1000, 'the next track\'s 10 s');
+    } finally { await c.end(); }
+});
+
+test('K6c: the car takes the slot another way (another holder, lingering for another, our layer suspended, the panel no longer shown): dropped at once each time', async () => {
+    const c = await shownCard({ pos: 5, dur: 320 });
+    try {
+        await waitFor(() => c.w.cluster.state().state === 'shown', 2000, 'shown');
+        const cases = [
+            ['another holder', () => [{ ev: 'target', target: 'panel', state: 'shown', holder: 'bmw_phone', reason: '' }]],
+            ['lingering for another', () => [{ ev: 'target', target: 'panel', state: 'lingering', holder: 'robertn_other', reason: '' }]],
+            ['our layer suspended', (ref) => [{ ev: 'layer', ref: ref, state: 'suspended', reason: 'the stock widget' }]],
+            ['the panel no longer shown', () => [{ ev: 'target', target: 'panel', state: 'shown', holder: 'us', reason: '' }, { ev: 'target', target: 'panel', state: 'waiting', holder: 'none', reason: '' }]],
+        ];
+        let n = 1;
+        for (const k of cases) {
+            const ref = c.r.of('layer')[n - 1].ref;
+            // what does not mean the car wants the slot: another target, the panel shown for us
+            c.r.say({ ev: 'target', target: 'hud', state: 'waiting', holder: 'none', reason: 'slot locked' });
+            c.r.say({ ev: 'target', target: 'panel', state: 'shown', holder: 'us', reason: '' });
+            c.r.say({ ev: 'layer', ref: ref + 1000, state: 'suspended', reason: 'not ours' });
+            await sleep(100);
+            assert.strictEqual(c.r.of('drop').length, n - 1, 'kept before: ' + k[0]);
+            k[1](ref).forEach((e) => c.r.say(e));
+            await waitFor(() => c.r.of('drop').length === n, 1000, 'dropped: ' + k[0]);
+            assert.strictEqual(c.r.of('drop')[n - 1].ref, ref, k[0]);
+            assert.strictEqual(c.w.cluster.state().state, 'backed-off', k[0]);
+            // after our own drop the renderer says the panel lingers for us, then is idle: nothing to do with it
+            c.r.say({ ev: 'target', target: 'panel', state: 'lingering', holder: 'us', reason: '' });
+            c.r.say({ ev: 'target', target: 'panel', state: 'idle', holder: 'none', reason: '' });
+            await sleep(80);
+            assert.strictEqual(c.r.of('layer').length, n, 'not taken again: ' + k[0]);
+            n++;
+            await nextShown(c, playing(Object.assign({}, OTHER, { id: 100 + n })), n);
+        }
+        shortLines(c.w);
+    } finally { await c.end(); }
+});
+
+test('K6c: pause hides it within the 10 s; play again within them: back for what is left of them; after them: not back', async () => {
+    const c = await shownCard({ pos: 5, dur: 320 });
+    try {
+        await later(c.w, 3000);
+        c.w.player = playing(NOCOVER, 'paused');
+        await waitFor(() => c.r.of('drop').length === 1, 1000, 'off on pause');
+        assert.notStrictEqual(c.w.cluster.state().state, 'shown');
+        await later(c.w, 2000);
+        c.w.player = playing(NOCOVER);
+        await waitFor(() => c.r.of('layer').length === 2 && shownN(c.r) === 2, 2000, 'back within the 10 s');
+        await later(c.w, 5001);
+        await waitFor(() => c.r.of('drop').length === 2, 1000, 'off at the track\'s 10 s, not 10 s after the play');
+        c.w.player = playing(NOCOVER, 'paused'); await sleep(80);
+        c.w.player = playing(NOCOVER); await sleep(150);
+        assert.strictEqual(c.r.of('layer').length, 2, 'a play after the 10 s: not back');
+    } finally { await c.end(); }
+});
+
+test('K6c: the setting off hides it at once; on again within the 10 s: back; and it changes nothing for a card backed off', async () => {
+    const c = await shownCard({ pos: 5, dur: 320 });
+    try {
+        c.w.on = false;
+        await waitFor(() => c.r.of('drop').length === 1, 1000, 'off with the setting');
+        await sleep(60);
+        assert.strictEqual(c.w.cluster.state().state, 'off');
+        c.w.on = true;
+        await waitFor(() => c.r.of('layer').length === 2 && shownN(c.r) === 2, 2000, 'back with the setting');
+        await waitFor(() => c.w.cluster.state().state === 'shown', 2000, 'shown');
+        c.r.say({ ev: 'target', target: 'panel', state: 'waiting', holder: 'none', reason: 'slot locked' });
+        await waitFor(() => c.r.of('drop').length === 2, 1000, 'backed off');
+        c.w.on = false; await sleep(60);
+        assert.strictEqual(c.w.cluster.state().state, 'off');
+        c.w.on = true; await sleep(150);
+        assert.strictEqual(c.r.of('layer').length, 2, 'the setting on again does not undo the backing off');
+        // the setting off at a new track: nothing at all
+        c.w.on = false;
+        c.w.player = playing(OTHER); await sleep(150);
+        assert.strictEqual(c.r.of('layer').length, 2, 'nothing while the setting is off');
+    } finally { await c.end(); }
+});
+
+test('K6c: no layer requests in a loop: a simulated minute backed off, and one after the 10 s, send nothing at all', async () => {
+    const c = await shownCard({ pos: 5, dur: 320 });
+    try {
+        await waitFor(() => c.w.cluster.state().state === 'shown', 2000, 'shown');
+        c.r.say({ ev: 'target', target: 'panel', state: 'waiting', holder: 'none', reason: 'slot locked' });
+        await waitFor(() => c.r.of('drop').length === 1, 1000, 'backed off');
+        await sleep(50);
+        let n = c.r.all.length;
+        // a minute in steps of half a second (the card's own look), the position moving, the renderer saying the slot is free
+        for (let i = 0; i < 120; i++) {
+            c.w.skew += 500; c.w.at = { pos: 5 + i / 2, dur: 320 };
+            if (i % 20 === 0) c.r.say({ ev: 'target', target: 'panel', state: 'idle', holder: 'none', reason: '' });
+            await sleep(12);
+        }
+        assert.strictEqual(c.r.all.length, n, 'a minute backed off: nothing sent (' + c.r.of('layer').length + ' layer requests in all)');
+        assert.strictEqual(c.r.of('layer').length, 1);
+        // the next track, its 10 s, then a minute
+        await nextShown(c, playing(OTHER), 2);
+        await later(c.w, 10001);
+        await waitFor(() => c.r.of('drop').length === 2, 1000, 'the next track\'s 10 s');
+        await sleep(50);
+        n = c.r.all.length;
+        for (let i = 0; i < 120; i++) { c.w.skew += 500; c.w.at = { pos: 15 + i / 2, dur: 380 }; await sleep(12); }
+        assert.strictEqual(c.r.all.length, n, 'a minute after the 10 s: nothing sent');
+        assert.strictEqual(c.r.of('layer').length, 2, 'two layer requests in all: one per track');
+        assert.strictEqual(c.r.accepted, 1, 'one connection');
+    } finally { await c.end(); }
+}, { timeout: 30000 });
+
 /* ---------- through tidal.js: the hook ---------- */
 const SPEC = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
 
@@ -782,11 +1001,13 @@ test('the app: a setting, on by default; cluster-render is not required; origins
     assert.strictEqual(calls.length, 1, 'one line of code in tidal.js:\n' + calls.join('\n'));
 });
 
-test('the app: the card while its track plays on the speakers; gone on pause, when the car takes the speakers, and with the app', async () => {
+test('the app: the card while its track plays on the speakers, for its 10 s; gone on pause, when the car takes the speakers, and with the app', async () => {
     const svcSock = tmpSock('svc'), crSock = tmpSock();
     const svc = await createFakeService({ socketPath: svcSock, state: PLAYING });
     const r = await createRenderer(crSock);
-    const { ctx, app } = start(svcSock, crSock);
+    // the card's clock stands still unless the test moves it (K6c: the 10 s pass only when the test says so)
+    const clock = { t: Date.now() };
+    const { ctx, app } = start(svcSock, crSock, { clusterNow: () => clock.t });
     try {
         await waitFor(() => r.of('set').some((o) => o.visible === 1), 6000, 'the card shown');
         assert.strictEqual(ctx.am.list.length, 1, 'our sound is on the speakers');
@@ -816,6 +1037,14 @@ test('the app: the card while its track plays on the speakers; gone on pause, wh
         await waitFor(() => r.of('drop').length === 3, 4000, 'removed with the setting');
         ctx.settings.set('cluster', true);
         await waitFor(() => r.of('layer').length === 4, 4000, 'and back');
+        // K6c: the track's 10 s are up: the car's widget is back; the next track: the card for its 10 s
+        clock.t += 10001;
+        await waitFor(() => r.of('drop').length === 4, 4000, 'dropped after the track\'s 10 s');
+        await sleep(300);
+        assert.strictEqual(r.of('layer').length, 4, 'not back while the same track plays on');
+        svc.state.player = Object.assign({}, svc.state.player, { track: Object.assign({}, TRACK, { id: 4242, title: 'Aerodynamic' }) });
+        await waitFor(() => r.of('layer').length === 5 && r.of('set').filter((o) => o.visible === 1).length === 5, 6000, 'back with the next track');
+        assert.ok(ctx.logs.some((l) => /cluster: a new track: the card for 10 s/.test(l)), 'its line in the log');
         // the app ends
         app.stop();
         await waitFor(() => r.open === 0, 3000, 'the connection to cluster-render closed with the app');
