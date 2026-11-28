@@ -5,7 +5,8 @@
  * along it, tidal.js runs a press's acts through the app's request path. Wave A fills in each button's behaviour in
  * its own entry of BUTTONS (and the view it opens: lyricsview.js, queueview.js):
  *
- *   favorite  F1   the heart: status.player.favorite; a press sends favorite {kind, itemId, on: not what it is}
+ *   favorite  F1   the heart: status.player.favorite; a press sends favorite {kind, itemId, on: not what it is}, the
+ *                  heart changed at once (model favorite-set), its answer back as favorite-done (put back on an error)
  *   shuffle   F2   status.player.shuffle; a press sends mode {shuffle: not what it is}
  *   repeat    F2   status.player.repeat; a press steps off -> all -> one -> off with mode {repeat}
  *   radio     F6   a press sends radio {trackId} (tracks only)
@@ -35,7 +36,11 @@ const view = (s, v) => [{ type: 'np-view', view: s.npView === v ? null : v }];
 const BUTTONS = {
     favorite: {
         show: (s, p) => ({ label: 'Favourite', icon: p.favorite === true ? 'heartFilled' : 'heart', on: p.favorite === true, known: typeof p.favorite === 'boolean' }),
-        press: (s, p) => command('favorite', { kind: isVideo(p.track) ? 'video' : 'track', itemId: p.track.id, on: p.favorite !== true }),
+        // F1: lit (or darkened) at once, the answer back to the model: put back with a note when it fails
+        press: (s, p) => {
+            const q = { kind: isVideo(p.track) ? 'video' : 'track', itemId: p.track.id, on: p.favorite !== true };
+            return [{ type: 'favorite-set', kind: q.kind, itemId: q.itemId, on: q.on }, { type: 'command', cmd: 'favorite', params: q, then: 'favorite-done' }];
+        },
     },
     shuffle: {
         show: (s, p) => ({ label: 'Shuffle', icon: 'shuffle', on: p.shuffle === true }),

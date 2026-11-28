@@ -124,6 +124,19 @@ stream addresses carry a token in the query); the value after a name that holds 
 | `player 1234: exited, code 0` | each player's end: its exit code (`docs/PROTOCOL.md` section 2) or the signal |
 | `the app has not asked for 91 s: stopping playback`, `idle for 10 minutes: ending` | the watch |
 | `storage: mem 3.7G avail 2.1G; cgroup limit 256M used 38M`, `storage: /tmp=ram,tmpfs,tmpfs,1.9G/1.9G,w:R1N ...` (at most 5 lines) | once, 5 s after the start (C0, `storage_probe.js`): for each place a cache could live, RAM or flash, the filesystem, the device, free/size, who may write (R root, 1 uid 13150, N nobody); `?` for what could not be read; nothing is written |
+| `favourite: track 17927864 added`, `favourite: track 1 not changed (not-available: 403 from users/<id>/favorites/tracks)` | each `favorite` command (F1): what TIDAL did, or why not (a refused write is the car check of F1) |
+
+## The heart (contract 5, F1: `favorite.js`, `lib/tidal/favorite.js`)
+
+- **`favorite {kind, itemId, on}`**: `tidal.setFavorite` (POST `users/<uid>/favorites/tracks` with `trackIds`, or
+  `videos` with `videoIds`, `onArtifactNotFound=FAIL`; DELETE `users/<uid>/favorites/tracks/<id>`). The answer is
+  what it is now. TIDAL refusing the write (401 after the one refresh, or 403) is `not-available`: the device (QR)
+  login may not be allowed to write, which only the car can show. Afterwards that favourites list (tracks or
+  videos) is asked from TIDAL again; the one fetched before still comes back `stale` with no internet.
+- **`status.player.favorite`**: for the item playing, `tidal.isFavorite` in the background (the module reads the
+  favourites' ids once, pages of 100, and keeps them for 5 minutes; a change made here is in them at once); the
+  service asks it again after 5 minutes (a change made on the phone), after 1 minute when it failed. `null` until
+  known, with nothing playing, logged out.
 
 ## Removal leaves nothing
 

@@ -35,6 +35,7 @@ const { createClientLink } = require('./client');
 const { createPlayback } = require('./playback');
 const { createPlayerProcess } = require('./player');
 const { createLog } = require('./log');
+const { createFavorite, validFavorite } = require('./favorite');
 
 const VERSION = '0.1.4';
 const MAX_LINE = 64 * 1024;
@@ -51,7 +52,8 @@ const TICK_MS = 5000;
 const NET_UID = 13150;    // component.json "uids": the only uid of this tool mgu-uplink routes
 
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
-    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit'];
+    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit',
+    'favorite'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -87,6 +89,7 @@ const PARAMS = {
     prefs: (r) => (r.quality === undefined || QUALITIES.indexOf(r.quality) >= 0) && (r.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(r.videoHeight) >= 0),
     seek: (r) => typeof r.position === 'number' && isFinite(r.position) && r.position >= 0,
     log: (r) => r.lines === undefined || (isInt(r.lines) && r.lines >= 1 && r.lines <= 200),
+    favorite: validFavorite,
 };
 /** the request's id (or null), and whether it is a valid request */
 function check(r) {
@@ -258,8 +261,11 @@ function createService(opts) {
     });
     pb.restore(st.load('queue', { tracks: [], index: -1, position: 0 }));
 
+    /* ---------- the heart (F1, favorite.js): the command, status.player.favorite; a change: that list asked again ---------- */
+    const fav = createFavorite({ tidal: tidal, log: log, now: now, forget: (kind) => forgetLists('favorites', kind) });
+
     /* ---------- status ---------- */
-    function player() { return pb.status(); }
+    function player() { return fav.player(pb.status()); }
     /** the uplink's lease; its coming and going is logged (looked at by every status and every tick) */
     let wasOnline = null;
     function online() {
@@ -318,6 +324,14 @@ function createService(opts) {
         while (cache.size > CACHE_LISTS) cache.delete(cache.keys().next().value);
         return entry.pending;
     }
+    /** the cached lists of a command (and kind): asked from TIDAL again; the last one stays for no internet (stale) */
+    function forgetLists(cmd, kind) {
+        const head = JSON.stringify([cmd, kind]).slice(0, -1) + ',';
+        cache.forEach((e, key) => {
+            if (key.indexOf(head) !== 0) return;
+            if (e.pending) cache.delete(key); else e.at = -Infinity;
+        });
+    }
     const handlers = {
         status: () => ({ state: status() }),
         // a login-start while one is pending (or being started) answers that one
@@ -369,6 +383,7 @@ function createService(opts) {
         },
         log: (r) => ({ lines: lg.lines(r.lines) }),
         exit: () => { log('exit: asked by the app'); setTimeout(() => stop(0), 50); return {}; },
+        favorite: (r) => fav.command(r),
     };
     Object.keys(lists).forEach((k) => { handlers[k] = list; });
 

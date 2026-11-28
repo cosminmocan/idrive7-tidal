@@ -9,6 +9,8 @@
  * - after a 429 (or TIDAL's abuse 403) nothing is sent until TIDAL's wait is over (tidalapi's backoff).
  *
  *   get(path, params) -> Promise<JSON>
+ *   write(method, path, form) -> Promise<JSON | null>   F1: a POST (form) or DELETE with the same rules; a 2xx answer
+ *                               need not be JSON (TIDAL's favourite writes answer with an empty body)
  */
 const C = require('./config');
 const E = require('./errors');
@@ -55,25 +57,28 @@ function createApi(ctx) {
         return err;
     }
 
-    function send(path, params, retried) {
+    function send(path, params, retried, w) {
         const s = ctx.session;
         if (!s) return Promise.reject(E.tidalError('not-logged-in', 'not logged in'));
         const token = { tokenType: s.tokenType || 'Bearer', accessToken: s.accessToken };
         const q = { countryCode: s.countryCode };
         Object.keys(params || {}).forEach((k) => { if (params[k] !== undefined && params[k] !== null) q[k] = params[k]; });
-        return H.apiGet(ctx, path, q, token).then((res) => {
+        return H.apiRequest(ctx, w ? w.method : 'GET', path, q, token, w ? w.form : null).then((res) => {
             if (res.status >= 200 && res.status < 300) {
+                if (w) return res.json;
                 if (res.json === null) throw E.tidalError('tidal-error', 'not JSON from ' + path, { status: res.status });
                 return res.json;
             }
             if (res.status === 401 && !retried && !E.isAssetRefusal(res.status, res.json)) {
-                return refresh(token.accessToken).then(() => send(path, params, true));
+                return refresh(token.accessToken).then(() => send(path, params, true, w));
             }
             throw holdBack(E.fromAnswer(res, path));
         });
     }
 
-    function get(path, params) {
+    function get(path, params) { return call(path, params, null); }
+    function write(method, path, form) { return call(path, {}, { method: method, form: form || null }); }
+    function call(path, params, w) {
         const s = ctx.session;
         if (!s) return Promise.reject(E.tidalError('not-logged-in', 'not logged in'));
         const wait = backoffUntil - ctx.now();
@@ -85,10 +90,10 @@ function createApi(ctx) {
                 ctx.log('tidal: early refresh failed, trying the old token: ' + e.message);
             });
         }
-        return first.then(() => send(path, params, false));
+        return first.then(() => send(path, params, false, w));
     }
 
-    return { get: get };
+    return { get: get, write: write };
 }
 
 module.exports = { createApi: createApi };

@@ -177,9 +177,10 @@ function createApp(ctx, kit) {
 
     /* ---------- requests ---------- */
     const ask = (cmd, params, ms) => client.request(cmd, params || {}, ms ? { timeoutMs: ms } : undefined);
-    function command(cmd, params) {
+    /** own: the act that sent it handles its answer's errors itself (an act's `then`) */
+    function command(cmd, params, own) {
         return ask(cmd, params).then((a) => {
-            if (!a.ok) dispatch({ type: 'error', code: a.error, cmd: cmd, trackId: params && params.tracks ? params.tracks[params.index] : undefined });
+            if (!a.ok && !own) dispatch({ type: 'error', code: a.error, cmd: cmd, trackId: params && params.tracks ? params.tracks[params.index] : undefined });
             setTimeout(poll, 300);
             return a;
         });
@@ -276,7 +277,12 @@ function createApp(ctx, kit) {
             // now playing's button row (Q5): its acts are contract-5 commands (through command(), as the bar's) and
             // model events (np-view); what each button does is npbuttons.js'
             case 'np-button': NPB.press(s, a.id).forEach(act); return;
-            case 'command': command(a.cmd, a.params); return;
+            // `then` (F1's heart): the answer goes back to the model as that event, errors and all
+            case 'command': {
+                const sent = command(a.cmd, a.params, !!a.then);
+                if (a.then) sent.then((r) => dispatch({ type: a.then, cmd: a.cmd, params: a.params, answer: r }));
+                return;
+            }
             case 'control':
                 if (a.cmd !== 'pause' && a.cmd !== 'stop') audio.userPlay();
                 command(a.cmd);
