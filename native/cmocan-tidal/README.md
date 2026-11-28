@@ -123,6 +123,7 @@ stream addresses carry a token in the query); the value after a name that holds 
 | `player 1234: {"ev":"open",...}`, `player: tidal-player: ...` | the player's events (not its ticks) and its own log |
 | `player 1234: exited, code 0` | each player's end: its exit code (`docs/PROTOCOL.md` section 2) or the signal |
 | `the app has not asked for 91 s: stopping playback`, `idle for 10 minutes: ending` | the watch |
+| `storage: mem 3.7G avail 2.1G; cgroup limit 256M used 38M`, `storage: /tmp=ram,tmpfs,tmpfs,1.9G/1.9G,w:R1N ...` (at most 5 lines) | once, 5 s after the start (C0, `storage_probe.js`): for each place a cache could live, RAM or flash, the filesystem, the device, free/size, who may write (R root, 1 uid 13150, N nobody); `?` for what could not be read; nothing is written |
 
 ## Removal leaves nothing
 
