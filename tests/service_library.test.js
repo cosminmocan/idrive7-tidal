@@ -55,7 +55,48 @@ test('each list command returns what TIDAL holds', async () => {
         assert.deepStrictEqual(by[8].items, lib.search);
         reqs.forEach((r) => assert.ok(!by[r.id].stale, 'not stale'));
         assert.deepStrictEqual(h.cfg.calls.filter((c) => c.method === 'favorites')[0].args, ['tracks', 100, 50]);
-        assert.deepStrictEqual(h.cfg.calls.filter((c) => c.method === 'search')[0].args, ['daft punk', 0, 50], 'default paging');
+        assert.deepStrictEqual(h.cfg.calls.filter((c) => c.method === 'search')[0].args, ['daft punk', 0, 50, 'tracks'], 'default paging, tracks when no kind is given');
+    } finally { await h.close(); }
+});
+
+// S3 (phase 4): search by kind, and an artist's tracks
+const S3_LIB = () => Object.assign(library(), {
+    search: { tracks: [track(6)], albums: [ALBUM], artists: [{ id: 8847, name: 'Daft Punk', coverId: null }], playlists: [{ uuid: PL, title: 'Road trip', numberOfTracks: 2, coverId: null }],
+        videos: [Object.assign(track(9, 'A video'), { kind: 'video', album: null })] },
+    artist: { 8847: [track(7), track(8)] },
+});
+test('search by kind (S3): each kind reaches TIDAL as asked and comes back as its objects; each kind is cached on its own', async () => {
+    const h = await startService(loggedIn({ tidal: { library: S3_LIB() } }));
+    try {
+        const lib = S3_LIB();
+        const kinds = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
+        for (let i = 0; i < kinds.length; i++) {
+            const a = await h.req({ cmd: 'search', query: 'daft', kind: kinds[i], offset: 0, limit: 20 });
+            assert.deepStrictEqual(P.validateAnswer('search', a), [], kinds[i] + ': ' + JSON.stringify(a));
+            assert.deepStrictEqual(a.items, lib.search[kinds[i]], kinds[i]);
+        }
+        assert.deepStrictEqual(h.cfg.calls.filter((c) => c.method === 'search').map((c) => c.args), kinds.map((k) => ['daft', 0, 20, k]));
+        await h.req({ cmd: 'search', query: 'daft', kind: 'albums', offset: 0, limit: 20 });
+        assert.strictEqual(count(h.cfg, 'search'), 5, 'the same search again inside the cache time asks TIDAL nothing');
+        const bad = await h.req({ cmd: 'search', query: 'daft', kind: 'mixes' });
+        assert.strictEqual(bad.error, 'bad-request');
+        assert.strictEqual(count(h.cfg, 'search'), 5);
+    } finally { await h.close(); }
+});
+
+test('artist (S3): the artist\'s tracks, paged; an unknown artist is not-found; a bad id is bad-request', async () => {
+    const h = await startService(loggedIn({ tidal: { library: S3_LIB() } }));
+    try {
+        const a = await h.req({ cmd: 'artist', artistId: 8847, offset: 1, limit: 1 });
+        assert.deepStrictEqual(P.validateAnswer('artist', a), [], JSON.stringify(a));
+        assert.deepStrictEqual([a.items, a.total], [[track(8)], 2]);
+        assert.deepStrictEqual(h.cfg.calls.filter((c) => c.method === 'artist')[0].args, [8847, 1, 1]);
+        const all = await h.req({ cmd: 'artist', artistId: 8847 });
+        assert.deepStrictEqual(h.cfg.calls.filter((c) => c.method === 'artist')[1].args, [8847, 0, 50], 'default paging');
+        assert.strictEqual(all.items.length, 2);
+        assert.strictEqual((await h.req({ cmd: 'artist', artistId: 5 })).error, 'not-found');
+        assert.strictEqual((await h.req({ cmd: 'artist', artistId: 'x' })).error, 'bad-request');
+        assert.strictEqual((await h.req({ cmd: 'artist' })).error, 'bad-request');
     } finally { await h.close(); }
 });
 

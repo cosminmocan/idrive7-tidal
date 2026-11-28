@@ -88,6 +88,39 @@ test('answers: error answers carry a known code, ok answers carry their fields',
     assert.deepStrictEqual(P.validateAnswer('search', { id: 3, ok: false, error: 'rate-limited', retryAfter: 30 }), []);
 });
 
+// contract 5 (2026-11-28, task S3): search by kind, and an artist's tracks
+const S3_TRACK = { id: 17927864, title: 'One More Time', artists: ['Daft Punk'], album: null, coverId: null, duration: 320, streamReady: true, explicit: false };
+test('search: kind is tracks, videos, albums, artists or playlists (absent: tracks); any other kind is refused', () => {
+    assert.deepStrictEqual(P.SEARCH_KINDS, ['tracks', 'albums', 'artists', 'playlists', 'videos']);
+    P.SEARCH_KINDS.forEach((k) => assert.deepStrictEqual(P.validateRequest({ id: 1, cmd: 'search', query: 'daft', kind: k }), [], k));
+    assert.deepStrictEqual(P.validateRequest({ id: 1, cmd: 'search', query: 'daft' }), [], 'no kind: tracks');
+    ['mixes', 'track', '', 5, null].forEach((k) => assert.ok(P.validateRequest({ id: 1, cmd: 'search', query: 'daft', kind: k }).length > 0, 'kind ' + JSON.stringify(k)));
+});
+
+test('search answers: each kind\'s items are that kind\'s objects (track or video, album, artist {id, name, coverId}, playlist)', () => {
+    const ok = (items) => P.validateAnswer('search', { id: 1, ok: true, total: items.length, items: items });
+    assert.deepStrictEqual(ok([S3_TRACK, Object.assign({}, S3_TRACK, { kind: 'video' })]), []);
+    assert.deepStrictEqual(ok([{ id: 17927863, title: 'Discovery', artists: ['Daft Punk'], coverId: null, numberOfTracks: 14 }]), []);
+    assert.deepStrictEqual(ok([{ id: 8847, name: 'Daft Punk', coverId: null }, { id: 1, name: 'A', coverId: '3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10' }]), []);
+    assert.deepStrictEqual(ok([{ uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', title: 'Road trip', numberOfTracks: 42, coverId: null }]), []);
+    assert.ok(ok([{ id: 8847, name: '', coverId: null }]).length > 0, 'an artist without a name');
+    assert.ok(ok([{ id: 0, name: 'Daft Punk', coverId: null }]).length > 0, 'an artist without an id');
+    assert.ok(ok([{ id: 8847, name: 'Daft Punk' }]).length > 0, 'an artist without coverId (null when none)');
+    assert.ok(ok([{ id: 17927863, title: 'Discovery', coverId: null, numberOfTracks: 14 }]).length > 0, 'an album without artists');
+    assert.ok(ok([{ uuid: 'x', title: 'Road trip', coverId: null }]).length > 0, 'a playlist without numberOfTracks');
+});
+
+test('artist: artistId is a positive integer, paged as the other lists; its answer is a list of tracks', () => {
+    assert.ok(P.COMMANDS.indexOf('artist') >= 0, 'the command');
+    assert.deepStrictEqual(P.validateRequest({ id: 1, cmd: 'artist', artistId: 8847, offset: 0, limit: 50 }), []);
+    assert.deepStrictEqual(P.validateRequest(Object.assign({ id: 1, cmd: 'artist' }, P.sampleParams('artist'))), []);
+    [undefined, 0, '8847', 1.5].forEach((v) => assert.ok(P.validateRequest({ id: 1, cmd: 'artist', artistId: v }).length > 0, 'artistId ' + v));
+    assert.ok(P.validateRequest({ id: 1, cmd: 'artist', artistId: 8847, limit: 101 }).length > 0, 'limit too large');
+    assert.deepStrictEqual(P.validateAnswer('artist', { id: 1, ok: true, total: 1, items: [S3_TRACK] }), []);
+    assert.ok(P.validateAnswer('artist', { id: 1, ok: true, items: [{ id: 8847, name: 'Daft Punk', coverId: null }] }).length > 0, 'not tracks');
+    assert.ok(P.validateAnswer('artist', { id: 1, ok: true }).length > 0, 'no items');
+});
+
 // contract 2 (2026-11-27): what the streams needed, now required
 const fakeService = require('./fakes/fake_service');
 function statusWith(change) {
