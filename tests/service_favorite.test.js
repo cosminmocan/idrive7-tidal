@@ -72,7 +72,7 @@ test('favorite: bad requests (kind, itemId, on missing or wrong) are bad-request
     } finally { await h.close(); }
 });
 
-test('refused: TIDAL refusing the change answers not-available (valid), with its message; logged; the heart stays as it was', async () => {
+test('refused: TIDAL refusing the change answers not-available (valid); logged for the QR log; the heart stays as it was', async () => {
     const h = await setup({ tidal: { fail: { setFavorite: 'not-available' } } });
     try {
         await playing(h, [1]);
@@ -129,7 +129,7 @@ test('status.player.favorite follows the command for the item playing at once (o
     } finally { await h.close(); }
 });
 
-test('status.player.favorite: a lookup that fails (no internet) is null, asked again later; logged out: null', async () => {
+test('status.player.favorite: a lookup that fails (no internet) is null, asked again later (not at every status)', async () => {
     const h = await setup({ tidal: { fail: { isFavorite: 'offline' } } });
     try {
         await playing(h, [1]);

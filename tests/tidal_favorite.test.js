@@ -11,8 +11,12 @@ const assert = require('assert');
 const { test, run } = require('./lib/t');
 const F = require('./fakes/fake_tidal');
 
+const NOT_FAV = 17927870;     // added to the catalogue here: every track of the fixture is a favourite
 function withEnv(opts, fn) {
-    return F.startTidal(Object.assign({ loggedIn: true }, opts)).then((env) => Promise.resolve().then(() => fn(env)).then(
+    return F.startTidal(Object.assign({ loggedIn: true }, opts)).then((env) => {
+        env.fake.data.tracks.push(Object.assign({}, env.fake.data.tracks[0], { id: NOT_FAV, title: 'Not a favourite' }));
+        return env;
+    }).then((env) => Promise.resolve().then(() => fn(env)).then(
         (v) => env.close().then(() => v),
         (e) => env.close().then(() => { throw e; })));
 }
@@ -24,7 +28,6 @@ const FAV = '/api/v1/users/' + UID + '/favorites/';
 const writes = (env) => env.fake.log.filter((e) => e.method === 'POST' || e.method === 'DELETE').filter((e) => e.path.indexOf(FAV) === 0);
 const reads = (env, kind) => env.fake.log.filter((e) => e.method === 'GET' && e.path === FAV + kind);
 const NEW_TRACK = 17927865;   // in the catalogue, a favourite already
-const NOT_FAV = 17927870;
 
 test('setFavorite track on: POST users/<uid>/favorites/tracks with trackIds and onArtifactNotFound FAIL, countryCode; resolves true; the favourites list has it first', () => withEnv({}, (env) => {
     const before = env.fake.data.favoriteTracks.slice();
@@ -69,6 +72,7 @@ test('refused: a 403 on the write is not-available (the QR login may not write),
     env.fake.fault({ method: 'POST', path: FAV + 'tracks', status: 403, body: { status: 403, subStatus: 1001, userMessage: 'Not allowed' } });
     return rejects(env.tidal.setFavorite('track', NOT_FAV, true), 'not-available').then((e) => {
         assert.ok(/403/.test(e.message), e.message);
+        assert.ok(e.message.indexOf(String(UID)) < 0 && /users\/<id>\/favorites\/tracks/.test(e.message), 'no account id in the message (it reaches the QR log): ' + e.message);
         env.fake.fault({ method: 'DELETE', status: 401, times: 2, body: { status: 401, subStatus: 11002, userMessage: 'Insufficient scope' } });
         const refreshes = env.fake.counts.refresh;
         return rejects(env.tidal.setFavorite('track', NEW_TRACK, false), 'not-available').then(() => {

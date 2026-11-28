@@ -25,6 +25,9 @@
  * header and bar or their absence, the touch claims) with the controls shown, hidden after 4 s, and in Fill.
  * Scenario 15 (S3, search): a text typed on the search page's keyboard, one search through the service when the
  * typing rests, a result played, another kind, an artist's tracks.
+ * Scenario 16 (F1, the heart): status.player.favorite for the track playing, a favourite taken out and added again
+ * through the real service and TIDAL module (DELETE and POST at the fake TIDAL, through client.js), the favourites
+ * list asked from TIDAL again; TIDAL refusing the write (403) is not-available.
  *
  * The scenarios run in order, one session: each starts from where the one before left the service.
  * Needs E2E_PLAYER (the player binary) and E2E_FIXTURES (make-fixtures.sh's folder); without them (as in `make
@@ -1048,6 +1051,32 @@ test('15. search (S3): a text typed on the keyboard, key by key; one search thro
     app.dispatch({ type: 'back' });
     assert.deepStrictEqual([app.top().kind, app.state().search.query], ['search', 'tone']);
 }, { timeout: 120000 });
+
+test('16. the heart (F1): status.player.favorite for the track playing; taken out (DELETE) and added again (POST) at TIDAL through client.js; the favourites list follows; a 403 is not-available', async () => {
+    const app = X.app;
+    const kf = X.fake.log.length;
+    const writes = () => X.fake.log.slice(kf).filter((e) => (e.method === 'POST' || e.method === 'DELETE') && /\/favorites\/tracks/.test(e.path));
+    const fav = () => app.request('favorites', { kind: 'tracks', offset: 0, limit: 50 }).then((a) => a.items.map((t) => t.id));
+    await app.request('play', { tracks: [A], index: 0 });
+    await app.until((s) => s.player && s.player.track && s.player.track.id === A && s.player.favorite === true, 20000, 'A playing, a favourite');
+    let a = await app.request('favorite', { kind: 'track', itemId: A, on: false });
+    assert.deepStrictEqual([a.ok, a.favorite], [true, false], JSON.stringify(a));
+    await app.until((s) => s.player && s.player.favorite === false, 5000, 'the heart off');
+    assert((await fav()).indexOf(A) < 0, 'gone from the favourites, asked from TIDAL again');
+    a = await app.request('favorite', { kind: 'track', itemId: A, on: true });
+    assert.deepStrictEqual([a.ok, a.favorite], [true, true], JSON.stringify(a));
+    await app.until((s) => s.player && s.player.favorite === true, 5000, 'the heart on');
+    assert.strictEqual((await fav())[0], A, 'first again: newest first');
+    assert.deepStrictEqual(writes().map((e) => [e.method, e.path.replace(/users\/\d+/, 'users/<uid>'), e.form ? e.form.trackIds : null]),
+        [['DELETE', '/api/v1/users/<uid>/favorites/tracks/' + A, null], ['POST', '/api/v1/users/<uid>/favorites/tracks', String(A)]]);
+    // TIDAL refusing the write (the device login may not be allowed to: checked in the car)
+    X.fake.fault({ method: 'POST', path: /\/favorites\/tracks$/, status: 403, body: { status: 403, subStatus: 1001, userMessage: 'Not allowed' } });
+    const r = await app.request('favorite', { kind: 'track', itemId: F, on: true });
+    assert.deepStrictEqual([r.ok, r.error], [false, 'not-available'], JSON.stringify(r));
+    assert(X.fake.data.favoriteTracks.indexOf(F) < 0, 'nothing changed at TIDAL');
+    await app.request('stop');
+    await app.until((s) => s.player && s.player.state === 'idle', 10000, 'stopped');
+}, { timeout: 60000 });
 
 test('9. log out removes the session file; the app is back on the login screen', async () => {
     const app = X.app;
