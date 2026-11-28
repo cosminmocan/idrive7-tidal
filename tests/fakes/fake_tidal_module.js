@@ -7,7 +7,8 @@
  *                                  library: { favorites: { tracks: [], albums: [], videos: [] }, playlists: [], playlist: { <uuid>: [] },
  *                                             album: { <id>: [] }, mixes: [], mix: { <id>: [] }, search: [] (tracks) or { <kind>: [] },
  *                                             artist: { <id>: [] } (an artist's tracks),
- *                                             tracks: { <id>: track } (what track(id) finds), videos: { <id>: video } (video(id)) }
+ *                                             tracks: { <id>: track } (what track(id) finds), videos: { <id>: video } (video(id)),
+ *                                             radio: { <trackId>: [tracks] | { error: code } } (radio(id); none: not-available) }
  *                                  login: ['pending', 'authorized'] (the poll answers in turn; the last one repeats;
  *                                         after loginCancel() the poll answers 'expired', as the real one)
  *                                  trackDelayMs   track(id) answers after this long
@@ -132,6 +133,14 @@ function createFakeTidal(cfg) {
                 needLogin(); needNet();
                 const v = (lib().videos || {})[id]; if (!v) throw err('not-found');
                 return v;
+            }),
+            // contract 5 (F6): the track's radio, whole ({ items, total }); a track without one: not-available
+            radio: (id) => call('radio', [id], () => {
+                needLogin(); needNet();
+                const l = (lib().radio || {})[id];
+                if (!l) throw err('not-available');
+                if (l.error) throw err(l.error);
+                return { items: l.slice(0, 100), total: Math.min(100, l.length) };
             }),
             videoUrl: (id, height) => call('videoUrl', [id, height], () => {
                 needLogin(); needNet();
