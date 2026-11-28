@@ -45,3 +45,35 @@ What it means: the device (QR) login gets video, unencrypted, as MPEG-TS with H.
 aurelmarius' `tvh-player` already plays in the car (MPEG-TS in, H.264 decoded by the car's Intel Media SDK into
 mgu-render's frame file, AAC to the CarLife input). And while driving, a video can be played as `AUDIO_ONLY`, like a
 track, with no picture at all.
+
+## Phase 5, L5: lyrics, track radio, replay gain (run 2026-11-29, read-only)
+
+Run on the Mac in Docker (node:8.9.4-slim, arm64) with `tools/live-check.js --record` (branch `q5-contract5`), the
+owner's saved device-login (QR) session from `reference/live-check/`, against the real TIDAL. **GETs only**: nothing
+was written to the account (no favourite changed; writing a favourite is checked in the car, task F1). Recorded
+answers, scrubbed (no token, no stream address, no account id): `reference/live-check/fixtures/` (`lyrics_<id>.json`,
+`track_radio.json`, `track.json`, `playbackinfo_HIGH.json`; git ignores `reference/`). The lyrics' words are not copied
+here.
+
+| Question | Answer |
+|---|---|
+| `GET tracks/<id>/lyrics` at `api.tidal.com/v1` with the QR login | **answers** (no need for `listen.tidal.com`). 2 of 4 tracks had lyrics; the other two **404** (`not-found`): "no lyrics" is a normal answer, not a fault |
+| Its shape | `{trackId, lyricsProvider, providerCommontrackId, providerLyricsId, lyrics, subtitles, isRightToLeft}`. `lyrics`: plain text, `\n` between lines (blank lines between verses). `subtitles`: **LRC**, one line `[mm:ss.xx] text` each |
+| **Timed?** | **yes**, both tracks with lyrics had timed lines (61 and 104 lines, the first at 23.7 s and 30.4 s; the plain text has a few more lines: the blank ones). The last LRC line is an empty one at the song's end. Provider: `MUSIXMATCH` (both) |
+| `GET tracks/<id>/radio?limit=10` | **answers**: a page of ordinary track objects (`limit`, `offset`, `totalNumberOfItems` 98, `items`), all 10 streamable, **the track itself first** |
+| The track's own mix | `GET tracks/<id>` carries `mixes: {TRACK_MIX: "<mixId>"}`; that mix (`pages/mix`, the module's `mix()`) answers 98 items too: the same radio, a fallback if `tracks/<id>/radio` ever goes |
+| Replay gain, `playbackinfopostpaywall` HIGH | granted `HIGH`; **`trackReplayGain` -6.23, `trackPeakAmplitude` 0.990757, `albumReplayGain` -9.84, `albumPeakAmplitude` 0.990984** (dB and linear peak, 1.0 = full scale), beside the BTS manifest (`mp4a.40.2`, `encryptionType: NONE`, one URL) |
+| Replay gain, `urlpostpaywall` HIGH (what the service uses today) | **none**: no gain field |
+| Replay gain, the track object (`tracks/<id>`, also every track in lists and the radio) | `replayGain` -9.84 and `peak` 0.990757: **the album's gain with the track's peak**, not the track's gain |
+
+### What it means for contract 5 (docs/PROTOCOL.md)
+
+- **Lyrics** (F5): the service asks `tracks/<id>/lyrics`; `subtitles` parsed into `lines: [{ms, text}]` (timed),
+  `lyrics` into `plain`; a 404 is `{lines: null, plain: null}` ("No lyrics for this track"), not an error. Timed
+  lyrics are the usual case, so the scrolling view with the current line lit is worth building.
+- **Track radio** (F6): `tracks/<id>/radio` with the QR login, track objects as in any list; the radio already starts
+  with the track itself (the service must not add it twice). `limit` up to 100 gives the whole radio (98 here).
+- **Even volume** (F4): the per-track gain is only in `playbackinfopostpaywall`. The service either moves from
+  `urlpostpaywall` to `playbackinfopostpaywall` for HIGH (same file: the BTS manifest's one URL), or asks it beside
+  it. The list objects' `replayGain` is the album's; usable as a fallback, not as the track's. The gain the player
+  gets (`MGU_GAIN_DB`) is capped so that `trackPeakAmplitude` times the gain stays at or under 1.0.
