@@ -102,10 +102,12 @@ test('F4 no fallback when TIDAL asks us to wait (429) or there is no uplink: pas
         assert.strictEqual(e.retryAfter, 42);
         assert.deepStrictEqual(askedInfo(env, 17927864), ['HIGH']);
         assert.deepStrictEqual(asked(env, 17927864), []);
-        fs.unlinkSync(env.leasePath);
-        return rejects(env.tidal.streamUrl(17927865, 'HIGH'), 'offline');
-    }).then(() => assert.deepStrictEqual(asked(env, 17927865), []));
-}));
+    });
+}).then(() => withEnv({}, (env) => {
+    // a new module: after a 429 the first one waits as TIDAL asked, whatever the uplink
+    fs.unlinkSync(env.leasePath);
+    return rejects(env.tidal.streamUrl(17927865, 'HIGH'), 'offline').then(() => assert.deepStrictEqual(asked(env, 17927865), []));
+})));
 
 test('F4 playbackinfo refused and urlpostpaywall too: not-available; each asked once', () => withEnv({}, (env) => {
     env.fake.playbackInfo[31] = { HIGH: REFUSED };

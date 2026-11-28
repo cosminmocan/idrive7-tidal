@@ -218,7 +218,8 @@ test('L5 the whole check against the fake TIDAL: lyrics (timed, plain, none), tr
         fake.lyrics[77777703] = LYRICS_TIMED;
         fake.lyrics[17927864] = LYRICS_PLAIN;
         fake.radio[77777703] = [77777703, 17927864, 17927865];
-        fake.playbackInfo[77777703] = { HIGH: PLAYBACKINFO };
+        // F4: the module plays from this answer's manifest now: its address is the fake's file (the token still to be scrubbed)
+        fake.playbackInfo[77777703] = { HIGH: Object.assign({}, PLAYBACKINFO, { manifest: BTS({ urls: [fake.fileUrl('77777703.m4a') + '?token=secret-token-xyz'] }) }) };
         const out = [];
         const approveSoon = setTimeout(() => fake.approve(), 300);
         return L.main({
