@@ -8,6 +8,12 @@
  *   svc.requests         // every request received, in order
  *   svc.answer = (req) => answerObject | undefined   // optional override per request
  *   await svc.close();   // ends connections, removes the socket
+ *
+ * Contract 5 (Q5), simple behaviour for the app's tests: `play`, `jump`, `playNext` and `radio` set svc.queue
+ * ({ items, index }: the play order) and status.player (playing the item, favorite from svc.favorites); `queue` pages
+ * it; `favorite` keeps svc.favorites['track:<id>' | 'video:<id>']; `mode` sets svc.mode and status.player's shuffle
+ * and repeat (no reordering); `lyrics` answers svc.lyrics[trackId] (TRACK: timed, LYRICS_PLAIN_ID: plain, else none);
+ * `prefs` keeps normalize. Items it does not know are made up as the contract says ("Track <id>").
  */
 const net = require('net');
 const fs = require('fs');
@@ -23,19 +29,97 @@ const VIDEO = { kind: 'video', id: 143792065, title: 'Around the World', artists
     coverId: 'a1b2c3d4-0000-4000-8000-000000000001', duration: 175, streamReady: true, explicit: false };
 const ARTIST = { id: 8847, name: 'Daft Punk', coverId: '3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10' };
 const MIX = { id: '0123456789abcdef0123456789abcd', title: 'My Mix 1', subTitle: 'Daft Punk', coverId: null };
+// contract 5: a track radio's other tracks, and the lyrics the fake knows
+const RADIO = [17927865, 17927866, 17927870].map((id, i) => ({ id: id, title: ['Aerodynamic', 'Digital Love', 'Harder, Better, Faster, Stronger'][i], artists: ['Daft Punk'],
+    album: { id: 17927863, title: 'Discovery' }, coverId: TRACK.coverId, duration: [212, 301, 224][i], streamReady: true, explicit: false }));
+const LYRICS_PLAIN_ID = 17927865;
+function defaultLyrics() {
+    const l = {};
+    l[TRACK.id] = { provider: 'FAKE', plain: 'One more time\nWe are gonna celebrate\nOh yeah, all right\nDon\'t stop dancing',
+        lines: [{ ms: 0, text: '' }, { ms: 23730, text: 'One more time' }, { ms: 26100, text: 'We are gonna celebrate' }, { ms: 29400, text: 'Oh yeah, all right' }, { ms: 32800, text: 'Don\'t stop dancing' }] };
+    l[LYRICS_PLAIN_ID] = { provider: 'FAKE', plain: 'Line one\nLine two', lines: null };
+    return l;
+}
 // the smallest valid JPEG header bytes, base64: enough for a contract test, not a real picture
 const COVER = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==';
 
 function defaultState() {
     return {
-        login: 'logged-out', online: true, version: '0.0.0-fake', prefs: { quality: 'HIGH', videoHeight: 720 }, loginPending: null, loginError: null,
+        login: 'logged-out', online: true, version: '0.0.0-fake', prefs: { quality: 'HIGH', videoHeight: 720, normalize: false }, loginPending: null, loginError: null,
         player: { state: 'idle', track: null, position: 0, duration: null, queueIndex: -1, queueLength: 0, quality: null, error: null, skipped: [] },
     };
+}
+
+/* ---------- contract 5 ---------- */
+const itemKey = (kind, id) => (kind === 'video' ? 'video:' : 'track:') + id;
+/** the item as the contract's object: one the fake knows, else made up ("Track <id>") */
+function itemOf(id, kind) {
+    const known = [TRACK, VIDEO].concat(RADIO).filter((t) => t.id === id && (t.kind || 'track') === (kind || 'track'))[0];
+    if (known) return known;
+    const o = { id: id, title: (kind === 'video' ? 'Video ' : 'Track ') + id, artists: [], album: null, coverId: null, duration: 0, streamReady: true, explicit: false };
+    if (kind === 'video') o.kind = 'video';
+    return o;
+}
+/** status.player playing the queue's item at index */
+function playAt(svc, index) {
+    svc.queue.index = index;
+    const it = svc.queue.items[index];
+    svc.state.player = Object.assign({}, svc.state.player, { state: 'playing', track: it, position: 0, duration: it.duration || null, queueIndex: index,
+        queueLength: svc.queue.items.length, quality: 'HIGH', error: null, favorite: !!svc.favorites[itemKey(it.kind, it.id)] });
+}
+function contract5(svc, r, ok) {
+    const bad = (m) => ({ id: r.id, ok: false, error: 'bad-request', message: m });
+    const q = svc.queue;
+    switch (r.cmd) {
+        case 'play':
+            svc.queue = { items: r.tracks.map((id, i) => itemOf(id, r.kinds ? r.kinds[i] : 'track')), index: r.index };
+            playAt(svc, r.index);
+            return ok();
+        case 'queue': {
+            const off = r.offset || 0, lim = r.limit || 50;
+            return ok({ total: q.items.length, index: q.items.length ? q.index : -1, offset: off, items: q.items.slice(off, off + lim) });
+        }
+        case 'jump':
+            if (r.index >= q.items.length) return bad('past the queue\'s end');
+            playAt(svc, r.index);
+            return ok();
+        case 'playNext': {
+            const it = itemOf(r.itemId, r.kind);
+            if (!q.items.length) { svc.queue = { items: [it], index: 0 }; playAt(svc, 0); return ok({ queueLength: 1 }); }
+            if (q.items.length >= 1000) return bad('the queue is full');
+            q.items.splice(q.index + 1, 0, it);
+            svc.state.player = Object.assign({}, svc.state.player, { queueLength: q.items.length });
+            return ok({ queueLength: q.items.length });
+        }
+        case 'radio':
+            svc.queue = { items: [itemOf(r.trackId, 'track')].concat(RADIO.filter((t) => t.id !== r.trackId)), index: 0 };
+            playAt(svc, 0);
+            return ok({ queueLength: svc.queue.items.length });
+        case 'favorite': {
+            const k = itemKey(r.kind, r.itemId);
+            if (r.on) svc.favorites[k] = true; else delete svc.favorites[k];
+            const t = svc.state.player.track;
+            if (t && itemKey(t.kind, t.id) === k) svc.state.player = Object.assign({}, svc.state.player, { favorite: r.on });
+            return ok({ favorite: r.on });
+        }
+        case 'mode':
+            if (r.shuffle !== undefined) svc.mode.shuffle = r.shuffle;
+            if (r.repeat !== undefined) svc.mode.repeat = r.repeat;
+            svc.state.player = Object.assign({}, svc.state.player, { shuffle: svc.mode.shuffle, repeat: svc.mode.repeat });
+            return ok({ shuffle: svc.mode.shuffle, repeat: svc.mode.repeat });
+        case 'lyrics': {
+            const l = svc.lyrics[r.trackId];
+            return ok(l ? { lines: l.lines || null, plain: l.plain || null, provider: l.provider || null } : { lines: null, plain: null });
+        }
+        default: return undefined;
+    }
 }
 
 function cannedAnswer(svc, r) {
     const ok = (fields) => Object.assign({ id: r.id, ok: true }, fields || {});
     const items = (list) => ok({ total: list.length, items: list });
+    const c5 = contract5(svc, r, ok);
+    if (c5) return c5;
     switch (r.cmd) {
         case 'status': return ok({ state: svc.state });
         case 'login-start':
@@ -54,14 +138,19 @@ function cannedAnswer(svc, r) {
             if (svc.state.player.state === 'idle' || !svc.state.player.track) return { id: r.id, ok: false, error: 'bad-request', message: 'nothing is playing' };
             svc.state.player.position = r.position; return ok();
         case 'log': return ok({ lines: (svc.logLines || ['12:00:00 fake service']).slice(-(r.lines || 200)) });
-        case 'prefs': if (r.quality) svc.state.prefs.quality = r.quality; if (r.videoHeight) svc.state.prefs.videoHeight = r.videoHeight; return ok({ prefs: svc.state.prefs });
+        case 'prefs':
+            if (r.quality) svc.state.prefs.quality = r.quality;
+            if (r.videoHeight) svc.state.prefs.videoHeight = r.videoHeight;
+            if (typeof r.normalize === 'boolean') svc.state.prefs.normalize = r.normalize;
+            return ok({ prefs: svc.state.prefs });
         default: return ok();   // play, pause, resume, next, prev, stop, exit
     }
 }
 
 function createFakeService(opts) {
     const o = opts || {};
-    const svc = { state: Object.assign(defaultState(), o.state || {}), requests: [], answer: null, conns: [] };
+    const svc = { state: Object.assign(defaultState(), o.state || {}), requests: [], answer: null, conns: [],
+        queue: { items: [], index: -1 }, favorites: {}, mode: { shuffle: false, repeat: 'off' }, lyrics: defaultLyrics() };
     try { fs.unlinkSync(o.socketPath); } catch (e) { /* none there */ }
 
     function handleLine(conn, line) {
@@ -108,4 +197,4 @@ function createFakeService(opts) {
     });
 }
 
-module.exports = { createFakeService: createFakeService, defaultState: defaultState, TRACK: TRACK, VIDEO: VIDEO, ALBUM: ALBUM, PLAYLIST: PLAYLIST, ARTIST: ARTIST };
+module.exports = { createFakeService: createFakeService, defaultState: defaultState, TRACK: TRACK, VIDEO: VIDEO, ALBUM: ALBUM, PLAYLIST: PLAYLIST, ARTIST: ARTIST, RADIO: RADIO, LYRICS_PLAIN_ID: LYRICS_PLAIN_ID };

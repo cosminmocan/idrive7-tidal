@@ -6,7 +6,9 @@
  */
 
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
-    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit'];
+    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit',
+    // contract 5 (Q5, phase 5)
+    'favorite', 'mode', 'queue', 'jump', 'playNext', 'radio', 'lyrics'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
@@ -24,6 +26,12 @@ const PLAYER_STATES = ['idle', 'loading', 'playing', 'paused', 'buffering', 'err
 const QUALITIES = ['HIGH'];
 const MAX_LIMIT = 100;
 const MAX_LOG_LINES = 200;
+// contract 5
+const REPEAT_MODES = ['off', 'all', 'one'];
+const MAX_QUEUE = 1000;              // play's tracks; playNext past it is bad-request
+const MAX_LYRICS_LINES = 1000;
+const MAX_LYRICS_TEXT = 500;         // characters a timed line
+const MAX_LYRICS_PLAIN = 50000;      // characters of plain text
 
 /* ---------- small checks: each pushes a problem into errs and returns whether the value was fine ---------- */
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -93,7 +101,15 @@ const REQUEST_PARAMS = {
             if (r.kinds !== undefined) need(e, Array.isArray(r.kinds) && r.kinds.length === r.tracks.length && r.kinds.every((k) => ITEM_KINDS.indexOf(k) >= 0), 'kinds must name track or video for every id in tracks');
         }
     },
-    prefs: (e, r) => { oneOf(e, r, 'quality', QUALITIES, true); oneOf(e, r, 'videoHeight', VIDEO_HEIGHTS, true); },
+    prefs: (e, r) => { oneOf(e, r, 'quality', QUALITIES, true); oneOf(e, r, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, r, 'normalize', true); },
+    // contract 5
+    favorite: (e, r) => { oneOf(e, r, 'kind', ITEM_KINDS); int(e, r, 'itemId', 1); bool(e, r, 'on'); },
+    mode: (e, r) => { bool(e, r, 'shuffle', true); oneOf(e, r, 'repeat', REPEAT_MODES, true); },
+    queue: (e, r) => paging(e, r),
+    jump: (e, r) => { int(e, r, 'index', 0, MAX_QUEUE - 1); },
+    playNext: (e, r) => { int(e, r, 'itemId', 1); oneOf(e, r, 'kind', ITEM_KINDS, true); },
+    radio: (e, r) => { int(e, r, 'trackId', 1); },
+    lyrics: (e, r) => { int(e, r, 'trackId', 1); },
     seek: (e, r) => { num(e, r, 'position', 0); },
     log: (e, r) => { int(e, r, 'lines', 1, MAX_LOG_LINES, true); },
 };
@@ -137,12 +153,39 @@ function status(errs, s) {
                 int(errs, p.video, 'width', 16, 2048); int(errs, p.video, 'height', 16, 2048);
             }
         }
+        // contract 5: all optional (a service before it has none of them)
+        if (p.favorite !== undefined && p.favorite !== null) bool(errs, p, 'favorite');
+        if (p.shuffle !== undefined || p.repeat !== undefined) {
+            if (need(errs, p.shuffle !== undefined && p.repeat !== undefined, 'player.shuffle and player.repeat come together')) { bool(errs, p, 'shuffle'); oneOf(errs, p, 'repeat', REPEAT_MODES); }
+        }
         if (need(errs, Array.isArray(p.skipped), 'player.skipped must be a list ([] when none)')) {
             p.skipped.forEach((k, i) => need(errs, isObj(k) && isInt(k.id) && k.id > 0 && ERROR_CODES.indexOf(k.error) >= 0, 'player.skipped[' + i + '] must be {id, error}'));
         }
     }
-    if (need(errs, isObj(s.prefs), 'state.prefs must be an object')) { oneOf(errs, s.prefs, 'quality', QUALITIES); oneOf(errs, s.prefs, 'videoHeight', VIDEO_HEIGHTS, true); }
+    if (need(errs, isObj(s.prefs), 'state.prefs must be an object')) prefsOut(errs, s.prefs);
+    if (s.cache !== undefined) cache(errs, s.cache);
     nestr(errs, s, 'version');
+}
+/** prefs as status and the prefs answer give them; normalize (contract 5) optional: a service before it has none */
+function prefsOut(errs, p) { oneOf(errs, p, 'quality', QUALITIES); oneOf(errs, p, 'videoHeight', VIDEO_HEIGHTS, true); bool(errs, p, 'normalize', true); }
+/** status.cache (contract 5, for C1; not yet filled by any service) */
+function cache(errs, c) {
+    if (!need(errs, isObj(c), 'cache must be an object')) return;
+    list(errs, c, 'ahead', (e, x) => { int(e, x, 'id', 1); oneOf(e, x, 'kind', ITEM_KINDS); int(e, x, 'bytes', 0); bool(e, x, 'complete'); });
+    int(errs, c, 'keptBytes', 0);
+    nullable(errs, c, 'keptLimit', () => int(errs, c, 'keptLimit', 0));
+}
+/** a lyrics answer's timed lines: null, or 1 to MAX_LYRICS_LINES {ms, text} in time order */
+function lyricLines(errs, a) {
+    if (!need(errs, a.lines !== undefined, 'lines is required (null when not timed)')) return;
+    if (a.lines === null) return;
+    if (!need(errs, Array.isArray(a.lines) && a.lines.length >= 1 && a.lines.length <= MAX_LYRICS_LINES, 'lines must be null or 1 to ' + MAX_LYRICS_LINES + ' lines')) return;
+    let last = 0;
+    a.lines.forEach((l, i) => {
+        const ok = isObj(l) && isInt(l.ms) && l.ms >= last && typeof l.text === 'string' && l.text.length <= MAX_LYRICS_TEXT;
+        need(errs, ok, 'lines[' + i + '] must be {ms (whole, not before the line before), text (at most ' + MAX_LYRICS_TEXT + ')}');
+        if (ok) last = l.ms;
+    });
 }
 const listAnswer = (itemFn) => (e, a) => { list(e, a, 'items', itemFn); int(e, a, 'total', 0, undefined, true); bool(e, a, 'stale', true); };
 const ANSWER_FIELDS = {
@@ -157,7 +200,23 @@ const ANSWER_FIELDS = {
     search: listAnswer(searchItem),
     artist: listAnswer(track),
     cover: (e, a) => { oneOf(e, a, 'mime', ['image/jpeg']); if (nestr(e, a, 'data')) need(e, /^[A-Za-z0-9+/]+=*$/.test(a.data), 'data must be base64'); },
-    prefs: (e, a) => { if (need(e, isObj(a.prefs), 'prefs must be an object')) { oneOf(e, a.prefs, 'quality', QUALITIES); oneOf(e, a.prefs, 'videoHeight', VIDEO_HEIGHTS, true); } },
+    prefs: (e, a) => { if (need(e, isObj(a.prefs), 'prefs must be an object')) prefsOut(e, a.prefs); },
+    // contract 5
+    favorite: (e, a) => { bool(e, a, 'favorite'); },
+    mode: (e, a) => { bool(e, a, 'shuffle'); oneOf(e, a, 'repeat', REPEAT_MODES); },
+    queue: (e, a) => {
+        list(e, a, 'items', track); int(e, a, 'total', 0); int(e, a, 'offset', 0);
+        if (int(e, a, 'index', -1) && isInt(a.total)) need(e, a.index < a.total, 'index must be -1 or below total');
+    },
+    playNext: (e, a) => { int(e, a, 'queueLength', 1, MAX_QUEUE); },
+    radio: (e, a) => { int(e, a, 'queueLength', 1, MAX_QUEUE); },
+    lyrics: (e, a) => {
+        lyricLines(e, a);
+        if (need(e, a.plain !== undefined, 'plain is required (null when none)') && a.plain !== null) {
+            need(e, typeof a.plain === 'string' && a.plain.length >= 1 && a.plain.length <= MAX_LYRICS_PLAIN, 'plain must be null or 1 to ' + MAX_LYRICS_PLAIN + ' characters');
+        }
+        if (a.provider !== undefined && a.provider !== null) str(e, a, 'provider');
+    },
     log: (e, a) => { need(e, Array.isArray(a.lines) && a.lines.length <= MAX_LOG_LINES && a.lines.every((l) => typeof l === 'string'), 'lines must be at most ' + MAX_LOG_LINES + ' strings'); },
 };
 
@@ -209,7 +268,8 @@ const STATE_FIELDS = {
         int(e, s, 'expiresAt', 0); int(e, s, 'userId', 1); if (str(e, s, 'countryCode')) need(e, /^[A-Z]{2}$/.test(s.countryCode), 'countryCode must be two capital letters');
     },
     // videoHeight: optional (a file written before videos has none: 720 then)
-    prefs: (e, s) => { oneOf(e, s, 'quality', QUALITIES); oneOf(e, s, 'videoHeight', VIDEO_HEIGHTS, true); },
+    // normalize, shuffle, repeat (contract 5): optional (absent: off, off, off)
+    prefs: (e, s) => { oneOf(e, s, 'quality', QUALITIES); oneOf(e, s, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, s, 'normalize', true); bool(e, s, 'shuffle', true); oneOf(e, s, 'repeat', REPEAT_MODES, true); },
     queue: (e, s) => {
         need(e, Array.isArray(s.tracks) && s.tracks.every((t) => isInt(t) && t > 0), 'tracks must be a list of track ids');
         int(e, s, 'index', -1, Array.isArray(s.tracks) ? s.tracks.length - 1 : undefined); num(e, s, 'position', 0);
@@ -234,6 +294,8 @@ function sampleParams(cmd) {
         playlist: { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d' }, album: { albumId: 17927863 }, mix: { mixId: '0123456789abcdef0123456789abcd' },
         search: { query: 'daft punk' }, artist: { artistId: 8847 }, cover: { coverId: '24f52ab0-e7d6-414d-a650-20a4c686aa57' },
         play: { tracks: [17927864, 17927865], index: 0 }, prefs: { quality: 'HIGH' }, seek: { position: 42 }, log: { lines: 50 },
+        favorite: { kind: 'track', itemId: 17927864, on: true }, mode: { shuffle: false, repeat: 'off' }, queue: { offset: 0, limit: 50 },
+        jump: { index: 0 }, playNext: { itemId: 17927864, kind: 'track' }, radio: { trackId: 17927864 }, lyrics: { trackId: 17927864 },
     })[cmd] || {};
 }
 
@@ -241,6 +303,7 @@ module.exports = {
     COMMANDS: COMMANDS, ERROR_CODES: ERROR_CODES, PLAYER_EVENTS: PLAYER_EVENTS, PLAYER_ERROR_CODES: PLAYER_ERROR_CODES,
     STATE_FILES: STATE_FILES, PLAYER_STATES: PLAYER_STATES, QUALITIES: QUALITIES, MAX_LIMIT: MAX_LIMIT,
     ITEM_KINDS: ITEM_KINDS, SEARCH_KINDS: SEARCH_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES,
+    REPEAT_MODES: REPEAT_MODES, MAX_QUEUE: MAX_QUEUE, MAX_LYRICS_LINES: MAX_LYRICS_LINES, MAX_LYRICS_TEXT: MAX_LYRICS_TEXT, MAX_LYRICS_PLAIN: MAX_LYRICS_PLAIN,
     validateRequest: validateRequest, validateAnswer: validateAnswer, validatePlayerEvent: validatePlayerEvent,
     validateState: validateState, parsePlayerLine: parsePlayerLine, sampleParams: sampleParams,
 };
