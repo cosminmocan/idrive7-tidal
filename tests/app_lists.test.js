@@ -35,6 +35,7 @@ test('text: Romanian and other accented letters become plain ones; anything else
     assert.strictEqual(T.ascii('Știrile'), 'Stirile');
     assert.strictEqual(T.ascii('ăâîșțĂÂÎȘȚ'), 'aaistAAIST');
     assert.strictEqual(T.ascii('şţŞŢ'), 'stST', 'the cedilla forms too');
+    assert.strictEqual(T.ascii('S\u0326tiu ma\u0302ine, U\u0308ber'), 'Stiu maine, Uber', 'decomposed letters: the combining marks dropped (wave A)');
     assert.strictEqual(T.ascii('Beyoncé, Motörhead, Sigur Rós, Dvořák, Łódź, Øresund'), 'Beyonce, Motorhead, Sigur Ros, Dvorak, Lodz, Oresund');
     assert.strictEqual(T.ascii('Straße Ægir œuvre Þór ð'), 'Strasse AEgir oeuvre Thor d');
     assert.strictEqual(T.ascii('Don’t “Stop” – now…'), 'Don\'t "Stop" - now...');

@@ -29,6 +29,8 @@
  * Scenario 17 (F1, the heart): status.player.favorite for the track playing, a favourite taken out and added again
  * through the real service and TIDAL module (DELETE and POST at the fake TIDAL, through client.js), the favourites
  * list asked from TIDAL again; TIDAL refusing the write (403) is not-available.
+ * Scenario 18 (F5, lyrics): the service's lyrics command, through client.js to the fake TIDAL's tracks/<id>/lyrics
+ * (tests/fixtures/tidal/lyrics.json), its cache, and a 404 as no lyrics.
  *
  * The scenarios run in order, one session: each starts from where the one before left the service.
  * Needs E2E_PLAYER (the player binary) and E2E_FIXTURES (make-fixtures.sh's folder); without them (as in `make
@@ -1118,6 +1120,25 @@ test('17. the heart (F1): status.player.favorite for the track playing; taken ou
     await app.request('stop');
     await app.until((s) => s.player && s.player.state === 'idle', 10000, 'stopped');
 }, { timeout: 60000 });
+
+test('18. lyrics (F5): the real service asks TIDAL (through client.js) for tracks/<id>/lyrics once; the LRC as timed lines, the plain words, the provider; again from its cache; a 404 is no lyrics', async () => {
+    const app = X.app, FIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'tidal', 'lyrics.json'), 'utf8'));
+    X.fake.lyrics[A] = FIX.timed;
+    const kf = X.fake.log.length;
+    const gets = (id) => X.fake.log.slice(kf).filter((e) => e.path === '/api/v1/tracks/' + id + '/lyrics').length;
+    const a = await app.request('lyrics', { trackId: A });
+    assert.strictEqual(a.ok, true, JSON.stringify(a));
+    assert.deepStrictEqual(a.lines.slice(0, 2), [{ ms: 23730, text: 'We drive along the open road' }, { ms: 26100, text: 'the city lights behind us now' }]);
+    assert.deepStrictEqual(a.lines[a.lines.length - 1], { ms: 318200, text: '' }, 'the end marker');
+    assert.deepStrictEqual([a.plain, a.provider], [FIX.timed.lyrics, 'MUSIXMATCH']);
+    assert.deepStrictEqual(require('./fakes/protocol').validateAnswer('lyrics', a), []);
+    assert.strictEqual(gets(A), 1);
+    await app.request('lyrics', { trackId: A });
+    assert.strictEqual(gets(A), 1, 'the second time from the service\'s cache');
+    const none = await app.request('lyrics', { trackId: E });
+    assert.deepStrictEqual([none.ok, none.lines, none.plain], [true, null, null], 'TIDAL\'s 404: no lyrics, not an error');
+    assert.strictEqual(gets(E), 1);
+}, { timeout: 30000 });
 
 test('9. log out removes the session file; the app is back on the login screen', async () => {
     const app = X.app;

@@ -57,7 +57,7 @@ const NET_UID = 13150;    // component.json "uids": the only uid of this tool mg
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
     'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'mode', 'log', 'exit',
     'queue', 'jump', 'playNext', 'radio',
-    'favorite'];
+    'favorite', 'lyrics'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -409,6 +409,7 @@ function createService(opts) {
             return QI.confirm(r.itemId, kind, { known: (id, k) => tracks.get(keyOf(k, id)), lookUp: (id, k) => tidal[k](id), remember: remember })
                 .then(() => ({ queueLength: pb.playNext(r.itemId, kind) }));
         },
+        lyrics: require('./lyrics').createLyricsCommand({ tidal: tidal, needLogin: needLogin }),   // F5: lyrics.js, its own cache
         exit: () => { log('exit: asked by the app'); setTimeout(() => stop(0), 50); return {}; },
         favorite: (r) => fav.command(r),
     };

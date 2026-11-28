@@ -89,6 +89,14 @@ function status(o) {
     };
 }
 const player = (state, o) => Object.assign({ state: state, track: TRACKS[0], position: 98, duration: 320, queueIndex: 2, queueLength: 14, quality: 'HIGH', error: null, skipped: [] }, o || {});
+// F5: lyrics for the lyrics view (made-up words, as docs/ui-mock/np-lyrics.png), timed around 1:38 and plain
+const LYRIC_LINES = [{ ms: 0, text: '' }, { ms: 80300, text: 'Turn the key and leave the town' }, { ms: 88000, text: 'We drive along the open road' },
+    { ms: 92500, text: 'the city lights behind us now' }, { ms: 96800, text: 'One more time, the night is ours' }, { ms: 101200, text: 'hold the wheel and sing it loud' },
+    { ms: 105000, text: 'every mile a little song' }, { ms: 109500, text: '' }, { ms: 118000, text: 'and the radio plays on' }, { ms: 316000, text: '' }];
+const LYRICS_TIMED = { trackId: TRACKS[0].id, status: 'ready', lines: LYRIC_LINES, plain: null, provider: 'MUSIXMATCH', top: 0 };
+const LYRICS_PLAIN = { trackId: TRACKS[0].id, status: 'ready', lines: null, provider: 'MUSIXMATCH', top: 2,
+    plain: 'Turn the key and leave the town\nWe drive along the open road\nthe city lights behind us now\n\nOne more time, the night is ours\n' +
+        'hold the wheel and sing it loud, every mile a little song, and the radio plays on and on until the morning comes\n\nTurn the key and leave the town\nWe drive along the open road' };
 function from(events) { return events.reduce((s, e) => M.reduce(s, e), M.initial()); }
 function list(kind, items, extra) {
     return [status(), { type: 'open-list', key: 'k', title: extra && extra.title || 'Favourite tracks', kind: kind, source: { cmd: extra && extra.cmd || 'favorites', params: { kind: 'tracks' } } },
@@ -172,7 +180,11 @@ function cases() {
         // views lyrics and queue open (their content is F5's and F3's: docs/ui-mock/np-lyrics.png, np-queue.png)
         ['now-playing-buttons', list('tracks', TRACKS, { total: 8 }).concat([status({ player: player('playing', { queueIndex: 0, queueLength: 8, favorite: true, shuffle: true, repeat: 'one' }) }),
             played(TRACKS), { type: 'open-now-playing' }, { type: 'focus', area: 'buttons', btn: 2 }]), { cover: true, position: 98.4 }],
-        ['now-playing-lyrics', [status({ player: player('playing', { favorite: false, shuffle: false, repeat: 'off' }) }), { type: 'open-now-playing' }, { type: 'np-view', view: 'lyrics' }], { cover: true, position: 98.4 }],
+        ['now-playing-lyrics', [status({ player: player('playing', { favorite: false, shuffle: false, repeat: 'off' }) }), { type: 'open-now-playing' }, { type: 'np-view', view: 'lyrics' }], { cover: true, position: 98.4, lyrics: LYRICS_TIMED }],
+        // F5: the lyrics view's other states: plain words with the controller on them, none, loading
+        ['now-playing-lyrics-plain', [status({ player: player('playing') }), { type: 'open-now-playing' }, { type: 'np-view', view: 'lyrics' }, { type: 'focus', area: 'progress' }], { cover: true, position: 98.4, lyrics: LYRICS_PLAIN }],
+        ['now-playing-lyrics-none', [status({ player: player('playing') }), { type: 'open-now-playing' }, { type: 'np-view', view: 'lyrics' }], { cover: true, position: 98.4, lyrics: { trackId: TRACKS[0].id, status: 'ready', lines: null, plain: null, provider: null } }],
+        ['now-playing-lyrics-loading', [status({ player: player('playing') }), { type: 'open-now-playing' }, { type: 'np-view', view: 'lyrics' }], { cover: true, position: 98.4, lyrics: { trackId: TRACKS[0].id, status: 'loading' } }],
         // F3: the queue view (docs/ui-mock/np-queue.png): from the item playing (3 of 14) on, the controller on the next one
         ['now-playing-queue', [status({ player: player('playing', { favorite: true, shuffle: false, repeat: 'all' }) }), { type: 'open-now-playing' }, { type: 'np-view', view: 'queue' },
             { type: 'queue-loaded', offset: 2, total: 14, index: 2, items: [TRACKS[0], TRACKS[7], TRACKS[6], TRACKS[5]].concat(TRACKS.slice(1, 3)).map((t) => Object.assign({}, t, { coverId: COVER_ID })) }],
@@ -209,7 +221,7 @@ function page(c) {
     const u = c.ui || {};
     const pic = u.video && c.state.player && c.state.player.video;
     S.draw(r, t, c.state, {
-        now: u.now || NOW, position: u.position, volume: u.volume, seeking: u.seeking, videoNote: u.videoNote || null,
+        now: u.now || NOW, position: u.position, volume: u.volume, seeking: u.seeking, videoNote: u.videoNote || null, lyrics: u.lyrics || null,
         video: pic ? { w: pic.width, h: pic.height, overlay: !!u.overlay, draw: videoPlaceholder } : null,
         cover: (id) => (u.cover && id === COVER_ID ? { id: COVER_IMAGE, w: COVER_SIZE, h: COVER_SIZE } : null),
         thumb: (id) => (u.thumb && id === COVER_ID ? { id: COVER_IMAGE, w: COVER_SIZE, h: COVER_SIZE } : null),

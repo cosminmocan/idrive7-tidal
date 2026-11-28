@@ -105,6 +105,10 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   `prefs.json` from before that says `LOSSLESS` is read as `HIGH`, its `videoHeight` kept.
 - `album`, `mixes` and `mix` are paged like the other lists (`offset`, `limit`, `total`). TIDAL sends the mixes and a
   mix's tracks whole in one page; `lib/tidal` pages them itself, and `total` is what it can give.
+- `lyrics` (contract 5, task F5; `lyrics.js`, `lib/tidal/lyrics.js`): TIDAL's `tracks/<id>/lyrics`, its LRC as
+  timed lines (several stamps a line, `[offset:]`, pauses and the end marker kept as empty lines), the plain words,
+  the provider; TIDAL's 404 is `{lines: null, plain: null}`. The answers of the last 8 tracks are kept for the
+  service's life (also "none"; errors are not), so a kept one needs no internet.
 
 ## The log (contract 3, `log`)
 
@@ -169,7 +173,8 @@ In Docker, `make test` (Node 8.9.4 x86-64 and Node 22): `tests/service_socket.te
 `service_children.test.js` (C2), `service_login.test.js` (C3), `service_library.test.js` (C4),
 `service_playback.test.js` (C5, and seek), `service_queue.test.js` (F3: queue, jump, playNext), `service_watch.test.js` (C6), `service_state.test.js` (C7),
 `tool_package.test.js` (C8), `service_log.test.js` (the log), `service_video.test.js` (videos), and
-`tidal_video.test.js` (the TIDAL module's videos and `lib/tidal/hls.js`). They run the real service in a temp folder, unprivileged, with
+`tidal_video.test.js` (the TIDAL module's videos and `lib/tidal/hls.js`), `tidal_lyrics.test.js` and
+`service_lyrics.test.js` (lyrics). They run the real service in a temp folder, unprivileged, with
 `tests/fakes/fake_tidal_module.js` (TIDAL, a file server that cuts, refuses and serves Range, and an HLS server),
 `tests/fakes/fake_netx.js` (plain HTTP, in the client child) and `tests/fakes/fake_player.js`;
 `tests/fakes/service_harness.js` starts them and fails a test that leaves a child running.
