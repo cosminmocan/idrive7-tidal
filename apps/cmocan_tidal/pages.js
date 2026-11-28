@@ -10,7 +10,9 @@
  *                      nothing on it: 'bar')
  *   bar(state)         the bar's words: ['Previous', 'Pause' | 'Play', 'Next'] (the word says what a press does)
  *   BAR                the bar's buttons (app.json ids), in that order
- *   pageKey(state)     the page's place the controller is on ('row:3', 'choice:0', 'key:19', 'progress') or null
+ *   pageKey(state)     the page's place the controller is on ('row:3', 'choice:0', 'progress'; on the search page a
+ *                      key 'key:19', a kind 'kind:1' or a result 'row:3') or null
+ *   searchZone(state)  on the search page, where the controller is: 'keys', 'results' or 'kinds'; else null
  *   kitPlace(state)    where the kit's focus goes: { k: 'bar:BTN_PLAY', bar } / { k: 'tab:0', tab } / { k: 'tgt:row:3' } / null
  *   message(state)     a message page: { icon, title, lines: [text], choices: [{ label, act }] }, or null for the screens
  *                      drawn otherwise (lists, now playing with a track); the login's choices are in it too
@@ -19,6 +21,7 @@
 const NP = require('./nowplaying');
 const M = require('./model');
 const L = require('./listview');
+const KB = require('./keyboard');
 
 const BAR = ['BTN_PREVIOUS', 'BTN_PLAY', 'BTN_NEXT'];
 const TABS = ['Library', 'Now playing'];
@@ -74,15 +77,25 @@ function message(s) {
 
 /**
  * the key of the page's place the controller is on (the target screens.js draws the highlight on): 'row:3',
- * 'choice:0', 'key:19' (search's letters), 'progress' (now playing's line), or null (on the bar, the tabs, or nothing)
+ * 'choice:0', 'key:19' (search's keys), 'kind:1' (search's kinds), 'progress' (now playing's line), or null (on the bar,
+ * the tabs, or nothing)
  */
+/** on the search page, where the controller is: 'keys', 'results' (only while there are any) or 'kinds'; else null */
+function searchZone(s) {
+    const f = M.top(s);
+    if (s.screen !== 'LIST' || !f || f.kind !== 'search') return null;
+    const z = s.search.zone;
+    return z === 'kinds' ? 'kinds' : z === 'results' && f.items.length ? 'results' : 'keys';
+}
+
 function pageKey(s) {
     const a = area(s);
     if (a === 'progress') return 'progress';
     if (a !== 'page') return null;
     if (s.screen === 'LIST' || s.screen === 'LIBRARY') {
-        const f = M.top(s);
-        if (s.screen === 'LIST' && f && f.kind === 'search' && s.search.keyboard && !s.moving) return 'key:' + s.search.key;
+        const z = searchZone(s);
+        if (z === 'keys') return 'key:' + KB.step(s.search.key, 0);
+        if (z === 'kinds') return 'kind:' + Math.max(0, Math.min(M.SEARCH_KINDS.length - 1, s.search.chip));
         const n = L.rows(s).length;
         return n ? 'row:' + Math.max(0, Math.min(n - 1, L.cursor(s).sel)) : null;
     }
@@ -99,4 +112,4 @@ function kitPlace(s) {
     return k && k !== 'progress' ? { k: 'tgt:' + k } : null;
 }
 
-module.exports = { tabs: tabs, tabCount: tabCount, area: area, bar: bar, message: message, pageKey: pageKey, kitPlace: kitPlace, BAR: BAR };
+module.exports = { tabs: tabs, tabCount: tabCount, area: area, bar: bar, message: message, pageKey: pageKey, kitPlace: kitPlace, searchZone: searchZone, BAR: BAR };

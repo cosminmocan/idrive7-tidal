@@ -106,7 +106,7 @@ test('key hit-testing: a finger anywhere on a key gives that key (its centre, it
 });
 
 test('key hit-testing on the page drawn: every key is a touch target with its act; a tap types that letter', () => {
-    const d = drawn(search());
+    const d = drawn(search(), { act() {} });
     const keys = d.info.hits.filter((h) => h.act && h.act.type === 'key');
     assert.strictEqual(keys.length, 39);
     keys.forEach((h, i) => {
@@ -461,7 +461,7 @@ test('the keyboard while moving: search opens at 50 km/h, the keys are there and
     assert.ok(!d.cv.has(/parked/i), d.cv.all());
     s = typed(s, 'daft');
     s = walk(s, [{ knob: 1 }, { press: true }]);
-    assert.strictEqual(s.search.query, 'daftw', 'the controller types too');
+    assert.strictEqual(s.search.query, 'dafty', 'the controller types too (it is on T, where the finger was: one step on is Y)');
     s = results(submit(s), [track(0)]);
     assert.deepStrictEqual(go(walk(s, [{ tilt: 'E' }]), { press: true }).acts.map((a) => a.type), ['play']);
     // the car starts to move while the text is being typed: nothing closes
