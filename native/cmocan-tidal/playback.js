@@ -13,6 +13,8 @@
  *                               streamTimeoutMs, segmentTries });
  *   pb.play(ids, index, kinds)  pb.pause()  pb.resume()  pb.next()  pb.prev()  pb.stop()
  *                           kinds: 'track' or 'video' for each id (none: every id is a track)
+                           next/prev: status shows the new item at once (loading); it is fetched and played once no
+                           further next/prev came for SKIP_WAIT_MS (the skip wait, O1; see skipTo)
  *   pb.seek(seconds) -> false when nothing plays. A new player for the same track, started at the position
  *                           (startMs -> MGU_START_MS): the download starts again at the file's first byte and the
  *                           player throws away the sound before the position (docs/PROTOCOL.md, seek). Paused stays
@@ -39,6 +41,7 @@ const WAITS = [1000, 2000, 4000, 8000, 10000];
 const OUTAGE_MS = 120000;
 const STREAM_TIMEOUT_MS = 15000;
 const PREV_RESTART_S = 3;
+const SKIP_WAIT_MS = 400;                // next/prev: the new item starts once no further next/prev came for this long
 const SKIPPED_KEPT = 10;
 const MAX_START_MS = 24 * 3600 * 1000;   // the player's limit for MGU_START_MS; no track is that long
 const SEGMENT_TRIES = 2;                 // a video segment the server refuses this many times is skipped
@@ -95,7 +98,9 @@ function createPlayback(opts) {
      * { position (s), paused, and of the same track: url, quality, duration, hls (a video's playlists) }. `why`, for
      * the log: play, next, prev, resume, queue (the track before ended or was skipped), seek.
      */
-    function startTrack(i, why, from) {
+    function startTrack(i, why, from) { begin(newTrack(i, why, from), from); }
+    /** the queue's track i as `cur` (the one before ended), shown by status at once; nothing fetched yet */
+    function newTrack(i, why, from) {
         const f = from || {};
         const old = cur;
         endTrack(old);
@@ -110,11 +115,18 @@ function createPlayback(opts) {
             startMs: Math.min(Math.round(position * 1000), MAX_START_MS), baseMs: 0,
             duration: typeof f.duration === 'number' ? f.duration : (info && info.duration ? info.duration : null),
             quality: f.quality || null, url: null, codec: null, said: false, error: null, player: null, stream: null, timer: null, paused: !!f.paused, over: false, ended: false, playerError: null,
-            hls: null, video: null, decoder: null };
+            hls: null, video: null, decoder: null, begun: false };
         cur = c;
         idle = { state: 'idle', error: null };
         saveQueue();
-        if (kind === 'video') return startVideo(c, f);
+        return c;
+    }
+    /** the fetching and the player for c */
+    function begin(c, from) {
+        const f = from || {};
+        c.begun = true;
+        const id = c.id;
+        if (c.kind === 'video') return startVideo(c, f);
         const quality = f.quality || (o.quality ? o.quality() : 'HIGH');
         // a seek plays the address the track has (one that expired meanwhile is asked for again by the download)
         const url = f.url ? Promise.resolve({ url: f.url, quality: quality }) : Promise.resolve().then(() => tidal.streamUrl(id, quality));
@@ -448,6 +460,8 @@ function createPlayback(opts) {
         if (!c || ACTIVE.indexOf(c.state) < 0 || c.paused) return;
         c.paused = true;
         c.state = 'paused';
+        // in the skip wait: held, nothing fetched until resume
+        if (!c.begun) clearTimeout(c.timer);
         log('pause: ' + what(c));
         if (c.player) c.player.ctl('pause');
         saveQueue();
@@ -459,17 +473,28 @@ function createPlayback(opts) {
             c.state = c.player ? 'playing' : 'loading';
             log('resume: ' + what(c));
             if (c.player) c.player.ctl('resume');
+            else if (!c.begun) begin(c);   // paused in the skip wait: starts now
             return;
         }
         if (c && ACTIVE.indexOf(c.state) >= 0) return;
         if (tracks.length && index >= 0) startTrack(index, 'resume');   // stopped, ended, or failed: the queue's track again
     }
-    function next() { if (tracks.length && index + 1 < tracks.length) startTrack(index + 1, 'next'); }
+    /**
+     * The skip wait (O1): next and prev move the queue and status to the new item at once (loading), but its fetching
+     * and its player start only when no further next or prev came for SKIP_WAIT_MS. A press during the wait starts
+     * the wait again; pause holds it (resume begins at once); seek, play and stop end it (endTrack clears the timer).
+     */
+    function skipTo(i, why) {
+        const c = newTrack(i, why);
+        c.timer = setTimeout(() => { if (live(c) && !c.over && !c.begun && !c.paused) begin(c); }, SKIP_WAIT_MS);
+    }
+    function next() { if (tracks.length && index + 1 < tracks.length) skipTo(index + 1, 'next'); }
     function prev() {
         if (!tracks.length || index < 0) return;
         const active = cur && ACTIVE.indexOf(cur.state) >= 0;
-        if (active && (cur.position > PREV_RESTART_S || index === 0)) return startTrack(index, 'prev');
-        if (index > 0) startTrack(index - 1, 'prev');
+        // an item still in the skip wait has played 0 s: prev goes back one more
+        if (active && (cur.position > PREV_RESTART_S || index === 0)) return skipTo(index, 'prev');
+        if (index > 0) skipTo(index - 1, 'prev');
     }
     function seek(position) {
         const c = cur;
@@ -527,4 +552,4 @@ function createPlayback(opts) {
     };
 }
 
-module.exports = { createPlayback: createPlayback, codeError: codeError };
+module.exports = { createPlayback: createPlayback, codeError: codeError, SKIP_WAIT_MS: SKIP_WAIT_MS };

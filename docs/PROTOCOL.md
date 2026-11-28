@@ -330,6 +330,13 @@ work the same for a video.
 previous one. `next` on the last track and `prev` on the first are harmless. `stop` ends playback and keeps the
 queue. All answer at once; the effect shows in `status`.
 
+**The skip wait.** `next` and `prev` move `status.player.queueIndex` and `status.player.track` to the new item at
+once, with `state` `loading` and `position` 0; the service starts fetching and playing it only when no further `next`
+or `prev` came for 400 ms, so quick presses start one player, for the last item. A `prev` during the wait goes back
+from the new item (which has played 0 s). During the wait `pause` holds it (`paused`, nothing fetched; `resume`
+starts it at once), `seek` starts it at once at the position, `play` and `stop` act as always (the waiting item never
+starts; after `stop` the queue stays at it).
+
 ```json request
 {"id": 17, "cmd": "play", "tracks": [17927864, 17927865, 17927866], "index": 1}
 ```
