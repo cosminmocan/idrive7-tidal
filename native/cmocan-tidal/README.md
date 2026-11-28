@@ -49,9 +49,10 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
 - **The queue** (contract 5, F3): `queue {offset, limit}` pages it in play order (playback.js `playOrder()`, the one
   place the order is read: F2's, shuffled or not) with the track and video objects the service holds
   (`queueitems.js`; an item it does not hold is `Track <id>` / `Video <id>`, TIDAL is not asked). `jump {index}`
-  starts that item at once, from its start (no skip wait: one choice, not a run of presses). `playNext {itemId,
-  kind}` puts it right after the item playing, the newest first, and is kept in `queue.json`; an empty queue, or one
-  played to its end, becomes that item and plays; a stopped queue gets it without starting. An item the service has
+  starts that item at once, from its start (no skip wait: one choice, not a run of presses; the item left goes into
+  `prev`'s history, as for `next`). `playNext {itemId, kind}` puts it right after the item playing, the newest first
+  (F2's `insertAt`: with shuffle off later it stays after that item), and is kept in `queue.json`; an empty queue, or
+  one played to its end, becomes that item and plays; a stopped queue gets it without starting. An item the service has
   not seen is looked up once (`not-found`); offline it goes in all the same.
 - **The children**: the client is started again when it dies, at most 5 times in 10 minutes (then
   `status.children.client.gaveUp`); a new player starts only once the one before has ended (it holds the sound

@@ -529,6 +529,9 @@ describe (no internet, TIDAL has it no more) still has its place: `title` `"Trac
 
 Plays the queue's item at `index` (play order, as `queue` gives it), from its start; the queue stays. Past the
 queue's end, or with an empty queue: `bad-request`. Answers at once; the effect shows in `status`.
+(Wave A, F2 with F3: it starts at once, without next's skip wait; the item left goes into what `prev` goes back
+through, as for `next`. `playNext` puts its item right after the item playing in the play order, and with shuffle
+off later it stays right after that item.)
 
 ```json request
 {"id": 45, "cmd": "jump", "index": 1}
