@@ -1,7 +1,7 @@
 'use strict';
 /**
  * tidal.js - the app, wired: the service client (client.js), the state machine (model.js), the screens
- * (screens.js), the controller and touch (nav.js, ccu.js), covers, the speakers and the volume (audio.js,
+ * (screens.js), the controller and touch (nav.js, ccu.js; a finger on a list: listtouch.js), covers, the speakers and the volume (audio.js,
  * car_volume.js), the steering wheel (wheel.js), seek (seek.js), the service's log for the QR log (svclog.js) and
  * the car's speed (the kit's parked.js). main.js hands it the kit's ctx; the tests hand it a stand-in.
  * Where the kit runs the screen (mgu-render/1, full-screen layout), kitfocus.js gives the controller to the app's rule
@@ -34,6 +34,7 @@ const { createAudio, WANT } = require('./audio');
 const { createCarVolume } = require('./car_volume');
 const { createWheel, IFACE: WHEEL_IFACE } = require('./wheel');
 const { createSeeker, barTouch } = require('./seek');
+const { createListTouch, firstTaker } = require('./listtouch');
 const { createSvcLog } = require('./svclog');
 const { createCcu } = require('./ccu');
 const P = require('./pages');
@@ -115,7 +116,7 @@ function createApp(ctx, kit) {
             if (kf) kf.sync();
             const pic = picture(), v = s.player && s.player.video;
             info = S.draw(cv, t, s, { now: now(), act: act, cover: covers.get, thumb: thumbs.get, position: tg != null ? tg : p.pos, seeking: tg != null, duration: p.dur, volume: vol, toastUntil: toastUntil,
-                video: pic.show ? { w: v.width, h: v.height, overlay: overlayOn(), draw: drawPicture } : null, videoNote: pic.note });
+                video: pic.show ? { w: v.width, h: v.height, overlay: overlayOn(), draw: drawPicture } : null, videoNote: pic.note, listShift: lists.shift() });
         } catch (e) { log.warn('draw: ' + (e && e.stack || e)); }
         return ctx.ui.image('MAIN_GFX', cv);
     }
@@ -191,6 +192,11 @@ function createApp(ctx, kit) {
         onDone: (position, a) => progress.jump(position, now(), a.id),
     });
     const onBar = (x, y) => { const h = s.screen === 'NOW_PLAYING' ? N.hitAt(info, { x: x, y: y }) : null; return h && h.bar ? h.bar : null; };
+    // a finger on a list: it follows, a tap acts on the row (listtouch.js, task U2)
+    const lists = createListTouch({
+        now: now, where: () => (info && info.list) || null, cursor: () => L.cursor(s), skip: () => L.skips(s),
+        move: (c) => dispatch({ type: 'cursor', sel: c.sel, top: c.top }), changed: render, tap: (x, y) => input({ tap: { x: x, y: y } }),
+    });
 
     /* ---------- polling ---------- */
     let polling = false, qualitySent = false, heightSent = false;
@@ -322,7 +328,7 @@ function createApp(ctx, kit) {
         if (!ctx.ui.isVisible || ctx.ui.isVisible('MAIN')) ctx.controller.grab(true);
     }
     if (ctx.onTap) ctx.onTap((x, y) => input({ tap: { x: x, y: y } }));
-    if (ctx.onTouch) ctx.onTouch(barTouch(seeker, onBar));
+    if (ctx.onTouch) ctx.onTouch(firstTaker(barTouch(seeker, onBar), lists.touch));
     // where the kit runs the screen: the controller to the app's rule, the kit's focus where the app's is (kitfocus.js)
     kf = hookDisplay(disp, { input: input, place: () => P.kitPlace(s) });
     if (ctx.onTab) ctx.onTab((i) => { dispatch({ type: 'focus', area: 'page' }); openTab(i); });
@@ -366,7 +372,7 @@ function createApp(ctx, kit) {
 
     return {
         state: () => s, info: () => info, input: input, act: act, draw: draw,
-        stop() { stopped = true; timers.forEach(clearInterval); client.close(); audio.stop(); },
+        stop() { stopped = true; timers.forEach(clearInterval); lists.stop(); client.close(); audio.stop(); },
     };
 }
 
