@@ -347,20 +347,21 @@ test('now playing: while seeking the bar and the time show the target; state loa
     assert.ok(l.cv.has('Loading...') && l.cv.has('3:20'), l.cv.all());
 });
 
-test('the controller on now playing (U1): it starts on PAUSE in the bar; pushed up it is on the progress line, where the knob and left / right wind 10 s a step', () => {
+test('the controller on now playing (U1): it starts on PAUSE in the bar; pushed up twice (over the button row, Q5) it is on the progress line, where the knob and left / right wind 10 s a step', () => {
     const s = playing();
     const go = (st, ev) => N.input(st, null, ev).reduce((x, a) => M.reduce(x, a), st);
     assert.deepStrictEqual([s.focus.area, s.focus.bar], ['bar', 1]);
     assert.deepStrictEqual(N.input(s, null, { knob: 1 }), [{ type: 'focus', area: 'bar', bar: 2 }], 'on the bar the knob goes along its buttons');
     assert.deepStrictEqual(N.input(s, null, { tilt: 'W' }), [{ type: 'back' }], 'left is back');
-    assert.deepStrictEqual(N.input(s, null, { tilt: 'N' }), [{ type: 'focus', area: 'progress' }], 'up: the progress line');
-    const on = go(s, { tilt: 'N' });
+    assert.deepStrictEqual(N.input(s, null, { tilt: 'N' }), [{ type: 'focus', area: 'buttons' }], 'up: the button row');
+    assert.deepStrictEqual(N.input(go(s, { tilt: 'N' }), null, { tilt: 'N' }), [{ type: 'focus', area: 'progress' }], 'up again: the progress line');
+    const on = go(go(s, { tilt: 'N' }), { tilt: 'N' });
     assert.strictEqual(drawn(on, { position: 40, duration: 320 }).info.barFocus, true);
     assert.deepStrictEqual(N.input(on, null, { knob: 1 }), [{ type: 'seek-step', steps: 1 }]);
     assert.deepStrictEqual(N.input(on, null, { knob: -3 }), [{ type: 'seek-step', steps: -3 }]);
     assert.deepStrictEqual(N.input(on, null, { tilt: 'E' }), [{ type: 'seek-step', steps: 1 }]);
     assert.deepStrictEqual(N.input(on, null, { tilt: 'W' }), [{ type: 'seek-step', steps: -1 }]);
-    assert.deepStrictEqual(N.input(on, null, { tilt: 'S' }), [{ type: 'focus', area: 'bar' }], 'down: back to the bar');
+    assert.deepStrictEqual(N.input(on, null, { tilt: 'S' }), [{ type: 'focus', area: 'buttons' }], 'down: the button row');
     assert.deepStrictEqual(N.input(on, null, { press: true }), [{ type: 'focus', area: 'bar' }], 'a press leaves the line too');
     assert.deepStrictEqual(go(on, { tilt: 'N' }).focus.area, 'tabs', 'up again: the tabs');
     // nothing to seek in (nothing playing): no progress line, a stale focus on it does nothing odd
@@ -463,7 +464,9 @@ test('app: the knob on the bar: 10 s a step, one seek 500 ms after the last step
         await sleep(700);
         assert.strictEqual(seeks(a.svc).length, 0, 'the knob on the buttons is not a seek');
         await frame(a.ctx);
-        ev(0, 1); ev(0, 0);                                         // pushed up: onto the bar
+        ev(0, 1); ev(0, 0);                                         // pushed up: the button row (Q5)
+        await frame(a.ctx);
+        ev(0, 1); ev(0, 0);                                         // pushed up again: onto the progress line
         await frame(a.ctx);
         assert.strictEqual(a.app.info().barFocus, true);
         let last = 0;

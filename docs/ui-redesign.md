@@ -365,3 +365,20 @@ a second way in (a spike; nothing of it is built):
 | 7 | Artists: press on one; Playlists; Videos | The artist's tracks (a playable list); a playlist's tracks; a video plays and goes to now playing |
 | 8 | The same while driving (a passenger types) | Everything works as when parked |
 | 9 | A name with no result ("qqqq"); the car offline | "No tracks found"; the "No internet" page |
+
+## Now playing with six more buttons (phase 5, Q5, 2026-11-29): for the owner to approve
+
+Pictures: `docs/ui-mock/np-phase5.png` (the row, with a favourite, shuffle on, repeat one, the controller on Repeat),
+`np-lyrics.png` (the Lyrics view open; the words in it are made up), `np-queue.png` (the Queue view open, the controller
+on the next track). np-phase5 is drawn by the app's own code (`tools/screens.js` case `now-playing-buttons`); in the
+other two the app draws the frame and the row, and `tools/ui-mock.js` sketches the view's content (tasks F5, F3 build it).
+
+| | Rule |
+|---|---|
+| The row | Six buttons under the progress line, right above the bar's PREVIOUS / PAUSE / NEXT, in the right column (the cover stays): **Favourite** (heart), **Shuffle**, **Repeat** (word: Repeat / Repeat all / Repeat one), **Radio**, **Lyrics**, **Queue**. An icon over a word, a quiet plate |
+| Size | Each button's touch area is its whole slot: 170 x 88 in the page's units, about 198 x 102 px on the screen (25 x 13 mm), side by side with no dead strip; the bar's buttons stay as they are |
+| States | On: white icon and word with a short white line under the word (a filled heart for a favourite). Off: grey. Not for this item: faint (Radio and Lyrics for a video). The theme's colour only where the controller is, as everywhere |
+| Controller | Arrives on PAUSE as before. Push up: the row (on the button used last; the first time Favourite); turn along it; press presses. Push up again: the progress line, again: the tabs. Push down goes back the same way. Left: back (a view open: closes it first) |
+| The views | Lyrics and Queue open in place of the title and the progress line; the cover, the row and the bar stay; the button of the view open is lit; pressed again (or push left) it closes |
+| Moved to make room | The title, artist and album 4 to 12 px higher, the progress line from 372 to 318, "Next" now on the times' line between them; a video's note ("Video picture needs the GPU renderer") where an album would be. Over a video's picture (V2) there is no row: its overlay stays as it is |
+| While driving | The row and both views work while driving (the owner's rule for this app) |

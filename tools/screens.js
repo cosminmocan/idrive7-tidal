@@ -165,6 +165,12 @@ function cases() {
         ['now-playing-bar-focus', [status({ player: player('playing') }), { type: 'open-now-playing' }, { type: 'focus', area: 'progress' }], { cover: true, position: 98.4 }],
         ['now-playing-bar-focus-seeking', [status({ player: player('playing') }), { type: 'open-now-playing' }, { type: 'focus', area: 'progress' }], { cover: true, position: 128.4, seeking: true }],
         ['now-playing-idle', [status(), { type: 'open-now-playing' }], {}],
+        // Q5 (phase 5): the button row with its states (a favourite, shuffle on, repeat one), the controller on it; the
+        // views lyrics and queue open (their content is F5's and F3's: docs/ui-mock/np-lyrics.png, np-queue.png)
+        ['now-playing-buttons', list('tracks', TRACKS, { total: 8 }).concat([status({ player: player('playing', { queueIndex: 0, queueLength: 8, favorite: true, shuffle: true, repeat: 'one' }) }),
+            played(TRACKS), { type: 'open-now-playing' }, { type: 'focus', area: 'buttons', btn: 2 }]), { cover: true, position: 98.4 }],
+        ['now-playing-lyrics', [status({ player: player('playing', { favorite: false, shuffle: false, repeat: 'off' }) }), { type: 'open-now-playing' }, { type: 'np-view', view: 'lyrics' }], { cover: true, position: 98.4 }],
+        ['now-playing-queue', [status({ player: player('playing', { favorite: true, shuffle: false, repeat: 'all' }) }), { type: 'open-now-playing' }, { type: 'np-view', view: 'queue' }], { cover: true, position: 98.4, noKitFocus: true }],
         // V1c: a video with its picture (here a placeholder: the GPU renderer draws the frames) and the controls over
         // it after a tap; without the GPU renderer the cover view and a line
         ['now-playing-video', [status({ player: player('playing', { track: VIDEOS[0], duration: 175, position: 62, queueIndex: 0, queueLength: 1, video: PICTURE }) }), { type: 'open-now-playing' }], { video: true, overlay: true, position: 62.4 }],
@@ -210,7 +216,8 @@ function page(c) {
 function render(c) {
     const s = c.state, pg = page(c), cv = MOCK.newScreen();
     cv.drawImage(pg.d, W, H, MOCK.OX, MOCK.OY, W * MOCK.K, H * MOCK.K);
-    const tb = P.tabs(s), area = P.area(s);
+    // ui.noKitFocus: a mock that sketches the controller's place itself (docs/ui-mock/np-queue.png)
+    const tb = P.tabs(s), area = c.ui && c.ui.noKitFocus ? null : P.area(s);
     MOCK.chrome(cv, {
         tabs: tb.tabs.concat(['Settings']), tab: tb.sel, bar: P.bar(s),
         tabFocus: area === 'tabs' ? Math.min(s.focus.tab, tb.tabs.length) : null,

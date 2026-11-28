@@ -15,7 +15,8 @@
  *           title, the scale button and the seek bar over it while overlay (drawVideo); videoNote: without the
  *           picture, a line on now playing's cover view saying why; listShift: { key, px } a finger holds that list
  *           px further down than its top row (listtouch.js)
- *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video, list }  (video: the picture's rect;
+ *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video, list, npView }  (video: the picture's rect;
+ *           npView: now playing's open view (Q5), { view, box } (box: where it draws, above the button row);
  *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
  *           'choice:0', 'progress', 'np-scale'; on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
@@ -35,6 +36,9 @@ const NP = require('./nowplaying');
 const M = require('./model');
 const P = require('./pages');
 const SV = require('./searchview');
+const NPB = require('./npbuttons');
+// now playing's views (Q5): each draws in the box over the button row (F5: lyrics, F3: the queue)
+const NP_VIEWS = { lyrics: require('./lyricsview'), queue: require('./queueview') };
 
 const W = 1600, H = 520;
 const LAY = { x: 40, w: 1500, capY: 72, y0: L.Y0, rowH: L.ROW_H };
@@ -104,6 +108,53 @@ const ICON = {
     film(cv, x, y, s, c) {
         cv.strokeRoundRect(x - s * 0.5, y - s * 0.36, s, s * 0.72, s * 0.12, 2.2, c);
         cv.quad([[x - s * 0.12, y - s * 0.18], [x + s * 0.2, y], [x + s * 0.2, y], [x - s * 0.12, y + s * 0.18]], c);
+    },
+    /* now playing's button row (Q5, npbuttons.js) */
+    heartFilled(cv, x, y, s, c) {
+        const k = s / 24, pts = [];
+        for (let i = 0; i < 40; i++) {
+            const a = Math.PI * 2 * i / 40;
+            pts.push([x + 0.7 * k * 16 * Math.pow(Math.sin(a), 3), y - 0.7 * k * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) - k]);
+        }
+        cv.fill(pts, c);
+        ICON.heart(cv, x, y, s, c);
+    },
+    shuffle(cv, x, y, s, c) {
+        const P = (px, py) => [x + s * px, y + s * py];
+        cv.stroke([P(-0.48, -0.26), P(-0.2, -0.26), P(0.16, 0.26), P(0.36, 0.26)], 2.6, c);
+        cv.stroke([P(-0.48, 0.26), P(-0.2, 0.26), P(0.16, -0.26), P(0.36, -0.26)], 2.6, c);
+        [-0.26, 0.26].forEach((d) => cv.quad([P(0.32, d - 0.13), P(0.5, d), P(0.5, d), P(0.32, d + 0.13)], c));
+    },
+    /** repeat: two arrows chasing each other round a loop (repeatOne: a 1 in it) */
+    repeat(cv, x, y, s, c) {
+        const P = (px, py) => [x + s * px, y + s * py];
+        cv.stroke([P(-0.46, 0.08), P(-0.46, -0.12), P(-0.34, -0.26), P(0.3, -0.26)], 2.6, c);
+        cv.quad([P(0.26, -0.4), P(0.48, -0.26), P(0.48, -0.26), P(0.26, -0.12)], c);
+        cv.stroke([P(0.46, -0.08), P(0.46, 0.12), P(0.34, 0.26), P(-0.3, 0.26)], 2.6, c);
+        cv.quad([P(-0.26, 0.4), P(-0.48, 0.26), P(-0.48, 0.26), P(-0.26, 0.12)], c);
+    },
+    repeatOne(cv, x, y, s, c) {
+        ICON.repeat(cv, x, y, s, c);
+        cv.text('1', x, y + s * 0.17, s * 0.48, c, { literal: true, font: 'bold', align: 'center' });
+    },
+    radio(cv, x, y, s, c) {
+        cv.circle(x, y, s * 0.1, c);
+        cv.arc(x, y, s * 0.26, s * 0.26 + 2.6, 50, 130, c); cv.arc(x, y, s * 0.26, s * 0.26 + 2.6, 230, 310, c);
+        cv.arc(x, y, s * 0.46, s * 0.46 + 2.6, 50, 130, c); cv.arc(x, y, s * 0.46, s * 0.46 + 2.6, 230, 310, c);
+    },
+    /** lyrics: a speech bubble with lines of words in it */
+    lyrics(cv, x, y, s, c) {
+        cv.strokeRoundRect(x - s * 0.46, y - s * 0.38, s * 0.92, s * 0.64, s * 0.14, 2.4, c);
+        cv.quad([[x - s * 0.26, y + s * 0.24], [x - s * 0.04, y + s * 0.24], [x - s * 0.04, y + s * 0.24], [x - s * 0.3, y + s * 0.46]], c);
+        cv.line(x - s * 0.28, y - s * 0.16, x + s * 0.28, y - s * 0.16, 2.4, c);
+        cv.line(x - s * 0.28, y + s * 0.02, x + s * 0.12, y + s * 0.02, 2.4, c);
+    },
+    /** the queue: what comes next, a play mark before the lines */
+    queue(cv, x, y, s, c) {
+        cv.quad([[x - s * 0.48, y - s * 0.4], [x - s * 0.22, y - s * 0.26], [x - s * 0.22, y - s * 0.26], [x - s * 0.48, y - s * 0.12]], c);
+        cv.line(x - s * 0.08, y - s * 0.26, x + s * 0.48, y - s * 0.26, 2.6, c);
+        cv.line(x - s * 0.48, y + s * 0.04, x + s * 0.48, y + s * 0.04, 2.6, c);
+        cv.line(x - s * 0.48, y + s * 0.32, x + s * 0.48, y + s * 0.32, 2.6, c);
     },
     space(cv, x, y, s, c) { cv.stroke([[x - s * 0.4, y - s * 0.02], [x - s * 0.4, y + s * 0.22], [x + s * 0.4, y + s * 0.22], [x + s * 0.4, y - s * 0.02]], 2.4, c); },
     none() {},
@@ -369,26 +420,59 @@ function drawNowPlaying(c) {
         ICON.warn(cv, x + 14, 107, 24, c.p.warn);
         txt(c, s.message, x + 38, 116, 23, c.p.warn, { w: w - 240 });
     } else if (p.state === 'error') txt(c, NP.errorText(p.error), x, 116, 23, c.p.warn, { w: w - 200 });
-    else {
+    else if (!s.npView) {
         const where = p.queueLength > 0 && p.queueIndex >= 0 ? (p.queueIndex + 1) + ' of ' + p.queueLength : '';
         const cap = [NP_STATE[p.state] || '', sourceOf(s), where].filter(Boolean).join(DOT);
         if (cap) txt(c, cap, x, 116, 23, c.p.dim, { w: w - 200 });
     }
     if (quality) txt(c, quality, r, 116, 22, c.p.dim, { align: 'right' });
-    txt(c, tr.title, x, 192, 54, c.p.text, { font: 'light', w: w });
-    txt(c, L.joinArtists(tr.artists), x, 246, 32, c.p.text, { w: w });
-    if (tr.album && tr.album.title) txt(c, tr.album.title, x, 286, 25, c.p.dim, { w: w });
-    // a video without its picture: why (the software path, the setting while driving)
-    if (c.ui.videoNote) { ICON.film(cv, x + 14, 320, 26, c.p.dim); txt(c, c.ui.videoNote, x + 40, 328, 22, c.p.dim, { w: w - 40 }); }
+    // the button row (Q5) under it all, right above the bar
+    buttonRow(c);
+    // an open view (lyrics, the queue) in place of the track's lines and the progress line
+    const v = s.npView && NP_VIEWS[s.npView];
+    if (v) {
+        const box = { x: x, y: cy, w: w, h: NPB.ROW.y - 8 - cy };
+        c.info.npView = { view: s.npView, box: box };
+        v.draw(c, box, { txt: txt, target: target, focusPlate: focusPlate, cover: cover, icons: ICON, alpha: alpha, messageOn: messageOn, DOT: DOT });
+        return undefined;
+    }
+    txt(c, tr.title, x, 188, 54, c.p.text, { font: 'light', w: w });
+    txt(c, L.joinArtists(tr.artists), x, 238, 32, c.p.text, { w: w });
+    if (tr.album && tr.album.title) txt(c, tr.album.title, x, 274, 25, c.p.dim, { w: w });
+    // a video without its picture: why (the software path, the setting while driving), where an album would be
+    else if (c.ui.videoNote) { ICON.film(cv, x + 14, 266, 26, c.p.dim); txt(c, c.ui.videoNote, x + 40, 274, 22, c.p.dim, { w: w - 40 }); }
     // the progress line (the finger, the controller pushed up onto it, the wheel held: seek.js)
-    progressLine(c, x, 372, w);
+    progressLine(c, x, NP_LINE_Y, w);
+    // the next track, on the times' line between them
     const n = nextOf(s);
     if (n) {
-        txt(c, 'Next', x, 468, 22, c.p.dim);
+        const ny = NP_LINE_Y + 42, nx = x + 120;
+        txt(c, 'Next', nx, ny, 22, c.p.dim);
         const by2 = L.joinArtists(n.artists);
-        txt(c, n.title + (by2 ? DOT + by2 : ''), x + 66, 468, 22, alpha(c.p.text, 0.8), { w: w - 80 });
+        txt(c, n.title + (by2 ? DOT + by2 : ''), nx + 62, ny, 22, alpha(c.p.text, 0.8), { w: w - 300 });
     }
     return undefined;
+}
+
+const NP_LINE_Y = 318;
+/**
+ * now playing's button row (Q5, npbuttons.js): six slots side by side, each a target as large as its slot (no dead
+ * strips between them); a quiet plate, the icon, the word under it; a button that is on: white, with a short line
+ * under its word; one that is off: dimmer; one not enabled: faint. The controller's highlight on the one it is on
+ */
+function buttonRow(c) {
+    const list = NPB.buttons(c.s), R = NPB.ROW, on = P.area(c.s) === 'buttons';
+    const sel = Math.max(0, Math.min(list.length - 1, c.s.focus.btn || 0));
+    list.forEach((b, i) => {
+        const sx = R.x + i * R.slot, px = sx + 8, pw = R.slot - 16, mid = sx + R.slot / 2;
+        if (on && i === sel) focusPlate(c, 'np-btn:' + b.id, px, R.y, pw, R.h, 14);
+        else if (b.enabled) c.cv.roundRect(px, R.y, pw, R.h, 14, c.p.hair);
+        const ic = !b.enabled ? c.p.off : b.on ? c.p.text : c.p.soft, lc = !b.enabled ? c.p.offDim : b.on ? c.p.text : c.p.dim;
+        (ICON[b.icon] || ICON.none)(c.cv, mid, R.y + 32, 34, ic);
+        txt(c, b.label, mid, R.y + 70, 20, lc, { align: 'center', w: pw - 8 });
+        if (b.on) c.cv.roundRect(mid - 14, R.y + 78, 28, 3, 1.5, c.p.text);
+        target(c, { x: sx, y: R.y, w: R.slot, h: R.h, key: 'np-btn:' + b.id, act: { type: 'np-button', id: b.id } }, 14);
+    });
 }
 
 /** the car's volume (the HMI shows no popup of its own on source 287): a bar and the number, or Mute */
@@ -410,7 +494,7 @@ const DRAW = {
 };
 
 function draw(cv, t, s, ui) {
-    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null, list: null } };
+    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null, list: null, npView: null } };
     const fn = DRAW[s.screen];
     if (fn) fn(c);
     if (c.ui.volume) drawVolume(c, c.ui.volume);

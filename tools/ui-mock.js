@@ -260,6 +260,58 @@ function aSearch() {
     const SC = require(path.join(ROOT, 'tools', 'screens'));
     return SC.render(SC.cases().filter((c) => c.name === 'search-keyboard-results')[0]);
 }
+/* ---------- phase 5 (Q5): now playing with its button row, as the app draws it (tools/screens.js' cases) ---------- */
+function appCase(name) {
+    const SC = require(path.join(ROOT, 'tools', 'screens'));
+    return SC.render(SC.cases().filter((c) => c.name === name)[0]);
+}
+/** the button row's six: favourite (on), shuffle (on), repeat one (the controller on it), radio, lyrics, queue */
+function npPhase5() { return appCase('now-playing-buttons'); }
+/**
+ * the lyrics view (F5): the app's frame with the view open, and the view's content sketched in its box (the words are
+ * made up, not the song's): timed lines scroll with the song, the current one large and white, the others dim; a tap
+ * on a line seeks there. The progress line is under the lyrics as a thin line with the times
+ */
+function npLyrics() {
+    const cv = appCase('now-playing-lyrics'), P = pageOf(cv);
+    const x = 520, w = 1020, r = x + w;
+    label(P, 'Lyrics: Musixmatch', r, 170, 20, a(T.dim, 0.8), { align: 'right' });
+    const lines = [['We drive along the open road', 0], ['the city lights behind us now', 0], ['One more time, the night is ours', 1],
+        ['hold the wheel and sing it loud', 0], ['every mile a little song', 0]];
+    lines.forEach((l, i) => {
+        const y = 170 + i * 46 + (i > 2 ? 8 : 0);
+        if (l[1]) label(P, l[0], x, y + 4, 38, T.text, { font: 'light', w: w });
+        else label(P, l[0], x, y, 27, i < 2 ? a(T.dim, 0.7) : T.dim, { w: w });
+    });
+    const by = 384, f = 98 / 320;
+    P.roundRect(x, by - 2, w, 3, 1.5, a(WHITE, 0.16));
+    P.roundRect(x, by - 2, w * f, 3, 1.5, T.text);
+    return cv;
+}
+/** the queue view (F3): what comes next, from the item playing on; a press (or a tap) plays that one (jump) */
+function npQueue() {
+    const cv = appCase('now-playing-queue'), P = pageOf(cv);
+    const x = 520, w = 1020, r = x + w, rh = 62, y0 = 136;
+    const rows = [
+        { t: 'One More Time', s: 'Daft Punk', d: '5:20', playing: true, cover: 0 },
+        { t: 'Aerodynamic', s: 'Daft Punk', d: '3:32', cover: 0 },
+        { t: 'Digital Love', s: 'Daft Punk', d: '5:01', cover: 0 },
+        { t: 'Harder, Better, Faster, Stronger', s: 'Daft Punk', d: '3:44', cover: 0 },
+    ];
+    rows.forEach((q, i) => {
+        const y = y0 + i * rh, mid = y + rh / 2;
+        if (i === 1) focusPlate(P, x - 12, y + 3, w + 24, rh - 6, 10);
+        else P.fillRect(x, y + rh - 1, w, 1, a(WHITE, 0.07));
+        if (q.playing) ICON.playing(P, x + 16, mid - 4, 20, T.text);
+        else label(P, String(i + 3), x + 28, mid + 8, 22, T.dim, { align: 'right' });
+        P.image(cover(P.px(44), q.cover), x + 46, y + 9, 44, 44);
+        label(P, q.t, x + 106, y + 29, 26, T.text, { w: w - 220 });
+        label(P, q.s, x + 106, y + 53, 20, T.dim, { w: w - 220 });
+        label(P, q.d, r - 12, mid + 8, 22, T.dim, { align: 'right' });
+    });
+    return cv;
+}
+
 function aLogin() {
     const cv = newScreen(), P = pageOf(cv);
     const m = QR.matrix('https://link.tidal.com/ABCDE');
@@ -385,6 +437,7 @@ function today() {
 const PICTURES = {
     'a-home': aHome, 'a-tracks': aTracks, 'a-albums': aAlbums, 'a-now-playing': aNowPlaying, 'a-search': aSearch, 'a-login': aLogin,
     'a-error': aError, 'a-notice': aNotice, 'b-home': bHome, 'b-tracks': bTracks, 'b-tracks-end': bTracksEnd, 'today-playlists': today,
+    'np-phase5': npPhase5, 'np-lyrics': npLyrics, 'np-queue': npQueue,
 };
 
 // (tools/screens.js draws the app's own screens in the same frame for the golden pictures)

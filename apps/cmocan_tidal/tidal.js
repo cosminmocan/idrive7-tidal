@@ -47,6 +47,7 @@ const { hookVideoView } = require('./kitvideo');
 const { createHmiBack } = require('./hmiback');
 const V = require('./video');
 const { createDebounce } = require('./search');
+const NPB = require('./npbuttons');
 const fs = require('fs');
 
 const W = 1600, H = 520;
@@ -137,6 +138,8 @@ function createApp(ctx, kit) {
             const shown = controls.update({ picture: pic.show && !(kv && kv.sheet()), playing: !!(s.player && s.player.state === 'playing'), seeking: tg != null });
             // the controller was on the picture's scale button and the picture went: the progress line under it
             if (!pic.show && s.focus.area === 'scale') s = M.reduce(s, { type: 'focus', area: 'progress' });
+            // the button row is not drawn over a picture: the controller there goes to the progress line
+            if (pic.show && s.focus.area === 'buttons') s = M.reduce(s, { type: 'focus', area: 'progress' });
             if (kf) kf.sync();
             info = S.draw(cv, t, s, { now: now(), act: act, cover: covers.get, thumb: thumbs.get, position: tg != null ? tg : p.pos, seeking: tg != null, duration: p.dur, volume: vol, toastUntil: toastUntil,
                 video: pic.show ? videoView(cv, v, shown) : null, videoNote: pic.note, listShift: lists.shift() });
@@ -267,6 +270,10 @@ function createApp(ctx, kit) {
             }
             case 'video-overlay': controls.wake(); render(); return;
             case 'video-scale': nextScale(); return;
+            // now playing's button row (Q5): its acts are contract-5 commands (through command(), as the bar's) and
+            // model events (np-view); what each button does is npbuttons.js'
+            case 'np-button': NPB.press(s, a.id).forEach(act); return;
+            case 'command': command(a.cmd, a.params); return;
             case 'control':
                 if (a.cmd !== 'pause' && a.cmd !== 'stop') audio.userPlay();
                 command(a.cmd);

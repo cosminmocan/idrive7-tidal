@@ -208,7 +208,7 @@ test('push down: the kit\'s bar holds the focus (PLAY / PAUSE first), a press pr
     } finally { await h.done(); }
 });
 
-test('now playing: the kit\'s bar on PAUSE when it opens; a press pauses; up is the progress line (the app\'s highlight)', async () => {
+test('now playing: the kit\'s bar on PAUSE when it opens; a press pauses; up is the button row, up again the progress line (the app\'s highlight)', async () => {
     const h = await start({ player: {} });
     try {
         h.ccu({ tilt: 'E' });
@@ -217,6 +217,9 @@ test('now playing: the kit\'s bar on PAUSE when it opens; a press pauses; up is 
         agree(h, 'bar:BTN_PLAY');
         h.ccu({ press: true });
         await waitFor(() => h.svc.requests.some((r) => r.cmd === 'pause'), 2000, 'pause');
+        h.ccu({ tilt: 'N' });
+        await h.frame();
+        agree(h, 'tgt:np-btn:favorite');
         h.ccu({ tilt: 'N' });
         await h.frame();
         assert.strictEqual(h.disp.focusKey, null, 'nothing of the kit\'s lit');

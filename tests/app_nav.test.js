@@ -157,20 +157,22 @@ test('push right: now playing while a track is on (nothing otherwise); there, pu
     assert.deepStrictEqual([s.screen, M.top(s).key, sel(s), at(s)], ['LIST', 'k', 3, 'page'], 'the list that plays, on the playing track');
 });
 
-test('now playing: the knob starts on PAUSE in the bar; up is the progress line, where the knob winds; down or a press is done', () => {
+test('now playing: the knob starts on PAUSE in the bar; up is the button row (Q5), up again the progress line, where the knob winds; down: the row, a press: done', () => {
     let s = M.reduce(loggedIn({}), { type: 'open-now-playing' });
     assert.deepStrictEqual([at(s), s.focus.bar], ['bar', 1]);
     assert.deepStrictEqual(go(s, { press: true }).acts, [{ type: 'bar', id: 'BTN_PLAY' }], 'a press pauses at once');
+    s = walk(s, [{ tilt: 'N' }]);
+    assert.strictEqual(at(s), 'buttons', 'the button row over the bar (Q5)');
     s = walk(s, [{ tilt: 'N' }]);
     assert.strictEqual(at(s), 'progress');
     assert.deepStrictEqual(go(s, { knob: 2 }).acts, [{ type: 'seek-step', steps: 2 }]);
     assert.deepStrictEqual(go(s, { tilt: 'E' }).acts, [{ type: 'seek-step', steps: 1 }]);
     assert.deepStrictEqual(go(s, { tilt: 'W' }).acts, [{ type: 'seek-step', steps: -1 }]);
     assert.strictEqual(at(go(s, { press: true }).s), 'bar');
-    assert.strictEqual(at(go(s, { tilt: 'S' }).s), 'bar');
+    assert.strictEqual(at(go(s, { tilt: 'S' }).s), 'buttons');
     s = walk(s, [{ tilt: 'N' }]);
     assert.deepStrictEqual([at(s), s.focus.tab], ['tabs', 1], 'up again: the tabs, on NOW PLAYING');
-    // nothing to seek in (no duration, an error): up goes to the tabs at once
+    // nothing to seek in and nothing on (an error): up goes to the tabs at once
     const e = M.reduce(loggedIn({ state: 'error', error: 'decode' }), { type: 'open-now-playing' });
     assert.strictEqual(at(walk(e, [{ tilt: 'N' }])), 'tabs');
     // left: back where it came from
