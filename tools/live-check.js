@@ -113,10 +113,23 @@ const SECRET_KEY = /token|password|secret|^devicecode$|^device_code$|sessionid$|
 const USER_KEY = /^(userid|user_id|uid)$/i;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
+const SCRUBBED_URL = 'https://stream.example.invalid/track';
+/** a playbackinfo manifest (base64): a BTS one (JSON) keeps its format with its addresses replaced; any other is dropped */
+function scrubManifest(m) {
+    let j = null;
+    try { j = JSON.parse(Buffer.from(String(m), 'base64').toString('utf8')); } catch (e) { j = null; }
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return 'redacted (not a BTS manifest)';
+    const out = scrub(j);
+    if (Array.isArray(j.urls)) out.urls = j.urls.map(() => SCRUBBED_URL);
+    return Buffer.from(JSON.stringify(out)).toString('base64');
+}
+
 /** a deep copy without tokens, account fields, emails, the user's id or stream addresses */
 function scrub(v, key) {
+    if (key === 'manifest' && typeof v === 'string') return scrubManifest(v);
+    if (key === 'streamingSessionId' && typeof v === 'string') return 'redacted';
     if (Array.isArray(v)) {
-        if (key === 'urls') return v.map((u) => (typeof u === 'string' ? 'https://stream.example.invalid/track' : u));
+        if (key === 'urls') return v.map((u) => (typeof u === 'string' ? SCRUBBED_URL : u));
         return v.map((x) => scrub(x));
     }
     if (v && typeof v === 'object') {
@@ -141,6 +154,62 @@ function dnsFromResolvConf(text) {
         if (m) out.push(m[1]);
     });
     return out.length ? out : ['1.1.1.1'];
+}
+
+/* ---------- L5 (phase 5): what TIDAL's answers say about lyrics, track radio, replay gain ---------- */
+
+const LRC_TIME = /^\s*\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/;
+/** the times of an LRC text's timed lines, in ms, in the order written ([mm:ss.xx], [mm:ss.xxx], [m:ss]) */
+function parseLrcTimes(text) {
+    const out = [];
+    String(text || '').split('\n').forEach((l) => {
+        const m = LRC_TIME.exec(l);
+        if (!m) return;
+        const frac = m[3] ? Number((m[3] + '00').slice(0, 3)) : 0;
+        out.push(Number(m[1]) * 60000 + Number(m[2]) * 1000 + frac);
+    });
+    return out;
+}
+const lines = (s) => (typeof s === 'string' && s.trim() ? s.replace(/\n+$/, '').split('\n').length : 0);
+/** tracks/<id>/lyrics: timed (LRC `subtitles`) and / or plain (`lyrics`), counted; the provider (no lyrics text) */
+function lyricsFacts(j) {
+    const o = j && typeof j === 'object' ? j : {};
+    const times = parseLrcTimes(o.subtitles);
+    return {
+        timed: times.length > 0, timedLines: times.length, firstMs: times.length ? times[0] : null, lastMs: times.length ? times[times.length - 1] : null,
+        plain: lines(o.lyrics) > 0, plainLines: lines(o.lyrics),
+        provider: typeof o.lyricsProvider === 'string' ? o.lyricsProvider : null,
+        rightToLeft: typeof o.isRightToLeft === 'boolean' ? o.isRightToLeft : null,
+    };
+}
+/** tracks/<id>/radio: a page of tracks */
+function radioFacts(j, seedId) {
+    const items = j && Array.isArray(j.items) ? j.items : [];
+    return {
+        count: items.length, total: j && typeof j.totalNumberOfItems === 'number' ? j.totalNumberOfItems : null,
+        tracks: items.length > 0 && items.every((t) => t && typeof t.id === 'number' && typeof t.title === 'string' && typeof t.duration === 'number'),
+        seedFirst: !!(items[0] && items[0].id === seedId),
+        streamable: items.filter((t) => t && t.streamReady === true).length,
+    };
+}
+const GAIN_FIELDS = ['trackReplayGain', 'trackPeakAmplitude', 'albumReplayGain', 'albumPeakAmplitude', 'replayGain', 'peak'];
+/** the replay-gain and peak fields of a playbackinfo answer (track*, album*) or of a track object (replayGain, peak) */
+function gainFacts(j) {
+    const o = j && typeof j === 'object' ? j : {};
+    const out = { present: [] };
+    GAIN_FIELDS.forEach((k) => {
+        const ok = typeof o[k] === 'number' && isFinite(o[k]);
+        out[k] = ok ? o[k] : null;
+        if (ok) out.present.push(k);
+    });
+    return out;
+}
+/** a probe's failure in a word: 404 none (TIDAL has nothing for it), 401 / 403 refused (not for this login), else the code */
+function probeOutcome(e) {
+    if (!e) return 'ok';
+    if (e.code === 'not-found' || e.status === 404) return 'none';
+    if (e.code === 'not-available' || e.status === 401 || e.status === 403) return 'refused';
+    return e.code || 'error';
 }
 
 /* ---------- the check ---------- */
@@ -234,6 +303,73 @@ function main(o) {
         }, (e) => { report.streams[quality] = { asked: quality, error: e.code, message: e.message }; print(quality + ': ' + e.code + ' ' + e.message); });
     }
 
+    /**
+     * L5 (phase 5), read-only GETs only: lyrics of a few tracks (timed or plain), the first one's track radio and its
+     * track mix (the radio's fallback), and the replay-gain fields TIDAL gives with HIGH (playbackinfopostpaywall,
+     * urlpostpaywall, the track object). Nothing is written to the account.
+     */
+    function phase5(first, favs) {
+        const r = { trackId: first.id, lyrics: [], lyricsBase: 'api', radio: null, trackMix: null, gain: {} };
+        report.phase5 = r;
+        const fail = (e) => ({ outcome: probeOutcome(e), status: (e && e.status) || null, message: String((e && e.message) || '').slice(0, 160) });
+        const ids = [];
+        const add = (id) => { if (typeof id === 'number' && ids.indexOf(id) < 0 && ids.length < 4) ids.push(id); };
+        favs.filter((t) => t.streamReady).slice(0, 3).forEach((t) => add(t.id));
+        print('');
+        print('Phase 5 (L5, read-only):');
+        function lyricsOf(api, list) {
+            return list.reduce((p, id) => p.then(() => api._get('tracks/' + id + '/lyrics').then((j) => {
+                record('lyrics_' + id, j);
+                return Object.assign({ trackId: id, outcome: 'ok' }, lyricsFacts(j));
+            }, (e) => Object.assign({ trackId: id }, fail(e))).then((x) => { r.lyrics.push(x); })), Promise.resolve());
+        }
+        const say = (x) => print('  lyrics of ' + x.trackId + ': ' + (x.outcome !== 'ok' ? x.outcome + (x.status ? ' (HTTP ' + x.status + ')' : '')
+            : (x.timed ? 'timed, ' + x.timedLines + ' lines from ' + x.firstMs + ' ms' : 'not timed') + (x.plain ? '; plain, ' + x.plainLines + ' lines' : '; no plain text') +
+              (x.provider ? '; provider ' + x.provider : '')));
+        return tidal.search('daft punk one more time', 0, 1, 'tracks').then((s) => { if (s.items[0]) add(s.items[0].id); }, () => {})
+            .then(() => lyricsOf(tidal, ids))
+            .then(() => {
+                // none answered at api.tidal.com: tidalapi's older address for lyrics, listen.tidal.com (real TIDAL only)
+                if (opts.baseUrls || r.lyrics.some((x) => x.outcome === 'ok')) return undefined;
+                const listen = require(path.join(LIB, 'tidal')).createTidal({ netx: netx, sessionFile: path.join(state, 'session.json'), coverDir: path.join(state, 'covers'),
+                    baseUrls: { api: 'https://listen.tidal.com/v1/' } });
+                const before = r.lyrics.slice();
+                r.lyrics = [];
+                return lyricsOf(listen, ids).then(() => {
+                    if (r.lyrics.some((x) => x.outcome === 'ok')) { r.lyricsBase = 'listen'; r.lyricsApi = before; } else { r.lyricsListen = r.lyrics; r.lyrics = before; }
+                });
+            })
+            .then(() => { print('  lyrics asked at ' + (r.lyricsBase === 'listen' ? 'listen.tidal.com/v1' : 'api.tidal.com/v1')); r.lyrics.forEach(say); })
+            .then(() => tidal._get('tracks/' + first.id + '/radio', { offset: 0, limit: 10 }).then((j) => {
+                record('track_radio', j);
+                r.radio = Object.assign({ outcome: 'ok' }, radioFacts(j, first.id));
+            }, (e) => { r.radio = fail(e); }))
+            .then(() => print('  track radio of ' + first.id + ': ' + (r.radio.outcome === 'ok' ? r.radio.count + ' tracks (of ' + r.radio.total + '), ' + r.radio.streamable +
+                ' streamable, the track itself first: ' + r.radio.seedFirst : r.radio.outcome + (r.radio.status ? ' (HTTP ' + r.radio.status + ')' : ''))))
+            .then(() => tidal._get('tracks/' + first.id).then((t) => {
+                record('track', t);
+                r.gain.track = gainFacts(t);
+                const mixId = t && t.mixes && typeof t.mixes.TRACK_MIX === 'string' ? t.mixes.TRACK_MIX : null;
+                if (!mixId) { r.trackMix = { outcome: 'none', mixId: null }; return undefined; }
+                return tidal.mix(mixId, 0, 10).then((m) => { r.trackMix = { outcome: 'ok', mixId: mixId, count: m.items.length, total: m.total }; },
+                    (e) => { r.trackMix = Object.assign({ mixId: mixId }, fail(e)); });
+            }, (e) => { r.trackMix = fail(e); r.gain.track = gainFacts(null); }))
+            .then(() => print('  track mix (TRACK_MIX) of ' + first.id + ': ' + (r.trackMix.outcome === 'ok' ? r.trackMix.count + ' items (of ' + r.trackMix.total + ')' : r.trackMix.outcome)))
+            .then(() => tidal._get('tracks/' + first.id + '/playbackinfopostpaywall', { audioquality: 'HIGH', playbackmode: 'STREAM', assetpresentation: 'FULL' }).then((j) => {
+                record('playbackinfo_HIGH', j);
+                r.gain.playbackinfo = gainFacts(j);
+                r.gain.playbackinfoQuality = j && j.audioQuality ? String(j.audioQuality) : null;
+            }, (e) => { r.gain.playbackinfo = Object.assign(gainFacts(null), fail(e)); }))
+            .then(() => tidal._get('tracks/' + first.id + '/urlpostpaywall', { urlusagemode: 'STREAM', audioquality: 'HIGH', assetpresentation: 'FULL' })
+                .then((j) => { r.gain.urlpostpaywall = gainFacts(j); }, (e) => { r.gain.urlpostpaywall = Object.assign(gainFacts(null), fail(e)); }))
+            .then(() => {
+                const g = r.gain, show = (x) => (x.present.length ? x.present.map((k) => k + ' ' + x[k]).join(', ') : 'none' + (x.outcome ? ' (' + x.outcome + ')' : ''));
+                print('  replay gain, playbackinfopostpaywall HIGH (' + (g.playbackinfoQuality || '?') + '): ' + show(g.playbackinfo));
+                print('  replay gain, urlpostpaywall HIGH: ' + show(g.urlpostpaywall));
+                print('  replay gain, the track object: ' + show(g.track));
+            });
+    }
+
     return login().then(() => {
         report.loggedIn = true;
         return tidal.favorites('tracks', 0, 10);
@@ -246,7 +382,7 @@ function main(o) {
         const first = fav.items.filter((t) => t.streamReady)[0];
         if (!first) { print('No playable favourite: add one in the TIDAL app.'); return undefined; }
         print('Stream addresses for: ' + first.title + ' (' + first.id + ')');
-        return sample(first.id, 'HIGH').then(() => first);
+        return sample(first.id, 'HIGH').then(() => phase5(first, fav.items)).then(() => first);
     }).then((first) => {
         if (!opts.record) return undefined;
         let uid = null;
@@ -304,4 +440,5 @@ if (require.main === module) {
     }, (e) => { process.stderr.write('live check failed: ' + (e.code ? e.code + ': ' : '') + e.message + '\n'); process.exit(1); });
 }
 
-module.exports = { main: main, containerOf: containerOf, mp4Layout: mp4Layout, qrLines: qrLines, scrub: scrub, dnsFromResolvConf: dnsFromResolvConf, parseArgs: parseArgs };
+module.exports = { main: main, containerOf: containerOf, mp4Layout: mp4Layout, qrLines: qrLines, scrub: scrub, dnsFromResolvConf: dnsFromResolvConf, parseArgs: parseArgs,
+    parseLrcTimes: parseLrcTimes, lyricsFacts: lyricsFacts, radioFacts: radioFacts, gainFacts: gainFacts, probeOutcome: probeOutcome };
