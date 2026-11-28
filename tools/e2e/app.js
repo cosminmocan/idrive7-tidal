@@ -5,6 +5,8 @@
  * tidal.js wires them: `status` every 1.5 s (also the service's sign of life, rule R8), a login code asked for when
  * the login screen has none, a list loaded when it is opened, play as a press on a row of the list the user is in
  * (apps/cmocan_tidal/listview.js: the list's ids, the kinds when it holds a video; a video goes to now playing).
+ * Search (task S3) as the app has it: a finger on a key of the keyboard (keyboard.js: where the key lies; nav.js: what
+ * a tap there does), the text asked for once the typing rests (search.js), the search page's list loaded.
  *
  *   const app = createAppDriver({ socketPath, pollMs, log });
  *   app.state()                      the model's state
@@ -16,6 +18,9 @@
  *   app.request(cmd, params, ms)     a command as the app sends it; an error answer goes to the model
  *   app.openList(key, title, kind, cmd, params) -> Promise<frame>   a list opened and loaded
  *   app.play(index) -> Promise<answer>   row index of the top list pressed: play (its ids and kinds) from there
+ *   app.openSearch()                 the search page;  app.top(): the list on top (the search page's: its results)
+ *   app.tapKey(key) / app.type(text) a finger on a key of the search page's keyboard ('a', '7', ' ', 'DEL', 'CLEAR') /
+ *                                    on each character's key in turn
  *   app.until(fn, ms, what) -> Promise   waits for fn(state) to be truthy (each poll and every 50 ms)
  *   app.close()
  * Node 8 syntax.
@@ -25,6 +30,9 @@ const APP = path.join(__dirname, '..', '..', 'apps', 'cmocan_tidal');
 const createClient = require(path.join(APP, 'client.js')).createClient;
 const M = require(path.join(APP, 'model.js'));
 const LV = require(path.join(APP, 'listview.js'));
+const KB = require(path.join(APP, 'keyboard.js'));
+const NAV = require(path.join(APP, 'nav.js'));
+const SR = require(path.join(APP, 'search.js'));
 
 const POLL_MS = 1500;     // as the app (tidal.js)
 const SLOW_MS = 15000;    // as the app: login-start, lists
@@ -48,7 +56,29 @@ function createAppDriver(opts) {
         if (s.screen !== before.screen) { screens.push(s.screen); log('app: screen ' + s.screen + (s.message ? ' (' + s.message + ')' : '')); }
         after();
     }
-    function after() { if (M.wantsLoginCode(s)) login(); }
+    // search, as tidal.js: the text typed becomes the page's list once the typing rests; that list is loaded
+    const typing = SR.createDebounce({ submit: () => dispatch({ type: 'search-submit' }) });
+    const loading = {};
+    function after() {
+        if (M.wantsLoginCode(s)) login();
+        typing.update(s);
+        const f = M.top(s);
+        if (s.screen === 'LIST' && f && f.kind === 'search' && f.loading && f.total === null && !loading[f.key]) {
+            loading[f.key] = true;
+            ask('search', Object.assign({}, f.source.params, { offset: 0, limit: LV.PAGE }), SLOW_MS).then((a) => {
+                delete loading[f.key];
+                if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, offset: 0, total: a.total, items: a.items, stale: a.stale === true });
+                else dispatch({ type: 'list-failed', key: f.key, code: a.ok ? 'bad-answer' : a.error });
+            });
+        }
+    }
+    // the keyboard's touch areas, as the page draws them (searchview.js)
+    const KEY_HITS = { hits: KB.KEYS.map((k) => ({ x: k.x, y: k.y, w: k.w, h: k.h, key: 'key:' + k.i, act: { type: 'key', key: k.key, at: k.i } })) };
+    function tapKey(key) {
+        const k = KB.KEYS[KB.indexOf(key)];
+        if (!k) throw new Error('the keyboard has no key ' + JSON.stringify(key));
+        NAV.input(s, KEY_HITS, { tap: { x: k.x + k.w / 2, y: k.y + k.h / 2 } }).forEach(dispatch);
+    }
     function ask(cmd, params, ms) {
         if (cmd !== 'status') sent.push({ cmd: cmd, params: params || {} });
         return client.request(cmd, params || {}, ms ? { timeoutMs: ms } : undefined);
@@ -129,9 +159,10 @@ function createAppDriver(opts) {
     loop();
     return {
         state: () => s, screens: screens, statuses: statuses, sent: sent, poll: poll, request: request, openList: openList, play: play, until: until,
-        dispatch: dispatch,
+        dispatch: dispatch, top: () => M.top(s),
+        openSearch: () => dispatch({ type: 'open-search' }), tapKey: tapKey, type: (text) => String(text).split('').forEach(tapKey),
         silent: (on) => { quiet = !!on; if (quiet) { clearTimeout(timer); timer = null; } else if (!timer) loop(); },
-        close: () => { closed = true; clearTimeout(timer); client.close(); },
+        close: () => { closed = true; typing.cancel(); clearTimeout(timer); client.close(); },
     };
 }
 
