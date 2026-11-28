@@ -6,11 +6,11 @@
  *
  *   tabs(state)        { tabs: ['Library', 'Now playing'] (none before the login: the kit adds Settings), sel }
  *   tabCount(state)    the tabs the controller goes along: the app's and the kit's SETTINGS
- *   area(state)        where the controller is: 'page', 'bar', 'tabs' or 'progress' (model.js area; a page with
- *                      nothing on it: 'bar')
+ *   area(state)        where the controller is: 'page', 'bar', 'tabs', 'progress' or 'scale' (a video's scale button
+ *                      over its picture) (model.js area; a page with nothing on it: 'bar')
  *   bar(state)         the bar's words: ['Previous', 'Pause' | 'Play', 'Next'] (the word says what a press does)
  *   BAR                the bar's buttons (app.json ids), in that order
- *   pageKey(state)     the page's place the controller is on ('row:3', 'choice:0', 'key:19', 'progress') or null
+ *   pageKey(state)     the page's place the controller is on ('row:3', 'choice:0', 'key:19', 'progress', 'np-scale') or null
  *   kitPlace(state)    where the kit's focus goes: { k: 'bar:BTN_PLAY', bar } / { k: 'tab:0', tab } / { k: 'tgt:row:3' } / null
  *   message(state)     a message page: { icon, title, lines: [text], choices: [{ label, act }] }, or null for the screens
  *                      drawn otherwise (lists, now playing with a track); the login's choices are in it too
@@ -79,6 +79,7 @@ function message(s) {
 function pageKey(s) {
     const a = area(s);
     if (a === 'progress') return 'progress';
+    if (a === 'scale') return 'np-scale';
     if (a !== 'page') return null;
     if (s.screen === 'LIST' || s.screen === 'LIBRARY') {
         const f = M.top(s);

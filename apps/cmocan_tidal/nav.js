@@ -17,7 +17,10 @@
  *   bar       PREVIOUS, PLAY / PAUSE, NEXT: turn along them, press presses; up: back to the page (now playing: its
  *             progress line, when there is one to seek in)
  *   tabs      LIBRARY, NOW PLAYING, SETTINGS: turn along them, press opens; down: back to the page
- *   progress  now playing's progress line (phase 2, S2): turn and left / right wind 10 s a step; press or down: done
+ *   progress  now playing's progress line (phase 2, S2): turn and left / right wind 10 s a step; press or down: done;
+ *             up: the tabs, or over a video's picture its scale button
+ *   scale     a video's scale button over its picture (V2): press steps Best fit / Fill / Zoom; down: the progress
+ *             line; up: the tabs
  * Everywhere (but on the progress line): left = back one level (from a top screen: leave the app), right = now
  * playing while a track is on (on now playing: the list that plays). Turning never leaves the place it is in.
  * Node 8.9.4 syntax.
@@ -111,13 +114,23 @@ function tabPlace(s, knob, tilt, press) {
     return sideways(s, tilt);
 }
 
-function progressPlace(s, knob, tilt, press) {
+function progressPlace(s, knob, tilt, press, info) {
     if (knob) return [{ type: 'seek-step', steps: knob }];
     if (tilt === 'E') return [{ type: 'seek-step', steps: 1 }];
     if (tilt === 'W') return [{ type: 'seek-step', steps: -1 }];
     if (tilt === 'S' || press) return toBar;
-    if (tilt === 'N') return toTabs(s);
+    // over a video's picture (the frame drew it: info.video) the scale button is above the line
+    if (tilt === 'N') return info && info.video ? [{ type: 'focus', area: 'scale' }] : toTabs(s);
     return [];
+}
+
+/** a video's scale button over its picture (V2) */
+function scalePlace(s, knob, tilt, press) {
+    if (knob) return [];
+    if (press) return [{ type: 'video-scale' }];
+    if (tilt === 'S') return [{ type: 'focus', area: 'progress' }];
+    if (tilt === 'N') return toTabs(s);
+    return sideways(s, tilt);
 }
 
 /** a finger: rows, choices, letters and the progress line under it (info's hit areas) */
@@ -141,7 +154,8 @@ function input(s, info, ev) {
     switch (P.area(s)) {
         case 'bar': return barPlace(s, knob, tilt, press);
         case 'tabs': return tabPlace(s, knob, tilt, press);
-        case 'progress': return progressPlace(s, knob, tilt, press);
+        case 'progress': return progressPlace(s, knob, tilt, press, info);
+        case 'scale': return scalePlace(s, knob, tilt, press);
         default:
             if (letters(s)) return letterPage(s, knob, tilt, press);
             if (isList(s)) return listPage(s, knob, tilt, press);

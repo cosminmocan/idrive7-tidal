@@ -13,6 +13,7 @@
  *   standIn(sockPath, { native, caps })   a renderer on a unix socket (mgu-render/1 when native: X_READY with caps);
  *                                 a TICK for every FRAME; r.msgs: [{ type, p, at (ms) }]
  *   videoOps(words)               the VIDEO ops (19) of draw words, mgu-render/1's form: [{ x, y, w, h, r, id }]
+ *   ops(words)                    every draw op of a FRAME's words: [{ op, i }] (17 is XF: the kit's header and bar follow)
  *   coverService(sock, jpeg)      the fake service, logged in, a track playing, its cover that JPEG
  *   messages(buf)                 [{ type, p }] of a client stream (u32 type, u32 length, payload)
  *   imageOps(words, form)         the IMAGE ops (18) in draw words, read as 'native' (x y w h r id) or 'upstream'
@@ -194,6 +195,24 @@ function videoOps(b) {
     return out;
 }
 
+/** Every draw op of a FRAME's draw words (a Buffer): [{ op, i }] (i: its word). Throws on an unknown op. */
+function ops(b) {
+    const n = b.length >> 2, u = (i) => b.readUInt32LE(i * 4), out = [];
+    let i = 0;
+    while (i < n) {
+        const op = u(i);
+        let len = OP_WORDS[op];
+        if (len === undefined) throw new Error('unknown draw op ' + op + ' at word ' + i);
+        if (op === 3) len += 2 * u(i + 5);
+        else if (op === 6) len += 2 * u(i + 6);
+        else if (op === 10) len += 9 * u(i + 1);
+        else if (op === 11) len += 8 * u(i + 3);
+        out.push({ op: op, i: i });
+        i += 1 + len;
+    }
+    return out;
+}
+
 const R = { HELLO: 1, SHOW: 3, FRAME: 7, READY: 101, TICK: 102, X_READY: 0x4d520101, X_STATE: 0x4d520102 };
 function u32msg(type, arr) {
     const b = Buffer.alloc(8 + arr.length * 4);
@@ -233,4 +252,4 @@ function standIn(sockPath, o) {
     return new Promise((resolve, reject) => { server.once('error', reject); server.listen(sockPath, () => resolve(r)); });
 }
 
-module.exports = { stage: stage, runStaged: runStaged, coverService: coverService, messages: messages, imageOps: imageOps, videoOps: videoOps, standIn: standIn, ROOT: ROOT };
+module.exports = { stage: stage, runStaged: runStaged, coverService: coverService, messages: messages, imageOps: imageOps, videoOps: videoOps, ops: ops, standIn: standIn, ROOT: ROOT };

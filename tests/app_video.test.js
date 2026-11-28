@@ -321,7 +321,7 @@ test('app on the GPU renderer with video: status.player.video names the frame fi
     } finally { app.stop(); await svc.close(); }
 });
 
-test('app: a tap or a controller step on the picture shows title and seek bar for 4 s; a tap on the bar then seeks', async () => {
+test('app: the controls go 4 s after the picture came; a tap or a controller step on the picture shows title and seek bar for 4 s; a tap on the bar then seeks', async () => {
     const sock = tmpSock();
     const svc = await videoService(sock);
     const { ctx, app, clock } = start(sock, { gpu: 'video' });
@@ -329,7 +329,10 @@ test('app: a tap or a controller step on the picture shows title and seek bar fo
         await waitFor(() => app.state().player && app.state().player.video, 3000, 'the video');
         app.act({ type: 'open-now-playing' });
         let cv = await frame(ctx);
-        assert.ok(!cv.has('Around the World'), 'only the picture at first');
+        assert.ok(cv.has('Around the World'), 'the controls at first (V2)');
+        clock.add(4100);
+        cv = await frame(ctx);
+        assert.ok(!cv.has('Around the World'), 'only the picture after 4 s');
         ctx.tap(800, 200);
         cv = await frame(ctx);
         assert.ok(cv.has('Around the World'), 'title over the picture: ' + cv.all());
@@ -338,7 +341,9 @@ test('app: a tap or a controller step on the picture shows title and seek bar fo
         ctx.tap(bar.bar.x + bar.bar.w / 2, bar.y + bar.h / 2);
         await waitFor(() => svc.requests.some((r) => r.cmd === 'seek'), 3000, 'a seek');
         assert.ok(Math.abs(svc.requests.filter((r) => r.cmd === 'seek').pop().position - 87.5) < 2);
+        await sleep(700);           // (the seek is sent and answered: no target left that would keep the controls)
         clock.add(4100);
+        cv = await frame(ctx);
         cv = await frame(ctx);
         assert.ok(!cv.has('Around the World'), 'gone after 4 s');
         app.input({ knob: 1 });

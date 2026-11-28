@@ -6,7 +6,10 @@
  * (MGU_RENDERD_FILE: RenderClient writes the stream to a file and is ready at once, as kit/tools/preview.js uses it);
  * the RHMI is a stand-in with components that are event emitters, as kit/tools/hu-stub.js has them.
  *
- *   const h = await kitApp({ socketPath, settings });   // { app, disp, ui, ctx, comps, frame(), ccu(ev), close() }
+ *   const h = await kitApp({ socketPath, settings, video, kit });   // { app, disp, ui, ctx, comps, frame(), ccu(ev), close() }
+ *     video: true    the renderer offers video (X_READY caps 16; the file sink has no X_READY), the app is handed the
+ *                    kit's setVideo / videoOp as main.js hands them; kit: more for createApp's kit (now)
+ *     h.stream       the file the kit writes the renderer's stream to (tests/lib/staged_gpu.js messages)
  *     h.frame()      the app draws one frame (as the kit's loop does): the display composes header and bar over it
  *     h.ccu(ev)      the controller as the renderer hands it over: { knob: +n | -n, press, tilt: 'N' | 'E' | 'S' | 'W' }
  *     h.clicked      bar buttons the HMI was told were pressed (ids, in order)
@@ -53,6 +56,8 @@ function kitApp(o) {
     function setVisible(n, on) { if (!!visible[n] === on) return; visible = Object.assign({}, visible); visible[n] = on; visH.forEach((fn) => fn(n, on)); }
     const theme = () => themes.theme(values.theme);
     const disp = new Display(ui, log, SPEC, settings, theme);
+    const renderd = require(path.join(ROOT, 'kit', 'runtime', 'renderd'));
+    if (o.video && disp.gpu) disp.gpu.info = { touch: true, controller: true, frontGate: true, video: true };
     ui.display = disp;
     const loops = {};
     const ctx = {
@@ -74,7 +79,7 @@ function kitApp(o) {
     const raw = { k: k, pb: 0, df: 0 };
     const send = () => disp.gpu.emit('ccu', { frontRotaryEncoderOperation: raw.k & 0xffff, frontRotaryEncoderPushButton: raw.pb, frontRotaryEncoderDeflection: raw.df });
     const h = {
-        disp: disp, ui: ui, ctx: ctx, comps: comps, clicked: clicked, opened: opened, closed: closed, logs: logs, setVisible: setVisible,
+        disp: disp, ui: ui, ctx: ctx, comps: comps, stream: path.join(tmp, 'stream.bin'), clicked: clicked, opened: opened, closed: closed, logs: logs, setVisible: setVisible,
         frame: () => Promise.resolve(loops.MAIN && loops.MAIN()),
         ccu(ev) {
             if (ev.knob) { raw.k += ev.knob; send(); }
@@ -83,6 +88,7 @@ function kitApp(o) {
         },
         close() {
             if (app) app.stop();
+            if (o.video) renderd.setVideo(1, null);
             try { disp.closeSheet(); } catch (e) { /* gone */ }
             if (disp.sheetTimer) clearInterval(disp.sheetTimer);
             if (disp.showTimer) clearTimeout(disp.showTimer);
@@ -94,7 +100,8 @@ function kitApp(o) {
     };
     // the renderer's READY comes on the next turn: the placement, then the kit runs the screen
     return new Promise((resolve) => setImmediate(resolve)).then(() => {
-        app = createApp(ctx, Object.assign({ socketPath: o.socketPath, pollMs: 150, setImage() {}, decodeJpeg: require(path.join(ROOT, 'apps', 'cmocan_tidal', 'jpeg')) }, o.kit || {}));
+        app = createApp(ctx, Object.assign({ socketPath: o.socketPath, pollMs: 150, setImage() {}, decodeJpeg: require(path.join(ROOT, 'apps', 'cmocan_tidal', 'jpeg')) },
+            o.video ? { video: { setVideo: renderd.setVideo, videoOp: renderd.videoOp, left: () => require(path.join(ROOT, 'kit', 'runtime', 'display')).HMI7.left } } : {}, o.kit || {}));
         h.app = app;
         send();                         // the controller's state at rest: what the first turn counts from
         return h;
