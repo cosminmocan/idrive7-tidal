@@ -25,6 +25,7 @@
  * header and bar or their absence, the touch claims) with the controls shown, hidden after 4 s, and in Fill.
  * Scenario 15 (S3, search): a text typed on the search page's keyboard, one search through the service when the
  * typing rests, a result played, another kind, an artist's tracks.
+ * Scenario 16 (F6, track radio): radio {trackId} through the real TIDAL module, its fallback to the track's mix.
  *
  * The scenarios run in order, one session: each starts from where the one before left the service.
  * Needs E2E_PLAYER (the player binary) and E2E_FIXTURES (make-fixtures.sh's folder); without them (as in `make
@@ -1047,6 +1048,46 @@ test('15. search (S3): a text typed on the keyboard, key by key; one search thro
     // back: the results again, the text kept
     app.dispatch({ type: 'back' });
     assert.deepStrictEqual([app.top().kind, app.state().search.query], ['search', 'tone']);
+}, { timeout: 120000 });
+
+test('16. track radio (F6): radio {trackId} through the real TIDAL module (the fake\'s tracks/<id>/radio): the queue is the radio, the track itself plays; asked again while it plays, it plays on (no new player); no radio: not-available, the queue kept; the track\'s TRACK_MIX when the radio fails', async () => {
+    const app = X.app;
+    await app.request('stop');
+    await app.until((s) => s.player && s.player.state === 'idle', 10000, 'nothing playing');
+    X.fake.radio[A] = [A, C, B];
+    const kf = X.fake.log.length, k = X.players.length;
+    const a = await app.request('radio', { trackId: A });
+    assert.deepStrictEqual([a.ok, a.queueLength], [true, 3], JSON.stringify(a));
+    await app.until(playing(A, 0, 1), 20000, 'A playing, the radio\'s first');
+    assert.strictEqual(app.state().player.queueLength, 3);
+    assert.deepStrictEqual(X.fake.log.slice(kf).filter((e) => e.path === '/api/v1/tracks/' + A + '/radio').length, 1, 'one request to TIDAL (through client.js)');
+    // the now-playing button's case: the track asked for is the one playing
+    const n = X.players.length;
+    const b = await app.request('radio', { trackId: A });
+    assert.deepStrictEqual([b.ok, b.queueLength], [true, 3]);
+    await sleep(1000);
+    await app.poll();
+    assert.strictEqual(X.players.length, n, 'no new player: A plays on');
+    await app.until(playing(A, 0, 2), 10000, 'A still playing, further on');
+    await app.request('next');
+    await app.until(playing(C, 1, 1), 20000, 'C, the radio\'s second');
+    // B has no radio and no mix in the catalogue
+    const c = await app.request('radio', { trackId: B });
+    assert.deepStrictEqual([c.ok, c.error], [false, 'not-available'], JSON.stringify(c));
+    await app.poll();
+    assert.deepStrictEqual([app.state().player.track.id, app.state().player.queueIndex, app.state().player.queueLength], [C, 1, 3], 'the queue kept');
+    // the radio gone at TIDAL: A's TRACK_MIX (tracks/<id> -> mixes.TRACK_MIX, pages/mix) stands in
+    delete X.fake.radio[A];
+    const mixId = X.fake.data.tracks.filter((t) => t.id === A)[0].mixes.TRACK_MIX;
+    X.fake.data.mixes.push({ id: mixId, title: 'Track mix', mixType: 'TRACK_MIX', images: {} });
+    X.fake.data.mixTracks[mixId] = [A, B];
+    const d = await app.request('radio', { trackId: A });
+    assert.deepStrictEqual([d.ok, d.queueLength], [true, 2], JSON.stringify(d));
+    await app.until(playing(A, 0, 1), 20000, 'A playing from its mix');
+    assert.strictEqual(app.state().player.queueLength, 2);
+    await app.request('stop');
+    await app.until((s) => s.player && s.player.state === 'idle', 10000, 'stopped');
+    assert.deepStrictEqual(playersSince(k).map((p) => p.id), [A, C, A], 'one player each time a track started');
 }, { timeout: 120000 });
 
 test('9. log out removes the session file; the app is back on the login screen', async () => {
