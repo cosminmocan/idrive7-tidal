@@ -4,6 +4,9 @@
  * hands it: numbers) to steps: { knob: d }, { press: true }, { tilt: 'N' | 'E' | 'S' | 'W' }. As the kit's
  * display.js reads it: the knob is a 16-bit counter (wraps), a press and a push count once, when they start;
  * 15 / 15 is no controller (a VM); a jump of more than 64 steps is a counter reset.
+ * The knob reported long-pressed straight away (DREHGEBER_LANG_GEDRUECKT, 2, with no short press before it) is
+ * { hold: true } (F3: "Play next" on a track row; elsewhere nav.js takes it as a press). A short press that becomes a
+ * long one stays the press it was (it acted already). Which of the two the car sends is for the car to show.
  *
  *   const onInput = createCcu((step) => ...);   ctx.controller.onInput(onInput)
  * Node 8.9.4 syntax.
@@ -24,7 +27,7 @@ function createCcu(emit) {
         if (Math.abs(d) > 64) d = 0;
         const out = [];
         if (d) out.push({ knob: d });
-        if (down(pb) && !(L && down(L.pb))) out.push({ press: true });
+        if (down(pb) && !(L && down(L.pb))) out.push(pb === 2 ? { hold: true } : { press: true });
         const tilt = TILT[df] && !(L && TILT[L.df] === TILT[df]) ? TILT[df] : null;
         if (tilt) out.push({ tilt: tilt });
         out.forEach((e) => { try { emit(e); } catch (err) { /* the app's own */ } });

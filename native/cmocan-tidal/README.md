@@ -46,6 +46,13 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   the queue was made in, at the item playing; a `play` with shuffle on keeps the chosen item first. `prev` goes back
   through what was played. Repeat `one` plays an item again at its end (`next` still moves), `all` wraps after the
   last item. Both are kept in `prefs.json`; `queue.json` holds the queue in play order.
+- **The queue** (contract 5, F3): `queue {offset, limit}` pages it in play order (playback.js `playOrder()`, the one
+  place the order is read: F2's, shuffled or not) with the track and video objects the service holds
+  (`queueitems.js`; an item it does not hold is `Track <id>` / `Video <id>`, TIDAL is not asked). `jump {index}`
+  starts that item at once, from its start (no skip wait: one choice, not a run of presses). `playNext {itemId,
+  kind}` puts it right after the item playing, the newest first, and is kept in `queue.json`; an empty queue, or one
+  played to its end, becomes that item and plays; a stopped queue gets it without starting. An item the service has
+  not seen is looked up once (`not-found`); offline it goes in all the same.
 - **The children**: the client is started again when it dies, at most 5 times in 10 minutes (then
   `status.children.client.gaveUp`); a new player starts only once the one before has ended (it holds the sound
   device). When the service ends, the player and the client are ended first (quit, SIGTERM, SIGKILL).
@@ -119,6 +126,7 @@ stream addresses carry a token in the query); the value after a name that holds 
 | `seek: track 17927864 to 92.5 s` | a seek |
 | `playing track 17927864 (HIGH, aac)`, with ` from 92.5 s` after a seek | the player's sound starts |
 | `pause: track ...`, `resume: track ...`, `stop: track ...`, `queue: the last track is over`, `queue: nothing in it could be played`, `mode: shuffle on, repeat all` | |
+| `jump: track 17927864 (5 of 14)`, `play next: track 17927864 (2 of 15)`, `play next: video 143792065, a new queue` | the queue view's jump, an item put next (F3) |
 | `track 17927870: not available, skipped` | a track passed over |
 | `track 17927864: offline (the download broke 121 s ago: ...)` | a track ended with an error: its code (`docs/PROTOCOL.md`), and why |
 | `play: video 143792065 (2 of 14)`, `video 143792065: 1280x720, 30 segments, 175 s (3.1 Mbit/s)`, `playing video 143792065 (720p, msdk)` | a video: started, the variant chosen, its sound and picture started (the decoder, or `no picture`) |
@@ -146,7 +154,7 @@ internet.
 
 In Docker, `make test` (Node 8.9.4 x86-64 and Node 22): `tests/service_socket.test.js` (C1),
 `service_children.test.js` (C2), `service_login.test.js` (C3), `service_library.test.js` (C4),
-`service_playback.test.js` (C5, and seek), `service_watch.test.js` (C6), `service_state.test.js` (C7),
+`service_playback.test.js` (C5, and seek), `service_queue.test.js` (F3: queue, jump, playNext), `service_watch.test.js` (C6), `service_state.test.js` (C7),
 `tool_package.test.js` (C8), `service_log.test.js` (the log), `service_video.test.js` (videos), and
 `tidal_video.test.js` (the TIDAL module's videos and `lib/tidal/hls.js`). They run the real service in a temp folder, unprivileged, with
 `tests/fakes/fake_tidal_module.js` (TIDAL, a file server that cuts, refuses and serves Range, and an HLS server),

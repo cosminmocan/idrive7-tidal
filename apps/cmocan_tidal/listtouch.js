@@ -8,12 +8,14 @@
  * taps on targets and nothing more for a page like ours. So the list takes every gesture that comes down on its
  * rows, and does the tap itself.
  *
- *   const lt = createListTouch({ where, cursor, skip, move, changed, tap, now, setTimeout, clearTimeout });
+ *   const lt = createListTouch({ where, cursor, skip, move, changed, tap, hold, now, setTimeout, clearTimeout });
  *     where()    the list on the screen (the last frame's info.list, screens.js): { key, x, y, w, h, rowH, vis,
  *                count }, or null
  *     cursor()   the model's { sel, top } of that list;  skip(): fn(i), true for rows the knob passes over
  *     move(c)    put the model's cursor at c = { sel, top } (the selection always one of the rows shown)
  *     changed()  draw again;  tap(x, y): a tap at the place the finger came down
+ *     hold(x, y) optional (F3): the finger rested there HOLD_MS without moving; true when it was taken (Play next on
+ *                a track row): that touch is then neither a tap nor a drag. Not taken: the lift is a tap as before
  *   lt.touch(phase, x, y)   for ctx.onTouch: phase 1 down, 2 move, 3 up; true on a down the list takes
  *   lt.shift()              { key, px } while the list stands between two rows: its rows drawn px higher; else null
  *   lt.stop()
@@ -28,6 +30,7 @@
  * Node 8.9.4 syntax.
  */
 const SLOP = 12;
+const HOLD_MS = 600;
 const FRAME_MS = 33;
 const TAU_MS = 200;
 const WINDOW_MS = 100;
@@ -43,6 +46,8 @@ function createListTouch(o) {
     let finger = null;                  // { x, y, pos, moved, caught, samples } while a finger is down on it
     let timer = null, v = 0, lastT = 0, mode = null;   // mode: 'glide' | 'settle'
     let mine = null;                    // the cursor as this module set it last
+    let holdTimer = null;
+    function noHold() { if (holdTimer) { never(holdTimer); holdTimer = null; } }
 
     function geo() { let g = null; try { g = o.where(); } catch (e) { g = null; } return g && isNum(g.rowH) && g.rowH > 0 && isNum(g.count) ? g : null; }
     function cur() { let c = null; try { c = o.cursor(); } catch (e) { c = null; } return c && typeof c === 'object' ? c : { sel: 0, top: 0 }; }
@@ -54,6 +59,7 @@ function createListTouch(o) {
     function halt() { if (timer) { never(timer); timer = null; } mode = null; v = 0; }
     /** the gesture, the glide or the settling is over: no shift drawn any more */
     function end() {
+        noHold();
         const had = key != null && shiftOf(geo() || { rowH: 1 }, pos) > 0.01;
         halt();
         key = null; finger = null; mine = null;
@@ -132,7 +138,18 @@ function createListTouch(o) {
             const busy = ours(g) && mode != null && !moved();
             halt();
             if (!busy) { key = g.key; const c = cur(); pos = clamp((isNum(c.top) ? c.top : 0) * g.rowH, 0, maxPos(g)); mine = { sel: c.sel, top: c.top }; }
-            finger = { x: x, y: y, pos: pos, moved: false, caught: busy, samples: [{ t: now(), y: y }] };
+            finger = { x: x, y: y, pos: pos, moved: false, caught: busy, held: false, samples: [{ t: now(), y: y }] };
+            noHold();
+            if (o.hold && !busy) {
+                const f = finger;
+                holdTimer = later(() => {
+                    holdTimer = null;
+                    if (finger !== f || f.moved) return;
+                    let taken = false;
+                    try { taken = !!o.hold(f.x, f.y); } catch (e) { taken = false; }
+                    if (taken) f.held = true;
+                }, HOLD_MS);
+            }
             return true;
         }
         if (!finger) return false;
@@ -140,7 +157,10 @@ function createListTouch(o) {
         const f = finger, t = now();
         f.samples.push({ t: t, y: y });
         if (f.samples.length > 30) f.samples.shift();
-        if (!f.moved && (Math.abs(y - f.y) >= SLOP || Math.abs(x - f.x) >= SLOP)) f.moved = true;
+        // a hold that was taken: the rest of the touch is its
+        if (f.held) { if (phase === 3) end(); return true; }
+        if (!f.moved && (Math.abs(y - f.y) >= SLOP || Math.abs(x - f.x) >= SLOP)) { f.moved = true; noHold(); }
+        if (phase === 3) noHold();
         if (!ours(geo())) { if (phase === 3) end(); return true; }
         if (f.moved) place(f.pos - (y - f.y));
         if (phase === 3) {
@@ -181,4 +201,4 @@ function firstTaker() {
     };
 }
 
-module.exports = { createListTouch: createListTouch, firstTaker: firstTaker, SLOP: SLOP, FRAME_MS: FRAME_MS, TAU_MS: TAU_MS };
+module.exports = { createListTouch: createListTouch, firstTaker: firstTaker, SLOP: SLOP, FRAME_MS: FRAME_MS, TAU_MS: TAU_MS, HOLD_MS: HOLD_MS };

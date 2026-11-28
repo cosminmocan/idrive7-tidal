@@ -170,7 +170,10 @@ function cases() {
         ['now-playing-buttons', list('tracks', TRACKS, { total: 8 }).concat([status({ player: player('playing', { queueIndex: 0, queueLength: 8, favorite: true, shuffle: true, repeat: 'one' }) }),
             played(TRACKS), { type: 'open-now-playing' }, { type: 'focus', area: 'buttons', btn: 2 }]), { cover: true, position: 98.4 }],
         ['now-playing-lyrics', [status({ player: player('playing', { favorite: false, shuffle: false, repeat: 'off' }) }), { type: 'open-now-playing' }, { type: 'np-view', view: 'lyrics' }], { cover: true, position: 98.4 }],
-        ['now-playing-queue', [status({ player: player('playing', { favorite: true, shuffle: false, repeat: 'all' }) }), { type: 'open-now-playing' }, { type: 'np-view', view: 'queue' }], { cover: true, position: 98.4, noKitFocus: true }],
+        // F3: the queue view (docs/ui-mock/np-queue.png): from the item playing (3 of 14) on, the controller on the next one
+        ['now-playing-queue', [status({ player: player('playing', { favorite: true, shuffle: false, repeat: 'all' }) }), { type: 'open-now-playing' }, { type: 'np-view', view: 'queue' },
+            { type: 'queue-loaded', offset: 2, total: 14, index: 2, items: [TRACKS[0], TRACKS[7], TRACKS[6], TRACKS[5]].concat(TRACKS.slice(1, 3)).map((t) => Object.assign({}, t, { coverId: COVER_ID })) }],
+            { cover: true, thumb: true, position: 98.4, noKitFocus: true }],
         // V1c: a video with its picture (here a placeholder: the GPU renderer draws the frames) and the controls over
         // it after a tap; without the GPU renderer the cover view and a line
         ['now-playing-video', [status({ player: player('playing', { track: VIDEOS[0], duration: 175, position: 62, queueIndex: 0, queueLength: 1, video: PICTURE }) }), { type: 'open-now-playing' }], { video: true, overlay: true, position: 62.4 }],

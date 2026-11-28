@@ -9,6 +9,10 @@
  *       { press: true }  the knob pressed
  *       { tilt: 'N' | 'S' | 'E' | 'W' }   the controller pushed up / down / right / left
  *       { tap: { x, y } }                 a finger on the screen (the app's drawing px)
+ *       { hold: { x, y } }                a finger held still on a list (listtouch.js, F3): Play next on a track or
+ *                                         video row (that row selected); elsewhere nothing
+ *       { hold: true }                    the knob's long press (ccu.js): Play next on a list's track or video row;
+ *                                         elsewhere the press it was before
  *   info: what screens.draw returned for the frame on the screen (its hit areas), or null
  *
  * One rule on every screen (U1, docs/ui-redesign.md section 2). Where the controller is, is the model's focus:
@@ -24,6 +28,9 @@
  *   buttons   now playing's button row (Q5, npbuttons.js): favourite, shuffle, repeat, radio, lyrics, queue. Turn along
  *             them (stops at the ends, steps over one not enabled), press presses; up: the progress line (none: the
  *             tabs); down: the bar
+ *   queue     now playing's queue view (F3, queueview.js): turn along its rows (stops at the ends), press jumps to
+ *             that item (`jump`); up: the tabs; down: the button row; left: closes the view. From the button row and
+ *             the tabs, up and down come back onto the rows while the view is open
  *   tabs      LIBRARY, NOW PLAYING, SETTINGS: turn along them, press opens; down: back to the page
  *   progress  now playing's progress line (phase 2, S2): turn and left / right wind 10 s a step; press: done (the bar);
  *             down: the button row (over a video's picture: the bar);
@@ -40,6 +47,7 @@ const P = require('./pages');
 const KB = require('./keyboard');
 const { barPosition } = require('./seek');
 const NPB = require('./npbuttons');
+const QV = require('./queueview');
 
 const TILTS = ['N', 'S', 'E', 'W'];
 
@@ -118,6 +126,8 @@ function messagePage(s, knob, tilt, press) {
 /** now playing draws its button row: a track on, and not a video's picture (the frame drawn says: info.video) */
 const hasRow = (s, info) => s.screen === 'NOW_PLAYING' && M.trackOn(s) && !P.message(s) && !(info && info.video);
 const toRow = [{ type: 'focus', area: 'buttons' }];
+const queueOpen = (s) => s.screen === 'NOW_PLAYING' && s.npView === 'queue' && !!s.npQueue && M.trackOn(s);
+const toQueue = [{ type: 'focus', area: 'queue' }];
 
 function barPlace(s, knob, tilt, press, info) {
     const b = clamp(s.focus.bar, 0, P.BAR.length - 1);
@@ -136,7 +146,7 @@ function tabPlace(s, knob, tilt, press, info) {
     if (knob) { const to = clamp(t + knob, 0, n - 1); return to === s.focus.tab ? [] : [{ type: 'focus', area: 'tabs', tab: to }]; }
     if (press) return [{ type: 'tab', index: t }];
     if (tilt === 'S') {
-        if (s.screen === 'NOW_PLAYING' && !P.message(s)) return M.seekable(s) ? [{ type: 'focus', area: 'progress' }] : hasRow(s, info) ? toRow : toBar;
+        if (s.screen === 'NOW_PLAYING' && !P.message(s)) return queueOpen(s) ? toQueue : M.seekable(s) ? [{ type: 'focus', area: 'progress' }] : hasRow(s, info) ? toRow : toBar;
         return [{ type: 'focus', area: 'page' }];
     }
     if (tilt === 'N') return [];
@@ -159,8 +169,21 @@ function buttonsPlace(s, knob, tilt, press) {
     const b = Math.max(0, Math.min(NPB.IDS.length - 1, s.focus.btn || 0));
     if (knob) { const n = NPB.step(s, b, knob); return n === b ? [] : [{ type: 'focus', area: 'buttons', btn: n }]; }
     if (press) return [{ type: 'np-button', id: NPB.IDS[b] }];
-    if (tilt === 'N') return M.seekable(s) ? [{ type: 'focus', area: 'progress' }] : toTabs(s);
+    if (tilt === 'N') return queueOpen(s) ? toQueue : M.seekable(s) ? [{ type: 'focus', area: 'progress' }] : toTabs(s);
     if (tilt === 'S') return toBar;
+    return sideways(s, tilt);
+}
+
+/** now playing's queue view (F3): its rows */
+function queuePlace(s, knob, tilt, press) {
+    const q = s.npQueue, count = q.items.length, cur = QV.cursor(s);
+    if (knob) {
+        const c = L.move(cur, knob, count, QV.VISIBLE);
+        return c.sel === cur.sel && c.top === cur.top ? [] : [{ type: 'queue-cursor', sel: c.sel, top: c.top }];
+    }
+    if (press) return count ? [{ type: 'jump', index: q.offset + Math.min(cur.sel, count - 1) }] : [];
+    if (tilt === 'N') return toTabs(s);
+    if (tilt === 'S') return toRow;
     return sideways(s, tilt);
 }
 
@@ -178,6 +201,10 @@ function tapInput(s, info, p) {
     const h = hitAt(info, p);
     if (!h) return [];
     if (h.bar) { const pos = barPosition(h.bar, p.x); return pos == null ? [] : [{ type: 'seek-to', position: pos }]; }
+    if (typeof h.qrow === 'number' && s.npQueue && h.qrow < s.npQueue.items.length) {
+        const c = L.move({ sel: h.qrow, top: QV.cursor(s).top }, 0, s.npQueue.items.length, QV.VISIBLE);
+        return [{ type: 'queue-cursor', sel: c.sel, top: c.top }, { type: 'jump', index: s.npQueue.offset + h.qrow }];
+    }
     if (typeof h.row === 'number' && isList(s)) {
         const count = L.rows(s).length, c = L.move({ sel: h.row, top: L.cursor(s).top }, 0, count, L.visible(s));
         return [{ type: 'cursor', sel: c.sel, top: c.top }].concat(L.rowActs(s, h.row));
@@ -185,16 +212,34 @@ function tapInput(s, info, p) {
     return h.act ? [Object.assign({}, h.act)] : [];
 }
 
+/** Play next (F3): a finger held on a row (p), or the knob's long press on the row it is on (p null) */
+function holdInput(s, info, p) {
+    if (p) {
+        const h = hitAt(info, p);
+        if (!h || typeof h.row !== 'number' || s.screen !== 'LIST') return [];
+        const acts = L.nextActs(s, h.row);
+        if (!acts.length) return [];
+        const c = L.move({ sel: h.row, top: L.cursor(s).top }, 0, L.rows(s).length, L.visible(s));
+        return [{ type: 'cursor', sel: c.sel, top: c.top }].concat(acts);
+    }
+    const onRows = P.area(s) === 'page' && s.screen === 'LIST' && !(P.searchZone(s) === 'keys' || P.searchZone(s) === 'kinds');
+    const acts = onRows ? L.nextActs(s, L.cursor(s).sel) : [];
+    return acts.length ? acts : null;
+}
+
 function input(s, info, ev) {
     if (!s || !ev || typeof ev !== 'object') return [];
     if (ev.tap && typeof ev.tap === 'object') return tapInput(s, info, ev.tap);
+    if (ev.hold && typeof ev.hold === 'object') return holdInput(s, info, ev.hold);
+    if (ev.hold === true) { const a = holdInput(s, info, null); if (a) return a; }
     const knob = typeof ev.knob === 'number' && isFinite(ev.knob) ? Math.round(ev.knob) : 0;
-    const tilt = TILTS.indexOf(ev.tilt) >= 0 ? ev.tilt : null, press = ev.press === true;
+    const tilt = TILTS.indexOf(ev.tilt) >= 0 ? ev.tilt : null, press = ev.press === true || ev.hold === true;
     if (!knob && !tilt && !press) return [];
     switch (P.area(s)) {
         case 'bar': return barPlace(s, knob, tilt, press, info);
         case 'tabs': return tabPlace(s, knob, tilt, press, info);
         case 'buttons': return buttonsPlace(s, knob, tilt, press);
+        case 'queue': return queuePlace(s, knob, tilt, press);
         case 'progress': return progressPlace(s, knob, tilt, press, info);
         case 'scale': return scalePlace(s, knob, tilt, press);
         default:

@@ -12,6 +12,8 @@
  *                          'videos' (rows as tracks), 'albums', 'playlists', 'artists')
  *   move(cur, d, count, visible, skip)   one row per knob step, over the rows skip(i) says no to, stopping at both
  *                          ends; the selected row kept in view
+ *   nextActs(state, i)     "Play next" for row i (F3): [{ type: 'play-next', itemId, kind, title }] for a track or video
+ *                          that can be played, else []
  *   needMore(frame)        the next page to ask for ({ key, cmd, params }) when the selection, or the last row shown,
  *                          nears the end of what is loaded (every list command is paged: favorites, playlists, playlist,
  *                          album, mixes, mix, search, artist), else null
@@ -83,6 +85,15 @@ function itemActs(s, f, i) {
     if (k === 'artists') return [{ type: 'open-list', key: 'artist:' + it.id, title: String(it.name || ''), kind: 'tracks', source: { cmd: 'artist', params: { artistId: it.id } } }];
     if (f.kind === 'mixes') return [{ type: 'open-list', key: 'mix:' + it.id, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'mix', params: { mixId: it.id } } }];
     return [];
+}
+
+/** "Play next" for row i of the screen shown (F3): a track or a video of a list, one that can be played */
+function nextActs(s, i) {
+    const f = frameOf(s);
+    if (s.screen !== 'LIST' || !f || !isTracks(f)) return [];
+    const it = f.items[i];
+    if (!isObj(it) || typeof it.id !== 'number' || offItem(s, f, it)) return [];
+    return [{ type: 'play-next', itemId: it.id, kind: isVideo(it) ? 'video' : 'track', title: String(it.title || '') }];
 }
 
 /** My music: six rows, and "Now playing" as the last while a track is loaded (the others never move) */
@@ -183,6 +194,6 @@ function needMore(f) {
     return { key: f.key, cmd: f.source.cmd, params: params };
 }
 
-module.exports = { rows: rows, rowActs: rowActs, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
+module.exports = { rows: rows, rowActs: rowActs, nextActs: nextActs, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
     playingId: playingId, joinArtists: joinArtists, kindOf: kindOf, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_ROW_H: SEARCH_ROW_H,
     SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, PAGED: PAGED };

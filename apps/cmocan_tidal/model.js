@@ -36,6 +36,16 @@
  *                             null: the track's page again. Only on now playing with a track on; push left (back)
  *                             closes it first; leaving now playing closes it
  *   focus {area: 'buttons', btn}   now playing's button row (Q5, npbuttons.js): btn 0 to 5
+ *   (F3) the queue view: np-view 'queue' opens it with npQueue { offset, want, total, index, items, loading, error, sel,
+ *   top, sig } (items: the service's queue from `offset` on, in play order; want: where the next `queue` request starts:
+ *   the playing item's place; sel / top: rows of items) and puts the controller on its rows (focus area 'queue', on
+ *   the item after the playing one); closing it puts the controller on the Queue button.
+ *   queue-loaded {offset, total, index, items}   an answer to `queue`: from `want` it replaces the rows (the controller on
+ *                             the item after the playing one), right after them it adds a page; else ignored
+ *   queue-failed {code}       queue-cursor {sel, top}   (the knob, a finger)
+ *   A status naming another item playing, another length or shuffle while the view is open asks for it again (the
+ *   rows on the screen stay until the answer)
+ *   notice {text}             a short line in the caption (Play next: what plays next)
  * A new screen or another list puts the controller on the page (now playing: on PLAY / PAUSE in the bar).
  * played {queue: {key, title, tracks}}: a track was started from a list; the screen stays (the owner's decision);
  * a video (contract 4) goes to now playing (open-now-playing, sent by tidal.js): videos are watched.
@@ -54,9 +64,10 @@ const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const SEARCH_ZONES = ['keys', 'results', 'kinds'];
 const KEY_START = 10;       // Q (keyboard.js START)
 const MAX_KEYS = 64;
-const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons'];
+const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons', 'queue'];
 const NP_VIEWS = ['lyrics', 'queue'];
 const NP_BUTTONS = 6;       // npbuttons.js IDS
+const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
 const BAR_BUTTONS = 3;
 
 /** what each error code does: the screen it leads to (null: the screen stays) and the message shown */
@@ -94,6 +105,7 @@ function initial() {
         unavailable: {},
         focus: { area: 'page', bar: 1, tab: 0, row: 0, btn: 0 },
         npView: null,
+        npQueue: null,
         queue: null,
         errorCode: null,
     };
@@ -186,6 +198,35 @@ function pendingCode(lp) {
     return { url: lp.url, userCode: lp.userCode, expiresAt: lp.expiresAt };
 }
 
+/* ---------- the queue view (F3) ---------- */
+/** what the queue view's rows depend on: the item playing, its place, the queue's length, shuffle */
+function queueSig(s) {
+    const p = s.player;
+    return p ? [p.queueIndex, p.queueLength, p.track ? (p.track.kind || 'track') + p.track.id : '', p.shuffle].join('|') : '';
+}
+function openQueue(s) {
+    const i = s.player && s.player.queueIndex >= 0 ? s.player.queueIndex : 0;
+    return { offset: i, want: i, total: null, index: i, items: [], loading: true, error: null, sel: 0, top: 0, sig: queueSig(s) };
+}
+/** an item of the queue as the rows show it: the service's object, or its place kept (rule R1) */
+function queueItem(t) { return cleanTrack(t) || { id: isObj(t) ? t.id : null, title: '', artists: [], album: null, coverId: null, duration: null, streamReady: true, explicit: false }; }
+function onQueueLoaded(s, ev) {
+    const q = s.npQueue;
+    if (!q || !isIndex(ev.offset) || !Array.isArray(ev.items)) return s;
+    const total = isIndex(ev.total) ? ev.total : null, index = isNum(ev.index) ? ev.index : -1;
+    const items = ev.items.map(queueItem);
+    if (q.loading && ev.offset === q.want) {
+        // rows from the item playing on; an answer whose playing item is elsewhere is asked for again from there
+        const again = index >= 0 && index !== ev.offset;
+        return assign(s, { npQueue: assign(q, { offset: ev.offset, total: total, index: index, items: items, loading: again, want: again ? index : ev.offset, error: null,
+            sel: Math.min(1, Math.max(0, items.length - 1)), top: 0 }) });
+    }
+    if (!q.loading && ev.offset === q.offset + q.items.length && items.length) {
+        return assign(s, { npQueue: assign(q, { items: q.items.concat(items), total: total, index: index }) });
+    }
+    return s;
+}
+
 /** the screen the app's state calls for when it is not in a page of its own */
 function baseScreen(s) {
     if (s.service.online === false && !s.offlineBrowse) return 'OFFLINE';
@@ -211,6 +252,8 @@ function onStatus(s, ev) {
     };
     let n = assign(s, { service: service, starting: false, statusId: isNum(ev.id) ? ev.id : s.statusId });
     if (raw.player !== undefined) { n.player = cleanPlayer(raw.player); n = onSkipped(s, n); }
+    // the queue view: what plays changed, so the queue is asked for again from the item playing
+    if (n.npQueue && queueSig(n) !== n.npQueue.sig) n.npQueue = assign(n.npQueue, { want: Math.max(0, n.player ? n.player.queueIndex : 0), loading: true, error: null, sig: queueSig(n) });
     if (service.online) n.offlineBrowse = false;
     // the login code: gone once logged in; a pending one's code from the status (the app may have restarted);
     // ended (expired, or refused on the phone) when the service gives up on it
@@ -311,6 +354,8 @@ function reduce(s, ev) {
     if (n === s) return n;
     // now playing's view (lyrics, queue) ends with the screen, or when nothing is on any more
     if (n.npView && (n.screen !== 'NOW_PLAYING' || !trackOn(n))) n = assign(n, { npView: null });
+    // the queue view closed: its rows go, the controller on its rows goes to the Queue button
+    if (n.npQueue && n.npView !== 'queue') n = assign(n, { npQueue: null, focus: n.focus.area === 'queue' ? assign(n.focus, { area: 'buttons', btn: QUEUE_BTN }) : n.focus });
     const a = top(s), b = top(n);
     // (the search page's list changes with the text typed: the same page, the controller stays where it is)
     const typed = a && b && a.kind === 'search' && b.kind === 'search';
@@ -422,8 +467,20 @@ function step(s, ev) {
         case 'np-view': {
             const v = ev.view === null ? null : NP_VIEWS.indexOf(ev.view) >= 0 ? ev.view : undefined;
             if (v === undefined || s.screen !== 'NOW_PLAYING' || !trackOn(s) || v === s.npView) return s;
+            // the queue (F3): its rows asked for, the controller on them
+            if (v === 'queue') return assign(s, { npView: v, npQueue: openQueue(s), focus: assign(s.focus, { area: 'queue' }) });
             return assign(s, { npView: v });
         }
+        case 'queue-loaded': return onQueueLoaded(s, ev);
+        case 'queue-failed':
+            if (!s.npQueue || !s.npQueue.loading) return s;
+            return assign(s, { npQueue: assign(s.npQueue, { loading: false, error: typeof ev.code === 'string' ? ev.code : 'error' }) });
+        case 'queue-cursor': {
+            const q = s.npQueue;
+            if (!q || !isIndex(ev.sel) || !isIndex(ev.top) || (ev.sel === q.sel && ev.top === q.top)) return s;
+            return assign(s, { npQueue: assign(q, { sel: ev.sel, top: ev.top }) });
+        }
+        case 'notice': return typeof ev.text === 'string' && ev.text ? assign(s, { message: ev.text }) : s;
         case 'back': return onBack(s);
         case 'dismiss':
             if (s.screen === 'ERROR') return onBack(s);
@@ -502,6 +559,9 @@ function seekable(s) {
 function area(s) {
     const a = s.focus.area;
     if (s.screen === 'NOW_PLAYING') {
+        // the queue view's rows (F3); its view has no progress line: the rows are there
+        const queue = s.npView === 'queue' && !!s.npQueue && trackOn(s);
+        if (a === 'queue' || (a === 'progress' && queue)) return queue ? 'queue' : 'bar';
         if (a === 'progress') return seekable(s) ? 'progress' : 'bar';
         // a video's scale button over its picture (V2): only while the status has a picture
         if (a === 'scale') return trackOn(s) && s.player.video ? 'scale' : 'bar';
@@ -510,8 +570,8 @@ function area(s) {
         if (a === 'page' && trackOn(s)) return 'bar';
         return a;
     }
-    return a === 'progress' || a === 'scale' || a === 'buttons' ? 'bar' : a;
+    return a === 'progress' || a === 'scale' || a === 'buttons' || a === 'queue' ? 'bar' : a;
 }
 
 module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, playable: playable, NP_VIEWS: NP_VIEWS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
+    area: area, playable: playable, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

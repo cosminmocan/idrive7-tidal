@@ -342,6 +342,57 @@ test('the queue saved (queue.json) is in play order', async () => {
     } finally { await r.pb.close(); }
 });
 
+/* ---------- F2 with F3 (wave A merge): the queue view, jump and playNext over the play order ---------- */
+test('F2+F3: page() lists the shuffled play order, the item playing at index 0', async () => {
+    const r = rig();
+    try {
+        r.pb.play(TEN, 3);
+        r.pb.mode({ shuffle: true });
+        const pg = r.pb.page(0, 50);
+        assert.strictEqual(pg.total, 10);
+        assert.strictEqual(pg.index, 0);
+        assert.deepStrictEqual(pg.items.map((it) => it.id), order(r.pb));
+        assert.strictEqual(pg.items[0].id, 4);
+        const tail = r.pb.page(8, 5);
+        assert.deepStrictEqual(tail.items.map((it) => it.id), order(r.pb).slice(8), 'a later page of the same order');
+    } finally { await r.pb.close(); }
+});
+
+test('F2+F3: playNext with shuffle on goes right after the item playing; shuffle off then keeps it after that item in the made order', async () => {
+    const r = rig();
+    try {
+        r.pb.play(TEN, 0);
+        r.pb.mode({ shuffle: true });
+        r.pb.next(); r.pb.next();
+        const x = playing(r.pb);
+        assert.strictEqual(r.pb.playNext(99, 'track'), 11);
+        assert.strictEqual(order(r.pb)[3], 99, 'right after the item playing (place 2)');
+        assert.strictEqual(r.pb.playOrder().index, 2, 'the item playing keeps its place');
+        assert.strictEqual(playing(r.pb), x);
+        r.pb.mode({ shuffle: false });
+        const made = order(r.pb);
+        assert.strictEqual(made.length, 11);
+        assert.strictEqual(made[made.indexOf(x) + 1], 99, 'in the made order: right after the item it was put after');
+        assert.strictEqual(playing(r.pb), x);
+        r.pb.next();
+        assert.strictEqual(playing(r.pb), 99, 'next plays it');
+    } finally { await r.pb.close(); }
+});
+
+test('F2+F3: jump starts at once (no skip wait) and goes into the history: prev comes back to the item left', async () => {
+    const r = rig();
+    try {
+        r.pb.play(TEN, 0);
+        await settle();
+        assert.strictEqual(r.pb.jump(5), true);
+        await settle();
+        assert.deepStrictEqual(r.players.map((p) => p.id), [1, 6], 'item 6 started at once, without the skip wait');
+        assert.strictEqual(r.pb.jump(10), false, 'past the end');
+        r.pb.prev();
+        assert.strictEqual(playing(r.pb), 1, 'prev: back to the item jumped from (not 5)');
+    } finally { await r.pb.close(); }
+});
+
 /* ---------- state.js: prefs.json with the modes ---------- */
 test('prefs.json: an old file without shuffle and repeat is valid; with them valid; another word or type makes it invalid', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-f2-'));

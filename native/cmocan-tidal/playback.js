@@ -26,6 +26,14 @@
  *   pb.playOrder()          { tracks, kinds, index }: the queue in play order (what `queue` lists, F3) and the place of
  *                           the item playing in it (-1: no queue)
  *   pb.restore(queue)       a queue from queue.json: idle, ready for resume
+ *   pb.page(offset, limit)  the queue in play order (playOrder()): { total, index, offset, items: [{ id, kind }] }
+ *                           (contract 5, `queue`; the service describes each item)
+ *   pb.jump(i) -> false     past the end or an empty queue. Plays the play order's item i at once, from its start (no
+ *                           skip wait: one deliberate choice, not a run of presses); the item left goes into the
+ *                           history, as for next (prev comes back to it)
+ *   pb.playNext(id, kind) -> the queue's new length; the item right after the one playing (the newest first), through
+ *                           insertAt (shuffle off later puts it after the item playing in the made order too); an
+ *                           empty queue, or one played to its end: [item], played. A full queue (MAX_QUEUE): bad-request
  *   pb.status()             the contract's status.player (plus `skipped`: the tracks passed over, and why; `video`:
  *                           the picture { file, width, height } once the video player says it is open, else null)
  *   pb.active()             loading, playing, buffering or paused
@@ -46,7 +54,7 @@
  * prev goes back through history (an empty history: the place before with shuffle off, the item again with it on).
  * Repeat one: an item that ends starts again (next and prev still move); all: after the last place the first, also
  * for next; off: the end of the queue is the end. The made order is not saved: after a restart it is the play order
- * (docs/PROTOCOL.md, prefs.json). For F3: jump = moveTo(i, 'jump'); playNext = insertAt(index + 1, id, kind).
+ * (docs/PROTOCOL.md, prefs.json). F3's jump: history as moveTo, but at once (no skip wait); playNext = insertAt(index + 1, id, kind).
  *
  * Node 8.9.4.
  */
@@ -65,7 +73,8 @@ const PLAYLIST_MAX_BYTES = 1024 * 1024;
 const DEFAULT_VIDEO_HEIGHT = 720;
 const ACTIVE = ['loading', 'playing', 'buffering', 'paused'];
 const REPEATS = ['off', 'all', 'one'];
-const HISTORY_KEPT = 1000;               // the queue's own limit
+const MAX_QUEUE = 1000;                  // play's limit; playNext past it is refused
+const HISTORY_KEPT = MAX_QUEUE;          // the queue's own limit
 
 function codeError(code, message) { const e = new Error(message || code); e.code = code; return e; }
 /** seconds for the log: at most one decimal */
@@ -93,6 +102,7 @@ function createPlayback(opts) {
     let cur = null;                       // the track being played: see startTrack
     let idle = { state: 'idle', error: null };   // what status says when nothing plays
     let skipped = [];
+    let ended = false;                    // the queue was played to its end (playNext then starts a new one)
     let killChain = Promise.resolve();   // a new player starts once every one before it has ended (the sound device)
     const pl = { running: 0, exits: 0, lastExit: null };
 
@@ -139,6 +149,7 @@ function createPlayback(opts) {
             quality: f.quality || null, url: null, codec: null, said: false, error: null, player: null, stream: null, timer: null, paused: !!f.paused, over: false, ended: false, playerError: null,
             hls: null, video: null, decoder: null, begun: false };
         cur = c;
+        ended = false;
         idle = { state: 'idle', error: null };
         saveQueue();
         return c;
@@ -231,6 +242,7 @@ function createPlayback(opts) {
         }
         log('queue: the last track is over');
         endTrack(c);
+        ended = true;
         cur = null;
         idle = { state: 'idle', error: null };
         saveQueue();
@@ -622,6 +634,36 @@ function createPlayback(opts) {
         idle = { state: 'idle', error: null };
         saveQueue();
     }
+    /* ---------- the queue in play order (contract 5: queue, jump, playNext) ---------- */
+    /** the queue in play order (F2: tracks, kinds and index are kept in it), a page of it */
+    function playOrder() { return { tracks: tracks.slice(), kinds: tracks.map((t, i) => kindAt(i)), index: tracks.length ? index : -1 }; }
+    function page(offset, limit) {
+        const off = Math.max(0, offset || 0), lim = Math.max(0, limit || 0);
+        return { total: tracks.length, index: tracks.length ? index : -1, offset: off,
+            items: tracks.slice(off, off + lim).map((id, j) => ({ id: id, kind: kindAt(off + j) })) };
+    }
+    /** F3: at once (no skip wait); F2: the item left goes into the history, as moveTo does */
+    function jump(i) {
+        if (!(i >= 0 && i < tracks.length)) return false;
+        skipped = [];
+        if (i !== index) played(index);
+        startTrack(i, 'jump');
+        return true;
+    }
+    function playNext(id, kind) {
+        const k = kind === 'video' ? 'video' : 'track';
+        if (!tracks.length || (ended && !cur)) {
+            log('play next: ' + k + ' ' + id + ', a new queue');
+            play([id], 0, [k]);
+            return 1;
+        }
+        if (tracks.length >= MAX_QUEUE) throw codeError('bad-request', 'the queue is full (' + MAX_QUEUE + ')');
+        const at = Math.max(0, index) + 1;
+        insertAt(at, id, k);
+        log('play next: ' + k + ' ' + id + ' (' + (at + 1) + ' of ' + tracks.length + ')');
+        return tracks.length;
+    }
+
     function restore(q) {
         if (!q || !Array.isArray(q.tracks)) return;
         // in play order; the made order before a shuffle is not kept (docs/PROTOCOL.md, prefs.json)
@@ -651,12 +693,12 @@ function createPlayback(opts) {
     return {
         play: play, pause: pause, resume: resume, next: next, prev: prev, seek: seek, stop: stop, restore: restore, status: status, close: close,
         mode: mode,
-        // the queue in play order and the place playing (F3's `queue`); F3's jump/playNext: moveTo, insertAt above
-        playOrder: () => ({ tracks: tracks.slice(), kinds: tracks.map((t, i) => kindAt(i)), index: tracks.length ? index : -1 }),
         active: () => !!(cur && ACTIVE.indexOf(cur.state) >= 0),
         players: () => ({ running: pl.running > 0, exits: pl.exits, lastExit: pl.lastExit }),
         queue: () => ({ tracks: tracks.slice(), index: index, position: cur ? cur.position : 0 }),
+        // the queue in play order (F2) and F3's queue, jump and playNext over it
+        playOrder: playOrder, page: page, jump: jump, playNext: playNext,
     };
 }
 
-module.exports = { createPlayback: createPlayback, codeError: codeError, SKIP_WAIT_MS: SKIP_WAIT_MS, REPEATS: REPEATS };
+module.exports = { createPlayback: createPlayback, codeError: codeError, SKIP_WAIT_MS: SKIP_WAIT_MS, REPEATS: REPEATS, MAX_QUEUE: MAX_QUEUE };
