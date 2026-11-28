@@ -18,7 +18,7 @@
  *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video, list, npView }  (video: the picture's rect;
  *           npView: now playing's open view (Q5), { view, box } (box: where it draws, above the button row);
  *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null; queueList: the same
- *           for the queue view's rows, queueview.js)
+ *           for the queue view's rows, queueview.js; rowMenu: a row's menu's plate, rowmenu.js)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
  *           'choice:0', 'progress', 'np-scale'; on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
  *           there); barFocus: the controller is on now playing's progress line
@@ -40,6 +40,7 @@ const SV = require('./searchview');
 const NPB = require('./npbuttons');
 // now playing's views (Q5): each draws in the box over the button row (F5: lyrics, F3: the queue)
 const NP_VIEWS = { lyrics: require('./lyricsview'), queue: require('./queueview') };
+const RM = require('./rowmenu');
 
 const W = 1600, H = 520;
 const LAY = { x: 40, w: 1500, capY: 72, y0: L.Y0, rowH: L.ROW_H };
@@ -241,7 +242,8 @@ function drawRows(c, rows, cur, y0, vis, focusOn) {
         if (row.kind === 'menu') menuRow(c, y, row, focused);
         else mediaRow(c, y, row);
         const ty = Math.max(y, y0), th = Math.min(y + rh, y0 + h) - ty;
-        if (th > 0) target(c, { x: LAY.x, y: ty, w: LAY.w, h: th, key: 'row:' + i, row: i, act: { type: 'row', index: i } }, 10);
+        // (with a row's menu open a tap on a row only closes it: rowmenu.js)
+        if (th > 0) target(c, { x: LAY.x, y: ty, w: LAY.w, h: th, key: 'row:' + i, row: i, act: c.s.rowMenu ? { type: 'row-menu-close' } : { type: 'row', index: i } }, 10);
     }
     if (clip) c.cv.noclip();
     scrollBar(c, r.first + px / rh, vis, rows.length, y0, h);
@@ -256,6 +258,11 @@ function drawLibrary(c) {
 }
 
 function drawList(c) {
+    drawListPage(c);
+    // a track or video row's menu over it (wave A: Play next, Radio)
+    if (c.s.rowMenu) RM.draw(c, { txt: txt, target: target, focusPlate: focusPlate, icons: ICON, alpha: alpha, area: P.area });
+}
+function drawListPage(c) {
     const s = c.s, f = M.top(s);
     if (f.kind === 'search') return drawSearch(c, f);
     const total = typeof f.total === 'number' && f.total > f.items.length ? f.total : f.items.length;
@@ -495,7 +502,7 @@ const DRAW = {
 };
 
 function draw(cv, t, s, ui) {
-    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null, list: null, npView: null, queueList: null } };
+    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null, list: null, npView: null, queueList: null, rowMenu: null } };
     const fn = DRAW[s.screen];
     if (fn) fn(c);
     if (c.ui.volume) drawVolume(c, c.ui.volume);

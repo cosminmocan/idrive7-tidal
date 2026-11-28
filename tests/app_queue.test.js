@@ -13,8 +13,8 @@
  *   - a finger scrolls the rows (listtouch.js, as the lists); a tap on a row jumps there once; a drag never jumps
  *   - near the end of what is loaded the next page is asked for; a new item playing (or a new queue) loads it again
  *   - Play next: a finger held still on a track or video row (HOLD_MS), or the knob's long press reported as such
- *     (DREHGEBER_LANG_GEDRUECKT), sends `playNext {itemId, kind}` once and plays nothing; a short tap still plays the
- *     row; the caption says what plays next
+ *     (DREHGEBER_LANG_GEDRUECKT), opens the row's menu (wave A, rowmenu.js); its "Play next" sends `playNext {itemId,
+ *     kind}` once and plays nothing; a short tap still plays the row; the caption says what plays next
  * Node 8.9.4 syntax.
  */
 const assert = require('assert');
@@ -177,15 +177,19 @@ test('Play next acts: a track row -> playNext {itemId}, a video row -> kind vide
     assert.deepStrictEqual(P.validateRequest({ id: 1, cmd: 'playNext', itemId: a.itemId, kind: a.kind }), []);
 });
 
-test('nav: a finger held on a track row selects it and plays it next; held on an album row: nothing; the knob\'s long press too', () => {
+// (wave A: the hold opens the row's menu, rowmenu.js, where Play next is the first item: tests/app_rowmenu.test.js)
+test('nav: a finger held on a track row selects it and opens its menu (Play next first); held on an album row: nothing; the knob\'s long press too', () => {
     const s = list([TRACK, VIDEO, TRACK]);
     const d = drawn(s);
     const r = d.info.hits.filter((h) => h.row === 1)[0];
     assert.deepStrictEqual(N.input(s, d.info, { hold: { x: r.x + 300, y: r.y + 20 } }),
-        [{ type: 'cursor', sel: 1, top: 0 }, { type: 'play-next', itemId: VIDEO.id, kind: 'video', title: VIDEO.title }]);
+        [{ type: 'cursor', sel: 1, top: 0 }, { type: 'row-menu', row: 1, items: ['next'] }]);
     const al = list([ALBUM], 'albums'), da = drawn(al), ra = da.info.hits.filter((h) => h.row === 0)[0];
     assert.deepStrictEqual(N.input(al, da.info, { hold: { x: ra.x + 300, y: ra.y + 20 } }), []);
-    assert.deepStrictEqual(N.input(ev(s, { type: 'cursor', sel: 2, top: 0 }), null, { hold: true }), [{ type: 'play-next', itemId: TRACK.id, kind: 'track', title: TRACK.title }]);
+    const on2 = ev(s, { type: 'cursor', sel: 2, top: 0 });
+    assert.deepStrictEqual(N.input(on2, null, { hold: true }), [{ type: 'row-menu', row: 2, items: ['next', 'radio'] }]);
+    const m = ev(on2, N.input(on2, null, { hold: true })[0]);
+    assert.deepStrictEqual(N.input(m, null, { press: true }), [{ type: 'row-menu-close' }, { type: 'play-next', itemId: TRACK.id, kind: 'track', title: TRACK.title }]);
     // elsewhere a long press is the press it was before
     assert.deepStrictEqual(N.input(al, null, { hold: true }), N.input(al, null, { press: true }));
 });
@@ -311,7 +315,7 @@ async function openFavourites(h) {
     await waitFor(() => h.s().screen === 'LIST' && M.top(h.s()).items.length === 1, 3000, 'the list');
     await h.frame();
 }
-test('kit: a finger held on a track row sends playNext once and plays nothing; the caption says so; a short tap still plays', async () => {
+test('kit: a finger held on a track row opens its menu; Play next there sends playNext once and plays nothing; the caption says so; a short tap still plays', async () => {
     const h = await start();
     try {
         await openFavourites(h);
@@ -320,7 +324,14 @@ test('kit: a finger held on a track row sends playNext once and plays nothing; t
         h.touch(1, 600, r.y + 30);
         await sleep(LT.HOLD_MS + 250);
         h.touch(3, 600, r.y + 30);
+        await waitFor(() => h.s().rowMenu, 2000, 'the menu');
+        await h.frame();
+        assert.strictEqual(sent(h, 'playNext').length, 0, 'the hold alone sends nothing');
+        const it = h.app.info().hits.filter((t) => t.rmenu === 0)[0];
+        h.touch(1, it.x + 100, it.y + 30); h.touch(3, it.x + 100, it.y + 30);
         await waitFor(() => sent(h, 'playNext').length === 1, 2000, 'playNext');
+        assert.strictEqual(h.s().rowMenu, null, 'the menu closed');
+        await h.frame();
         await sleep(300);
         assert.deepStrictEqual(sent(h, 'playNext').map((q) => [q.itemId, q.kind]), [[TRACK.id, 'track']]);
         assert.strictEqual(sent(h, 'play').length, before, 'nothing played');
@@ -331,11 +342,14 @@ test('kit: a finger held on a track row sends playNext once and plays nothing; t
     } finally { await h.done(); }
 });
 
-test('kit: the knob\'s long press on a track row sends playNext; with nothing playing the item plays', async () => {
+test('kit: the knob\'s long press on a track row opens its menu; a press on Play next sends playNext; with nothing playing the item plays', async () => {
     const h = await start({ idle: true });
     try {
         await openFavourites(h);
         h.ccu({ hold: true });
+        assert.ok(h.s().rowMenu, 'the menu');
+        assert.strictEqual(sent(h, 'playNext').length, 0);
+        h.ccu({ press: true });
         await waitFor(() => sent(h, 'playNext').length === 1, 2000, 'playNext');
         assert.strictEqual(sent(h, 'play').length, 0);
         await waitFor(() => h.s().player && h.s().player.track && h.s().player.track.id === TRACK.id, 3000, 'it plays (the fake: an empty queue)');

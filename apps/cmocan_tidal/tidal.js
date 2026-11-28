@@ -20,8 +20,8 @@
  *
  * The queue view (F3, queueview.js): its rows are asked from the service (`queue`) when the model says so, scroll by
  * the knob and by a finger (a listtouch.js of their own), and a press or a tap sends `jump`. Play next: a finger held
- * on a track or video row of a list (listtouch.js hold) or the knob's long press sends `playNext`; the caption then
- * says what plays next.
+ * on a track or video row of a list (listtouch.js hold) or the knob's long press opens the row's menu (rowmenu.js):
+ * "Play next" sends `playNext` (the caption then says what plays next), "Radio" the track's radio (F6).
  *
  *   const app = createApp(ctx, { socketPath, parked, setImage, decodeJpeg, pollMs, video, statIno, searchMs });
  *   app.state() / app.info()     the model's state, the last frame's hit areas
@@ -55,6 +55,7 @@ const V = require('./video');
 const { createDebounce } = require('./search');
 const NPB = require('./npbuttons');
 const QV = require('./queueview');
+const RM = require('./rowmenu');
 const fs = require('fs');
 
 const W = 1600, H = 520;
@@ -265,7 +266,7 @@ function createApp(ctx, kit) {
     const lists = createListTouch({
         now: now, where: () => (info && info.list) || null, cursor: () => L.cursor(s), skip: () => L.skips(s),
         move: (c) => dispatch({ type: 'cursor', sel: c.sel, top: c.top }), changed: render, tap: (x, y) => input({ tap: { x: x, y: y } }),
-        // a finger held still on a track row: Play next (F3)
+        // a finger held still on a track or video row: its menu, Play next and Radio (rowmenu.js)
         hold: (x, y) => { const acts = N.input(s, info, { hold: { x: x, y: y } }); acts.forEach(act); return acts.length > 0; },
     });
     // the queue view's rows (F3): a finger scrolls them as a list; a tap jumps there
@@ -315,6 +316,8 @@ function createApp(ctx, kit) {
                 return;
             }
             case 'radio': radio(a); return;
+            // a row's menu (rowmenu.js): an item tapped where the kit runs the screen
+            case 'row-menu-pick': RM.pick(s, a.index).forEach(act); return;
             case 'video-overlay': controls.wake(); render(); return;
             case 'video-scale': nextScale(); return;
             // now playing's button row (Q5): its acts are contract-5 commands (through command(), as the bar's) and

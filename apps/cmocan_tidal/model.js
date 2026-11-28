@@ -46,6 +46,11 @@
  *   A status naming another item playing, another length or shuffle while the view is open asks for it again (the
  *   rows on the screen stay until the answer)
  *   notice {text}             a short line in the caption (Play next: what plays next)
+ *   (wave A) a track or video row's menu (rowmenu.js: "Play next", "Radio"), opened by a finger held on the row or the
+ *   knob's long press: rowMenu { key, row, top, items, sel } over the list; the controller is in it (area 'menu')
+ *   row-menu {row, items}     opens it on row `row` of the list shown (items: ROW_MENU_ITEMS, the ones that row offers)
+ *   row-menu-cursor {sel}     row-menu-close    (back closes it too, and so does anything that moves the list or
+ *                             leaves it: another row, a scroll, another list or screen)
  * A new screen or another list puts the controller on the page (now playing: on PLAY / PAUSE in the bar).
  * played {queue: {key, title, tracks}}: a track was started from a list; the screen stays (the owner's decision);
  * a video (contract 4) goes to now playing (open-now-playing, sent by tidal.js): videos are watched.
@@ -68,6 +73,7 @@ const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons', 'queue'];
 const NP_VIEWS = ['lyrics', 'queue'];
 const NP_BUTTONS = 6;       // npbuttons.js IDS
 const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
+const ROW_MENU_ITEMS = ['next', 'radio'];   // rowmenu.js: Play next, Radio
 const BAR_BUTTONS = 3;
 
 const NO_RADIO_TEXT = 'No radio for this track';
@@ -107,6 +113,7 @@ function initial() {
         focus: { area: 'page', bar: 1, tab: 0, row: 0, btn: 0 },
         npView: null,
         npQueue: null,
+        rowMenu: null,
         queue: null,
         errorCode: null,
     };
@@ -359,6 +366,11 @@ function reduce(s, ev) {
     if (n.npView && (n.screen !== 'NOW_PLAYING' || !trackOn(n))) n = assign(n, { npView: null });
     // the queue view closed: its rows go, the controller on its rows goes to the Queue button
     if (n.npQueue && n.npView !== 'queue') n = assign(n, { npQueue: null, focus: n.focus.area === 'queue' ? assign(n.focus, { area: 'buttons', btn: QUEUE_BTN }) : n.focus });
+    // a row's menu (wave A) belongs to its row where it was opened: anything that moves or leaves the list closes it
+    if (n.rowMenu) {
+        const f = top(n), m = n.rowMenu;
+        if (n.screen !== 'LIST' || !f || f.key !== m.key || f.sel !== m.row || f.top !== m.top || !(m.row < f.items.length)) n = assign(n, { rowMenu: null });
+    }
     const a = top(s), b = top(n);
     // (the search page's list changes with the text typed: the same page, the controller stays where it is)
     const typed = a && b && a.kind === 'search' && b.kind === 'search';
@@ -484,7 +496,19 @@ function step(s, ev) {
             return assign(s, { npQueue: assign(q, { sel: ev.sel, top: ev.top }) });
         }
         case 'notice': return typeof ev.text === 'string' && ev.text ? assign(s, { message: ev.text }) : s;
-        case 'back': return onBack(s);
+        case 'back': return s.rowMenu ? assign(s, { rowMenu: null }) : onBack(s);
+        case 'row-menu': {
+            const f = top(s), it = ev.items;
+            if (s.screen !== 'LIST' || !f || !isIndex(ev.row) || ev.row >= f.items.length || !Array.isArray(it) || !it.length ||
+                !it.every((x, i) => ROW_MENU_ITEMS.indexOf(x) >= 0 && it.indexOf(x) === i)) return s;
+            return assign(s, { rowMenu: { key: f.key, row: ev.row, top: f.top, items: it.slice(), sel: 0 } });
+        }
+        case 'row-menu-cursor': {
+            const m = s.rowMenu;
+            if (!m || !isIndex(ev.sel) || ev.sel >= m.items.length || ev.sel === m.sel) return s;
+            return assign(s, { rowMenu: assign(m, { sel: ev.sel }) });
+        }
+        case 'row-menu-close': return s.rowMenu ? assign(s, { rowMenu: null }) : s;
         case 'dismiss':
             if (s.screen === 'ERROR') return onBack(s);
             return s.message == null ? s : assign(s, { message: null });
@@ -573,8 +597,10 @@ function area(s) {
         if (a === 'page' && trackOn(s)) return 'bar';
         return a;
     }
+    // a row's menu (wave A): the controller is in it while it is open
+    if (s.rowMenu && s.screen === 'LIST') return 'menu';
     return a === 'progress' || a === 'scale' || a === 'buttons' || a === 'queue' ? 'bar' : a;
 }
 
 module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, playable: playable, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
+    area: area, playable: playable, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

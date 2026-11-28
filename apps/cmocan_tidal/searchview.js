@@ -127,7 +127,7 @@ function results(c, f, h, zone) {
         else c.cv.fillRect(COL.x + 8, y + rh - 1, COL.w - 16, 1, c.p.hair);
         row(c, h, y, rows[i], kind);
         const ty = Math.max(y, y0), th = Math.min(y + rh, y0 + lh) - ty;
-        if (th > 0) h.target(c, { x: COL.x, y: ty, w: COL.w, h: th, key: 'row:' + i, row: i, act: { type: 'row', index: i } }, 10);
+        if (th > 0) h.target(c, { x: COL.x, y: ty, w: COL.w, h: th, key: 'row:' + i, row: i, act: c.s.rowMenu ? { type: 'row-menu-close' } : { type: 'row', index: i } }, 10);
     }
     if (clip) c.cv.noclip();
     h.scrollBar(c, r.first + px / rh, vis, rows.length, y0, lh);

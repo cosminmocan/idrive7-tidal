@@ -9,10 +9,10 @@
  *       { press: true }  the knob pressed
  *       { tilt: 'N' | 'S' | 'E' | 'W' }   the controller pushed up / down / right / left
  *       { tap: { x, y } }                 a finger on the screen (the app's drawing px)
- *       { hold: { x, y } }                a finger held still on a list (listtouch.js, F3): Play next on a track or
- *                                         video row (that row selected); elsewhere nothing
- *       { hold: true }                    the knob's long press (ccu.js): Play next on a list's track or video row;
- *                                         elsewhere the press it was before
+ *       { hold: { x, y } }                a finger held still on a list (listtouch.js, F3): on a track or video row
+ *                                         (that row selected) its menu (rowmenu.js: Play next, Radio); elsewhere nothing
+ *       { hold: true }                    the knob's long press (ccu.js): the same menu on a list's track or video row;
+ *                                         elsewhere (and in the menu) the press it was before
  *   info: what screens.draw returned for the frame on the screen (its hit areas), or null
  *
  * One rule on every screen (U1, docs/ui-redesign.md section 2). Where the controller is, is the model's focus:
@@ -31,6 +31,9 @@
  *   queue     now playing's queue view (F3, queueview.js): turn along its rows (stops at the ends), press jumps to
  *             that item (`jump`); up: the tabs; down: the button row; left: closes the view. From the button row and
  *             the tabs, up and down come back onto the rows while the view is open
+ *   menu      a row's menu (wave A, rowmenu.js) over a list: turn along its items (stops at the ends), press chooses
+ *             one (the menu closes); left: closes it; up, down, right: nothing. A tap on an item chooses it, a tap
+ *             anywhere else only closes it; a drag of the list closes it (model.js)
  *   tabs      LIBRARY, NOW PLAYING, SETTINGS: turn along them, press opens; down: back to the page
  *   progress  now playing's progress line (phase 2, S2): turn and left / right wind 10 s a step; press: done (the bar);
  *             down: the button row (over a video's picture: the bar);
@@ -48,6 +51,7 @@ const KB = require('./keyboard');
 const { barPosition } = require('./seek');
 const NPB = require('./npbuttons');
 const QV = require('./queueview');
+const RM = require('./rowmenu');
 
 const TILTS = ['N', 'S', 'E', 'W'];
 
@@ -187,6 +191,15 @@ function queuePlace(s, knob, tilt, press) {
     return sideways(s, tilt);
 }
 
+/** a row's menu over a list (wave A, rowmenu.js) */
+function menuPlace(s, knob, tilt, press) {
+    const m = s.rowMenu, sel = clamp(m.sel, 0, m.items.length - 1);
+    if (knob) { const n = clamp(sel + knob, 0, m.items.length - 1); return n === m.sel ? [] : [{ type: 'row-menu-cursor', sel: n }]; }
+    if (press) return RM.pick(s, sel);
+    if (tilt === 'W') return [{ type: 'row-menu-close' }];
+    return [];
+}
+
 /** a video's scale button over its picture (V2) */
 function scalePlace(s, knob, tilt, press) {
     if (knob) return [];
@@ -199,6 +212,8 @@ function scalePlace(s, knob, tilt, press) {
 /** a finger: rows, choices, search's keys and kinds, and the progress line under it (info's hit areas) */
 function tapInput(s, info, p) {
     const h = hitAt(info, p);
+    // a row's menu open: a tap on an item chooses it, anywhere else it only closes the menu
+    if (s.rowMenu && P.area(s) === 'menu') return h && typeof h.rmenu === 'number' ? RM.pick(s, h.rmenu) : [{ type: 'row-menu-close' }];
     if (!h) return [];
     if (h.bar) { const pos = barPosition(h.bar, p.x); return pos == null ? [] : [{ type: 'seek-to', position: pos }]; }
     if (typeof h.qrow === 'number' && s.npQueue && h.qrow < s.npQueue.items.length) {
@@ -212,18 +227,21 @@ function tapInput(s, info, p) {
     return h.act ? [Object.assign({}, h.act)] : [];
 }
 
-/** Play next (F3): a finger held on a row (p), or the knob's long press on the row it is on (p null) */
+/**
+ * a row's menu (F3's Play next and F6's Radio, rowmenu.js): a finger held on a row (p: that row selected first), or
+ * the knob's long press on the row it is on (p null; null back: not a row with a menu, the press it was)
+ */
 function holdInput(s, info, p) {
     if (p) {
+        if (s.rowMenu) return [];
         const h = hitAt(info, p);
         if (!h || typeof h.row !== 'number' || s.screen !== 'LIST') return [];
-        const acts = L.nextActs(s, h.row);
-        if (!acts.length) return [];
         const c = L.move({ sel: h.row, top: L.cursor(s).top }, 0, L.rows(s).length, L.visible(s));
-        return [{ type: 'cursor', sel: c.sel, top: c.top }].concat(acts);
+        const acts = RM.open(s, h.row);
+        return acts.length ? [{ type: 'cursor', sel: c.sel, top: c.top }].concat(acts) : [];
     }
     const onRows = P.area(s) === 'page' && s.screen === 'LIST' && !(P.searchZone(s) === 'keys' || P.searchZone(s) === 'kinds');
-    const acts = onRows ? L.nextActs(s, L.cursor(s).sel) : [];
+    const acts = onRows ? RM.open(s, L.cursor(s).sel) : [];
     return acts.length ? acts : null;
 }
 
@@ -240,6 +258,7 @@ function input(s, info, ev) {
         case 'tabs': return tabPlace(s, knob, tilt, press, info);
         case 'buttons': return buttonsPlace(s, knob, tilt, press);
         case 'queue': return queuePlace(s, knob, tilt, press);
+        case 'menu': return menuPlace(s, knob, tilt, press);
         case 'progress': return progressPlace(s, knob, tilt, press, info);
         case 'scale': return scalePlace(s, knob, tilt, press);
         default:

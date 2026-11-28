@@ -7,12 +7,12 @@
  *   tabs(state)        { tabs: ['Library', 'Now playing'] (none before the login: the kit adds Settings), sel }
  *   tabCount(state)    the tabs the controller goes along: the app's and the kit's SETTINGS
  *   area(state)        where the controller is: 'page', 'bar', 'tabs', 'progress', 'buttons' (now playing's button row,
- *                      Q5: npbuttons.js) or 'scale' (a video's scale button
+ *                      Q5: npbuttons.js), 'queue' (F3), 'menu' (a row's menu, rowmenu.js) or 'scale' (a video's scale button
  *                      over its picture) (model.js area; a page with nothing on it: 'bar')
  *   bar(state)         the bar's words: ['Previous', 'Pause' | 'Play', 'Next'] (the word says what a press does)
  *   BAR                the bar's buttons (app.json ids), in that order
  *   pageKey(state)     the page's place the controller is on ('row:3', 'choice:0', 'progress', 'np-scale', 'np-btn:shuffle',
- *                      the queue view's row 'qrow:2' (F3); on the
+ *                      the queue view's row 'qrow:2' (F3), a row's menu's item 'menu:0' (rowmenu.js); on the
  *                      search page a key 'key:19', a kind 'kind:1' or a result 'row:3') or null
  *   searchZone(state)  on the search page, where the controller is: 'keys', 'results' or 'kinds'; else null
  *   kitPlace(state)    where the kit's focus goes: { k: 'bar:BTN_PLAY', bar } / { k: 'tab:0', tab } / { k: 'tgt:row:3' } / null
@@ -96,6 +96,7 @@ function pageKey(s) {
     if (a === 'progress') return 'progress';
     if (a === 'scale') return 'np-scale';
     if (a === 'buttons') return 'np-btn:' + NPB.IDS[Math.max(0, Math.min(NPB.IDS.length - 1, s.focus.btn || 0))];
+    if (a === 'menu') return 'menu:' + Math.max(0, Math.min(s.rowMenu.items.length - 1, s.rowMenu.sel));
     if (a === 'queue') { const n = s.npQueue.items.length; return n ? 'qrow:' + Math.max(0, Math.min(n - 1, s.npQueue.sel)) : null; }
     if (a !== 'page') return null;
     if (s.screen === 'LIST' || s.screen === 'LIBRARY') {

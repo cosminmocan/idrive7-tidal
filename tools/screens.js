@@ -133,6 +133,9 @@ function cases() {
         ['list-tracks-bar-focus', list('tracks', TRACKS).concat(knob(2), [{ type: 'focus', area: 'bar' }]), {}],
         ['list-tracks-tabs-focus', list('tracks', TRACKS).concat(knob(2), [{ type: 'focus', area: 'tabs', tab: 1 }]), {}],
         ['list-tracks-stale', list('tracks', TRACKS, { stale: true }), {}],
+        // wave A: a track row's menu (a finger held on the row, or the knob's long press): Play next, Radio
+        ['list-tracks-row-menu', list('tracks', TRACKS, { total: 120 }).concat([status({ player: player('playing') }), played(TRACKS)], knob(2),
+            [{ type: 'row-menu', row: 2, items: ['next', 'radio'] }]), { thumb: true }],
         ['list-albums', list('albums', ALBUMS, { title: 'Favourite albums' }).concat(knob(1)), { thumb: true }],
         ['list-playlists', list('playlists', PLAYLISTS, { title: 'Playlists', cmd: 'playlists' }).concat(knob(1)), {}],
         ['list-mixes', list('mixes', MIXES, { title: 'Mixes', cmd: 'mixes' }), {}],
