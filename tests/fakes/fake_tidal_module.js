@@ -18,6 +18,10 @@
  *                                  videoUrl: (id, height, n) -> answer   (overrides videoUrls)
  *                                  covers: { <coverId>: Buffer }
  *                                  fail: { <method>: code }   every call of that method rejects with code
+ *                                  setFavorite(kind, id, on) / isFavorite(kind, id) (F1) change and read
+ *                                  library.favorites.tracks / .videos (an item added goes first: newest first; its object
+ *                                  from library.tracks / .videos, else made up); favoriteDelayMs: setFavorite answers
+ *                                  after this long; fail: { setFavorite: 'not-available' } for TIDAL refusing
  *                                  calls: [] (filled: { method, args })
  *                                  logoutLeavesFiles: true   logout() forgets the session but leaves its files
  *   createFileServer(opts)       a local HTTP server for the track's bytes, with Range, cuts and expired addresses.
@@ -103,6 +107,21 @@ function createFakeTidal(cfg) {
             }),
             favorites: (kind, offset, limit) => call('favorites', [kind, offset, limit], () => {
                 needLogin(); needNet(); return page((lib().favorites || {})[kind], offset, limit);
+            }),
+            // F1: the account's favourites, as the real module changes and reads them
+            setFavorite: (kind, id, on) => call('setFavorite', [kind, id, on], () => {
+                needLogin(); needNet();
+                if (kind !== 'track' && kind !== 'video') throw err('bad-request');
+                const favs = cfg.library = cfg.library || {};
+                favs.favorites = favs.favorites || {};
+                const k = kind + 's';
+                const list = (favs.favorites[k] || []).filter((x) => x.id !== id);
+                if (on) list.unshift((favs[k] || {})[id] || (kind === 'video' ? video(id) : track(id)));
+                return new Promise((r) => setTimeout(r, cfg.favoriteDelayMs || 0)).then(() => { favs.favorites[k] = list; return on; });
+            }),
+            isFavorite: (kind, id) => call('isFavorite', [kind, id], () => {
+                needLogin(); needNet();
+                return ((lib().favorites || {})[kind + 's'] || []).some((x) => x.id === id);
             }),
             playlists: (offset, limit) => call('playlists', [offset, limit], () => { needLogin(); needNet(); return page(lib().playlists, offset, limit); }),
             playlist: (uuid, offset, limit) => call('playlist', [uuid, offset, limit], () => {

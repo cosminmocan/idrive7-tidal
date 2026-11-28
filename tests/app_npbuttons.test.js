@@ -68,10 +68,11 @@ test('nothing playing: no buttons', () => {
 const cmds = (acts) => acts.filter((a) => a.type === 'command');
 test('favourite: a press sends favorite {kind, itemId, on: not what it is}; a valid contract-5 request', () => {
     const on = B.press(playing({ favorite: false }), 'favorite');
-    assert.deepStrictEqual(on, [{ type: 'command', cmd: 'favorite', params: { kind: 'track', itemId: TRACK.id, on: true } }]);
-    assert.deepStrictEqual(B.press(playing({ favorite: true }), 'favorite')[0].params.on, false);
-    assert.deepStrictEqual(B.press(playing({}), 'favorite')[0].params.on, true, 'not known: add');
-    assert.deepStrictEqual(B.press(playing({}, VIDEO), 'favorite')[0].params, { kind: 'video', itemId: VIDEO.id, on: true });
+    // F1: the heart changes at once (favorite-set), the answer comes back to the model (then: favorite-done)
+    assert.deepStrictEqual(cmds(on), [{ type: 'command', cmd: 'favorite', params: { kind: 'track', itemId: TRACK.id, on: true }, then: 'favorite-done' }]);
+    assert.deepStrictEqual(cmds(B.press(playing({ favorite: true }), 'favorite'))[0].params.on, false);
+    assert.deepStrictEqual(cmds(B.press(playing({}), 'favorite'))[0].params.on, true, 'not known: add');
+    assert.deepStrictEqual(cmds(B.press(playing({}, VIDEO), 'favorite'))[0].params, { kind: 'video', itemId: VIDEO.id, on: true });
 });
 
 test('shuffle toggles, repeat steps off -> all -> one -> off: both through mode', () => {
