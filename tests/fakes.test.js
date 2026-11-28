@@ -183,6 +183,96 @@ test('fake service: favourite videos are video items; every answer stays valid',
     } finally { await svc.close(); }
 });
 
+/* ---------- Q5: the fake service answers contract 5's commands with simple behaviour (the app's tests drive it) ---------- */
+async function withFake(fn, state) {
+    const sock = tmpSock();
+    const svc = await createFakeService({ socketPath: sock, state: state });
+    let n = 0;
+    const one = (cmd, params) => ask(sock, [Object.assign({ id: ++n, cmd: cmd }, params || {})]).then((got) => {
+        assert.deepStrictEqual(P.validateAnswer(cmd, got[0]), [], cmd + ': ' + JSON.stringify(got[0]));
+        return got[0];
+    });
+    try { await fn(svc, one); } finally { await svc.close(); }
+}
+const fs5 = require('./fakes/fake_service');
+
+test('fake service Q5: play fills the queue it answers (play order, playing index); jump moves to an item and status follows', () => withFake(async (svc, one) => {
+    let q = await one('queue');
+    assert.deepStrictEqual([q.total, q.index, q.items.length], [0, -1, 0], 'empty before any play');
+    await one('play', { tracks: [fs5.TRACK.id, 17927865, fs5.VIDEO.id], kinds: ['track', 'track', 'video'], index: 1 });
+    q = await one('queue', { offset: 0, limit: 2 });
+    assert.strictEqual(q.total, 3); assert.strictEqual(q.index, 1); assert.strictEqual(q.offset, 0);
+    assert.deepStrictEqual(q.items.map((t) => t.id), [fs5.TRACK.id, 17927865], 'paged');
+    assert.strictEqual(q.items[0].title, fs5.TRACK.title, 'a known item as it is');
+    const st = (await one('status')).state.player;
+    assert.deepStrictEqual([st.state, st.queueIndex, st.queueLength, st.track.id], ['playing', 1, 3, 17927865]);
+    const rest = await one('queue', { offset: 2, limit: 50 });
+    assert.strictEqual(rest.items[0].kind, 'video');
+    assert.strictEqual((await one('jump', { index: 2 })).ok, true);
+    const p = (await one('status')).state.player;
+    assert.deepStrictEqual([p.queueIndex, p.track.id, p.track.kind], [2, fs5.VIDEO.id, 'video']);
+    const bad = await one('jump', { index: 3 });
+    assert.deepStrictEqual([bad.ok, bad.error], [false, 'bad-request'], 'past the end');
+}));
+
+test('fake service Q5: playNext goes right after the playing item (an empty queue: it plays); its answer is the new length', () => withFake(async (svc, one) => {
+    let a = await one('playNext', { itemId: fs5.TRACK.id });
+    assert.strictEqual(a.queueLength, 1);
+    assert.strictEqual((await one('status')).state.player.track.id, fs5.TRACK.id, 'an empty queue: it plays');
+    await one('play', { tracks: [1001, 1002, 1003], index: 0 });
+    a = await one('playNext', { itemId: fs5.VIDEO.id, kind: 'video' });
+    assert.strictEqual(a.queueLength, 4);
+    const q = await one('queue');
+    assert.deepStrictEqual(q.items.map((t) => t.id), [1001, fs5.VIDEO.id, 1002, 1003]);
+    assert.strictEqual(q.items[1].kind, 'video');
+}));
+
+test('fake service Q5: favorite sets status.player.favorite for the item playing and is remembered per item', () => withFake(async (svc, one) => {
+    await one('play', { tracks: [fs5.TRACK.id], index: 0 });
+    assert.strictEqual((await one('status')).state.player.favorite, false, 'not a favourite yet');
+    const a = await one('favorite', { kind: 'track', itemId: fs5.TRACK.id, on: true });
+    assert.strictEqual(a.favorite, true);
+    assert.strictEqual((await one('status')).state.player.favorite, true);
+    await one('favorite', { kind: 'video', itemId: fs5.TRACK.id, on: true });
+    await one('favorite', { kind: 'track', itemId: fs5.TRACK.id, on: false });
+    assert.strictEqual((await one('status')).state.player.favorite, false, 'a video with the same id is another item');
+    assert.ok(svc.favorites['video:' + fs5.TRACK.id], 'kept by kind and id');
+}));
+
+test('fake service Q5: mode sets shuffle and repeat (each alone too), status and prefs-like reading follow', () => withFake(async (svc, one) => {
+    let a = await one('mode');
+    assert.deepStrictEqual([a.shuffle, a.repeat], [false, 'off']);
+    a = await one('mode', { shuffle: true });
+    assert.deepStrictEqual([a.shuffle, a.repeat], [true, 'off']);
+    a = await one('mode', { repeat: 'one' });
+    assert.deepStrictEqual([a.shuffle, a.repeat], [true, 'one']);
+    const p = (await one('status')).state.player;
+    assert.deepStrictEqual([p.shuffle, p.repeat], [true, 'one']);
+}));
+
+test('fake service Q5: radio replaces the queue with the track and its radio and plays the first; lyrics timed, plain or none', () => withFake(async (svc, one) => {
+    const a = await one('radio', { trackId: fs5.TRACK.id });
+    assert.ok(a.queueLength > 1);
+    const q = await one('queue');
+    assert.strictEqual(q.items[0].id, fs5.TRACK.id, 'the track first');
+    assert.strictEqual(q.index, 0);
+    assert.strictEqual((await one('status')).state.player.track.id, fs5.TRACK.id);
+    const timed = await one('lyrics', { trackId: fs5.TRACK.id });
+    assert.ok(Array.isArray(timed.lines) && timed.lines.length > 2 && typeof timed.plain === 'string');
+    const plain = await one('lyrics', { trackId: fs5.LYRICS_PLAIN_ID });
+    assert.deepStrictEqual([plain.lines, typeof plain.plain], [null, 'string']);
+    const none = await one('lyrics', { trackId: 424242 });
+    assert.deepStrictEqual([none.lines, none.plain], [null, null]);
+    svc.lyrics[424242] = { lines: [{ ms: 0, text: 'set by a test' }], plain: null };
+    assert.strictEqual((await one('lyrics', { trackId: 424242 })).lines[0].text, 'set by a test');
+}, { login: 'logged-in' }));
+
+test('fake service Q5: prefs.normalize is kept and shown in status.prefs', () => withFake(async (svc, one) => {
+    assert.strictEqual((await one('status')).state.prefs.normalize, false, 'off by default');
+    assert.strictEqual((await one('prefs', { normalize: true })).prefs.normalize, true);
+    assert.strictEqual((await one('status')).state.prefs.normalize, true);
+}));
+
 test('fake player: empty input is an input error with exit code 4', async () => {
     const r = await runPlayer(Buffer.alloc(0));
     assert.strictEqual(r.code, 4);
