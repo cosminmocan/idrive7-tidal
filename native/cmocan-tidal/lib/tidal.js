@@ -13,6 +13,7 @@
  *   tidal.streamUrl(trackId, quality) -> { url, codec, quality }
  *   tidal.videoUrl(videoId, height) -> { url (the HLS master playlist), quality }
  *   tidal.cover(coverId) -> Buffer (JPEG 320x320, cached)
+ *   tidal.setFavorite(kind, id, on) -> boolean / tidal.isFavorite(kind, id) -> boolean   (F1: lib/tidal/favorite.js)
  *   tidal._get(path, params)   // the raw API GET (diagnostics, tests)
  *
  * Every rejection is an Error with a control-socket code (lib/tidal/errors.js).
@@ -25,6 +26,7 @@ const createLibrary = require('./tidal/library').createLibrary;
 const createStream = require('./tidal/stream').createStream;
 const createCovers = require('./tidal/covers').createCovers;
 const createRadio = require('./tidal/radio').createRadio;
+const createFavorite = require('./tidal/favorite').createFavorite;
 
 function createTidal(o) {
     const opts = o || {};
@@ -54,11 +56,13 @@ function createTidal(o) {
     const stream = createStream(ctx, api);
     const covers = createCovers(ctx, { dir: coverDir, cacheBytes: opts.coverCacheBytes });
     const radio = createRadio(ctx, api, library, { pageSize: opts.pageSize });
+    const favorite = createFavorite(ctx, api);
 
     function logout() {
         login.cancel();
         ctx.dropSession();
         covers.clear();
+        favorite.clear();
         return Promise.resolve();
     }
 
@@ -83,6 +87,8 @@ function createTidal(o) {
         streamUrl: stream.streamUrl,
         videoUrl: stream.videoUrl,
         cover: covers.cover,
+        setFavorite: favorite.setFavorite,
+        isFavorite: favorite.isFavorite,
         // the raw GET the library is built on (tools/live-check.js records fixtures with it)
         _get: (p, params) => api.get(p, params),
     };

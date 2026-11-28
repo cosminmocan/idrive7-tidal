@@ -51,6 +51,12 @@
  *   row-menu {row, items}     opens it on row `row` of the list shown (items: ROW_MENU_ITEMS, the ones that row offers)
  *   row-menu-cursor {sel}     row-menu-close    (back closes it too, and so does anything that moves the list or
  *                             leaves it: another row, a scroll, another list or screen)
+ *   favorite-set {kind, itemId, on}   the heart pressed (F1): the item playing's heart is `on` at once (optimistic)
+ *                             and stays so over statuses until the answer comes (favPending: {kind, itemId, on, was})
+ *   favorite-done {params, answer}    the favorite command's answer: ok, the heart is what it says and the favourites
+ *                             list of that kind in the stack is loaded again when shown; an error puts the heart back
+ *                             with a short note (FAV_NOTE; offline, busy, no answer: their own words; an old service's
+ *                             bad-request: nothing), the screen staying (no-service and the login still lead away)
  * A new screen or another list puts the controller on the page (now playing: on PLAY / PAUSE in the bar).
  * played {queue: {key, title, tracks}}: a track was started from a list; the screen stays (the owner's decision);
  * a video (contract 4) goes to now playing (open-now-playing, sent by tidal.js): videos are watched.
@@ -97,6 +103,10 @@ const ERRORS = {
     'closed': { screen: null, message: '' },
 };
 const UNKNOWN_ERROR = { screen: null, message: 'Something went wrong' };
+// F1: the heart's change failed (TIDAL refused it: the QR login may not be allowed to write)
+const FAV_NOTE = 'Can\'t change favourites';
+const FAV_OWN_WORDS = ['offline', 'rate-limited', 'busy', 'timeout', 'disconnected'];
+const FAV_LEAVE = ['no-service', 'not-logged-in', 'login-expired'];
 
 function initial() {
     return {
@@ -114,6 +124,7 @@ function initial() {
         npView: null,
         npQueue: null,
         rowMenu: null,
+        favPending: null,
         queue: null,
         errorCode: null,
     };
@@ -259,7 +270,13 @@ function onStatus(s, ev) {
         prefs: isObj(raw.prefs) ? raw.prefs : s.service.prefs,
     };
     let n = assign(s, { service: service, starting: false, statusId: isNum(ev.id) ? ev.id : s.statusId });
-    if (raw.player !== undefined) { n.player = cleanPlayer(raw.player); n = onSkipped(s, n); }
+    if (raw.player !== undefined) {
+        n.player = cleanPlayer(raw.player);
+        // F1: the heart pressed, its answer not here yet: as pressed
+        const fp = s.favPending;
+        if (fp && n.player && playingIs(n, fp.kind, fp.itemId)) n.player.favorite = fp.on;
+        n = onSkipped(s, n);
+    }
     // the queue view: what plays changed, so the queue is asked for again from the item playing
     if (n.npQueue && queueSig(n) !== n.npQueue.sig) n.npQueue = assign(n.npQueue, { want: Math.max(0, n.player ? n.player.queueIndex : 0), loading: true, error: null, sig: queueSig(n) });
     if (service.online) n.offlineBrowse = false;
@@ -301,6 +318,44 @@ function onError(s, code, extra) {
     if (e.screen === 'ERROR') return assign(n, { screen: 'ERROR', message: e.message, errorCode: code, back: s.screen === 'ERROR' ? s.back : s.screen });
     if (e.screen === 'OFFLINE') n = assign(n, { offlineBrowse: false });
     return assign(n, { screen: e.screen, message: e.message });
+}
+
+/* ---------- the heart (F1) ---------- */
+/** the item playing is this one (videos and tracks have separate ids) */
+function playingIs(s, kind, id) {
+    const t = s.player && s.player.track;
+    return !!(t && t.id === id && (t.kind === 'video') === (kind === 'video'));
+}
+function onFavoriteSet(s, ev) {
+    if ((ev.kind !== 'track' && ev.kind !== 'video') || typeof ev.on !== 'boolean' || !playingIs(s, ev.kind, ev.itemId)) return s;
+    return assign(s, { player: assign(s.player, { favorite: ev.on }), favPending: { kind: ev.kind, itemId: ev.itemId, on: ev.on, was: s.player.favorite } });
+}
+/** the favourites list of `kind` ('tracks', 'videos') in the stack: loaded again when shown, its rows kept meanwhile */
+function reloadFavorites(s, kind) {
+    let changed = false;
+    const st = s.stack.map((f) => {
+        if (!f.source || f.source.cmd !== 'favorites' || !isObj(f.source.params) || f.source.params.kind !== kind) return f;
+        changed = true;
+        return assign(f, { loading: true, total: null, error: null, reload: true });
+    });
+    return changed ? assign(s, { stack: st }) : s;
+}
+function onFavoriteDone(s, ev) {
+    const q = isObj(ev.params) ? ev.params : {};
+    const a = isObj(ev.answer) ? ev.answer : { ok: false, error: 'bad-answer' };
+    const fp = s.favPending;
+    const mine = !!(fp && fp.kind === q.kind && fp.itemId === q.itemId && fp.on === q.on);
+    let n = mine ? assign(s, { favPending: null }) : s;
+    const here = mine && playingIs(n, q.kind, q.itemId);
+    if (a.ok) {
+        if (here && typeof a.favorite === 'boolean') n = assign(n, { player: assign(n.player, { favorite: a.favorite }) });
+        return reloadFavorites(n, q.kind === 'video' ? 'videos' : 'tracks');
+    }
+    if (here) n = assign(n, { player: assign(n.player, { favorite: fp.was }) });
+    const code = typeof a.error === 'string' ? a.error : 'bad-answer';
+    if (FAV_LEAVE.indexOf(code) >= 0) return onError(n, code, {});
+    if (code === 'bad-request') return n;   // a service before contract 5
+    return assign(n, { message: FAV_OWN_WORDS.indexOf(code) >= 0 ? ERRORS[code].message : FAV_NOTE });
 }
 
 function onBack(s) {
@@ -445,7 +500,12 @@ function step(s, ev) {
             const f = s.stack[i];
             const items = isNum(ev.offset) && ev.offset > 0 ? f.items.concat(ev.items) : ev.items.slice();
             const st = s.stack.slice();
-            st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true });
+            st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, reload: false });
+            // loaded again after a change (F1): the cursor kept, on the list
+            if (f.reload && !(isNum(ev.offset) && ev.offset > 0)) {
+                const sel = Math.max(0, Math.min(f.sel, items.length - 1));
+                st[i] = assign(st[i], { sel: sel, top: Math.min(f.top, sel) });
+            }
             // the knob starts on the first row that can be played
             if (!(isNum(ev.offset) && ev.offset > 0) && f.sel === 0 && !playable(s, st[i], 0)) {
                 for (let j = 1; j < items.length; j++) if (playable(s, st[i], j)) { st[i] = assign(st[i], { sel: j, top: 0 }); break; }
@@ -557,6 +617,8 @@ function step(s, ev) {
             return assign(s, { search: assign(s.search, { zone: ev.zone, chip: chip }), focus: assign(s.focus, { area: 'page' }) });
         }
         case 'focus': return onFocus(s, ev);
+        case 'favorite-set': return onFavoriteSet(s, ev);
+        case 'favorite-done': return onFavoriteDone(s, ev);
         case 'cursor': {
             if (!isNum(ev.sel) || !isNum(ev.top)) return s;
             if (s.screen === 'LIST' && s.stack.length) {

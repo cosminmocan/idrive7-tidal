@@ -116,8 +116,10 @@ Names fixed now so F1, F4, F5 and F6 can build in parallel; each task adds its o
 tidal.setFavorite(kind, id, on)           // F1. kind 'track' | 'video' -> Promise<true | false> (what it is now):
                                           //    POST users/<uid>/favorites/<kind>s (trackIds / videoIds) or DELETE
                                           //    users/<uid>/favorites/<kind>s/<id>; 401 / 403: not-available
+                                          //    (built: lib/tidal/favorite.js; a DELETE's 404 resolves false)
 tidal.isFavorite(kind, id)                // F1. -> Promise<boolean>: from the favourites' ids the module keeps (one
-                                          //    paged read of the ids, renewed after setFavorite and every 5 min)
+                                          //    paged read of the ids, every 5 min; setFavorite puts its change into
+                                          //    them at once instead of reading them again)
 tidal.lyrics(trackId)                     // F5. -> Promise<{ lines: [{ms, text}] | null, plain: string | null,
                                           //    provider: string | null }>: tracks/<id>/lyrics, LRC subtitles parsed;
                                           //    a 404 resolves { lines: null, plain: null, provider: null }

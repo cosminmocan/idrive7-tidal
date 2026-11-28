@@ -15,6 +15,11 @@
  *   fake.fault({ path, method, times, status, headers, body, drop, stall, delayMs })   // the next matching requests
  *   fake.streams[trackId] = { LOSSLESS: <answer or {status, body}>, HIGH: ... }   // urlpostpaywall answers
  *   fake.videoStreams[videoId] = { HIGH: <answer or {status, body}> }   // videos/<id>/urlpostpaywall answers
+ *   POST users/<uid>/favorites/tracks|videos (form trackIds / videoIds, comma-separated; onArtifactNotFound FAIL: an
+ *                                id not in the catalogue is a 404) adds them, newest first, to fake.data.favoriteTracks /
+ *                                favoriteVideos; DELETE users/<uid>/favorites/tracks|videos/<id> takes one out (200 also
+ *                                when it was not there). A refusal (the QR login not allowed to write): fake.fault({ method:
+ *                                'POST', path: /favorites/, status: 403 }) (F1)
  *   fake.lyrics[trackId] = <answer or {status, body}>     // tracks/<id>/lyrics (else 404)
  *   fake.radio[trackId] = [trackIds] or {status, body}     // tracks/<id>/radio, paged (else 404)
  *   fake.playbackInfo[trackId] = { HIGH: <answer or {status, body}> }   // tracks/<id>/playbackinfopostpaywall (else a BTS
@@ -166,8 +171,29 @@ function createFakeTidal(o) {
     }
 
     /* ---------- api.tidal.com/v1 ---------- */
+    /** F1: a favourite added (POST, tidalapi user.py Favorites.add_track / add_video) or taken out (DELETE remove_*) */
+    function favoriteWrite(req, res, sub, form) {
+        const d = fake.data;
+        const FIELD = { tracks: ['trackIds', 'favoriteTracks', trackById], videos: ['videoIds', 'favoriteVideos', videoById] };
+        let mm;
+        if (req.method === 'POST' && (mm = /^favorites\/(tracks|videos)$/.exec(sub))) {
+            const f = FIELD[mm[1]];
+            const ids = String(form[f[0]] || '').split(',').filter(Boolean).map(Number);
+            if (!ids.length || ids.some((x) => !(x > 0))) return apiError(res, 400, 1002, f[0] + ' is missing');
+            if (ids.some((x) => !f[2](x))) return apiError(res, 404, 2001, 'Artifact not found');
+            const list = (d[f[1]] || []).filter((x) => ids.indexOf(x) < 0);
+            d[f[1]] = ids.slice().reverse().concat(list);
+            return send(res, 200, '');
+        }
+        if (req.method === 'DELETE' && (mm = /^favorites\/(tracks|videos)\/(\d+)$/.exec(sub))) {
+            const f = FIELD[mm[1]];
+            d[f[1]] = (d[f[1]] || []).filter((x) => x !== Number(mm[2]));
+            return send(res, 200, '');
+        }
+        return apiError(res, 405, 0, 'method');
+    }
     function page(rows) { return { id: 'fake', title: 'fake page', rows: rows.map((m) => ({ modules: [m] })) }; }
-    function api(req, res, p, q) {
+    function api(req, res, p, q, form) {
         const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
         if (!m || !access[m[1]]) return apiError(res, 401, 11002, 'Missing or invalid token');
         if (access[m[1]] === 'expired') return apiError(res, 401, 11003, 'The token has expired. (Expired on time)');
@@ -181,6 +207,7 @@ function createFakeTidal(o) {
         const tracks = (ids) => (ids || []).map(trackById).filter(Boolean);
         if ((mm = /^users\/(\d+)\/(.*)$/.exec(p))) {
             if (Number(mm[1]) !== d.userId) return apiError(res, 403, 4005, 'You can only access your own user');
+            if (req.method === 'POST' || req.method === 'DELETE') return favoriteWrite(req, res, mm[2], form || {});
             if (mm[2] === 'favorites/tracks') return paged(res, q, (d.favoriteTracksItems || tracks(d.favoriteTracks)).map((t, i) => ({ created: '2024-01-0' + ((i % 9) + 1) + 'T00:00:00.000+0000', item: t })));
             if (mm[2] === 'favorites/videos') return paged(res, q, (d.favoriteVideos || []).map(videoById).filter(Boolean).map((v) => ({ created: '2024-01-01T00:00:00.000+0000', item: v })));
             if (mm[2] === 'favorites/albums') return paged(res, q, d.favoriteAlbums.map(albumById).filter(Boolean).map((a) => ({ created: '2024-01-01T00:00:00.000+0000', item: a })));
@@ -356,7 +383,7 @@ function createFakeTidal(o) {
         }
         let m;
         if ((m = /^\/auth\/v1\/oauth2\/(.*)$/.exec(p))) return auth(req, res, m[1], form || {});
-        if ((m = /^\/api\/v1\/(.*)$/.exec(p))) return api(req, res, m[1], q);
+        if ((m = /^\/api\/v1\/(.*)$/.exec(p))) return api(req, res, m[1], q, form);
         if ((m = /^\/images\/(.*)$/.exec(p))) return images(req, res, m[1]);
         if ((m = /^\/files\/(.*)$/.exec(p))) return files(req, res, m[1]);
         send(res, 404, '');
