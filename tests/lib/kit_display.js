@@ -11,7 +11,8 @@
  *                    kit's setVideo / videoOp as main.js hands them; kit: more for createApp's kit (now)
  *     h.stream       the file the kit writes the renderer's stream to (tests/lib/staged_gpu.js messages)
  *     h.frame()      the app draws one frame (as the kit's loop does): the display composes header and bar over it
- *     h.ccu(ev)      the controller as the renderer hands it over: { knob: +n | -n, press, tilt: 'N' | 'E' | 'S' | 'W' }
+ *     h.ccu(ev)      the controller as the renderer hands it over: { knob: +n | -n, press, hold (long press),
+ *                    tilt: 'N' | 'E' | 'S' | 'W' }
  *     h.clicked      bar buttons the HMI was told were pressed (ids, in order)
  * Node 8.9.4 syntax.
  */
@@ -84,6 +85,8 @@ function kitApp(o) {
         ccu(ev) {
             if (ev.knob) { raw.k += ev.knob; send(); }
             if (ev.press) { raw.pb = 1; send(); raw.pb = 0; send(); }
+            // a long press as DREHGEBER_LANG_GEDRUECKT straight away (F3: ccu.js hold)
+            if (ev.hold) { raw.pb = 2; send(); raw.pb = 0; send(); }
             if (ev.tilt) { raw.df = TILT[ev.tilt]; send(); raw.df = 0; send(); }
         },
         close() {
