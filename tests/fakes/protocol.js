@@ -19,7 +19,8 @@ const LOGIN_ERRORS = ['login-expired', 'login-denied'];
 const DEFAULT_QUALITY = 'HIGH';
 const LOGIN_STATES = ['logged-out', 'login-pending', 'logged-in'];
 const PLAYER_STATES = ['idle', 'loading', 'playing', 'paused', 'buffering', 'error'];
-const QUALITIES = ['LOSSLESS', 'HIGH'];
+// HIGH (AAC 320) only: FLAC was dropped (F0, 2026-11-28); the field stays so an app that sends it keeps working
+const QUALITIES = ['HIGH'];
 const MAX_LIMIT = 100;
 const MAX_LOG_LINES = 200;
 
@@ -166,6 +167,7 @@ function validateAnswer(cmd, a) {
 
 /* ---------- player events ---------- */
 const EVENT_FIELDS = {
+    // flac: the players still read it (their test files); the service gives them AAC only
     open: (e, v) => { oneOf(e, v, 'codec', ['flac', 'aac']); int(e, v, 'rate', 8000, 384000); int(e, v, 'channels', 1, 8); nullable(e, v, 'duration', () => num(e, v, 'duration', 0));
         if (v.video !== undefined && need(e, isObj(v.video), 'open.video must be an object')) { oneOf(e, v.video, 'codec', ['h264']); int(e, v.video, 'width', 16, 2048); int(e, v.video, 'height', 16, 2048); } },
     audio: (e, v) => { oneOf(e, v, 'state', ['open', 'busy', 'error']); nestr(e, v, 'device'); str(e, v, 'message', true); },
@@ -220,7 +222,7 @@ function sampleParams(cmd) {
         favorites: { kind: 'tracks', offset: 0, limit: 50 }, playlists: { offset: 0, limit: 50 },
         playlist: { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d' }, album: { albumId: 17927863 }, mix: { mixId: '0123456789abcdef0123456789abcd' },
         search: { query: 'daft punk' }, cover: { coverId: '24f52ab0-e7d6-414d-a650-20a4c686aa57' },
-        play: { tracks: [17927864, 17927865], index: 0 }, prefs: { quality: 'LOSSLESS' }, seek: { position: 42 }, log: { lines: 50 },
+        play: { tracks: [17927864, 17927865], index: 0 }, prefs: { quality: 'HIGH' }, seek: { position: 42 }, log: { lines: 50 },
     })[cmd] || {};
 }
 

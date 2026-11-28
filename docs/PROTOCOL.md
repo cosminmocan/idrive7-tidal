@@ -89,10 +89,10 @@ Text is as TIDAL sends it (UTF-8). Converting it for the car's fonts is the app'
 | `login` | `logged-out`, `login-pending` or `logged-in` |
 | `loginPending` | while `login-pending`: `{url, userCode, expiresAt}` (`expiresAt` in ms since 1970), so the app shows the same code again after it restarts; otherwise null |
 | `loginError` | why the last login ended without logging in: `login-expired` (the code ran out) or `login-denied` (refused on the phone); null once a login starts or succeeds |
-| `prefs.quality` | `HIGH` by default (version 1: TIDAL's QR login gets AAC 320 at most) |
+| `prefs.quality` | always `HIGH` (AAC 320: TIDAL's QR login gets nothing better, and FLAC was dropped, WORKPLAN.md F0) |
 | `player.state` | `idle`, `loading`, `playing`, `paused`, `buffering` or `error`; with `error`, `player.error` names it: a control-socket code (section 1), or a player code (`input`, `decode`, `audio`, `internal`, section 2). The app has a message for each |
 | `player.track` | the track playing, or null; the service looks it up when it does not know it from a list (after a restart) |
-| `player.quality` | what TIDAL granted for this track, which can be lower than `prefs.quality` |
+| `player.quality` | what TIDAL granted for this track: `HIGH`, or null while not known yet |
 | `player.video` | while a video plays and its picture is there: `{file, width, height}`, the frame file the app gives to the renderer (`/dev/shm/mgu-video-cmocan-tidal`) and the picture's size; else null or absent. The sound of a video plays whether or not the app shows the picture |
 | `prefs.videoHeight` | `480`, `720` or `1080` (absent on a service without video) |
 | `player.skipped` | the tracks of this queue passed over, newest last, each `{id, error}` (`not-available`, ...); `[]` when none. The app tells the user and greys them out |
@@ -355,8 +355,8 @@ paused track's next one starts paused. With nothing playing it is `bad-request`.
 #### `prefs`
 
 Without parameters it only reads. `videoHeight` is the picture's size asked from TIDAL: `480`, `720` (the default)
-or `1080`; it applies from the next video. For `quality`: `quality` is `HIGH` (the default) or `LOSSLESS`; a new quality applies from the next
-track. With TIDAL's QR login, `LOSSLESS` is granted as `HIGH` (`docs/live-check-results.md`).
+or `1080`; it applies from the next video. `quality` is `HIGH` only (AAC 320; FLAC was dropped, WORKPLAN.md F0):
+it stays accepted so an app that sends it keeps working, and any other value is `bad-request`.
 
 ```json request
 {"id": 23, "cmd": "prefs", "quality": "HIGH"}
@@ -403,7 +403,7 @@ bmw-test-apps; gapless playback is not a goal of version 1).
 | | |
 |---|---|
 | Started by | `service.js` as **root**; the player drops to `MGU_RUN_AS` with the groups `MGU_GROUPS` itself, before it reads a byte (Node cannot give a child extra groups). The car's sound plugin refuses root and the tools' internet uids (Emby in the car: `snd_pcm_open` "Operation not permitted" as uid 13101) |
-| stdin | the track's bytes as TIDAL serves them (FLAC, or AAC in MP4), from the first byte, read once, never seeked. End of input = the file is complete |
+| stdin | the track's bytes as TIDAL serves them (AAC in MP4; the player also reads FLAC, which its own tests use), from the first byte, read once, never seeked. End of input = the file is complete |
 | fd 3 | commands, one a line: `pause`, `resume`, `volume <0..1>`, `quit`. Unknown lines are ignored. **fd 3 closing means `quit`**: so a player never outlives a service that died. The service keeps fd 3 open for the player's whole life |
 | stdout | events, one a line: `MGU ` and a JSON object. Any other line is a log line |
 | stderr | log lines |
@@ -422,11 +422,11 @@ bmw-test-apps; gapless playback is not a goal of version 1).
 
 ### Events
 
-`open` once, when the input's format is known, before the first `tick`. `duration` is null when the input does
-not say.
+`open` once, when the input's format is known, before the first `tick`. `codec` is `aac` or `flac` (the service
+only gives it AAC). `duration` is null when the input does not say.
 
 ```json player-event
-{"ev": "open", "codec": "flac", "rate": 44100, "channels": 2, "duration": 320.0}
+{"ev": "open", "codec": "aac", "rate": 44100, "channels": 2, "duration": 320.0}
 ```
 
 `audio` when the sound device's state changes. `busy`: another player holds it; the player tries again every
@@ -528,10 +528,11 @@ rename) and has `"version": 1`; a file that does not parse or has another versio
 
 ### `prefs.json`
 
-What the `prefs` command set: `quality` (`HIGH` or `LOSSLESS`) and `videoHeight` (`480`, `720` or `1080`, the
+What the `prefs` command set: `quality` (`HIGH`) and `videoHeight` (`480`, `720` or `1080`, the
 picture size asked for a video). `videoHeight` may be missing (a file written before videos, or none yet): `720`
 then. Once a `prefs` command changes anything, both are written. A `videoHeight` that is not one of the three
-makes the file invalid (it is replaced by the default: `HIGH`, no `videoHeight`).
+makes the file invalid (it is replaced by the default: `HIGH`, no `videoHeight`). A file from before F0 may say
+`"quality": "LOSSLESS"`: it is read as `HIGH` and the rest of it (`videoHeight`) is kept.
 
 ```json state prefs
 {"version": 1, "quality": "HIGH"}
