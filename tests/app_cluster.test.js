@@ -752,7 +752,7 @@ test('K6c: a new track: the card at once, its bar moving, and its layer dropped 
         assert.strictEqual(c.r.accepted, 1, 'the connection stays');
         assert.strictEqual(c.r.open, 1);
         const lines = shortLines(c.w);
-        assert.ok(lines.some((l) => /^cluster: a new track: the card for 10 s$/.test(l)), lines.join('\n'));
+        assert.ok(lines.some((l) => /^cluster: the card is on \(for 10 s\)$/.test(l)), lines.join('\n'));
         assert.ok(lines.some((l) => /^cluster: the card is off \(its 10 s are up\)$/.test(l)), lines.join('\n'));
         assert.deepStrictEqual(c.w.logs.filter((l) => /^(warn|error)/.test(l)), []);
     } finally { await c.end(); }
@@ -789,7 +789,7 @@ test('K6c: the next track (a skip) shows it again for 10 s, and so does a video 
         await later(c.w, 1001);
         await waitFor(() => c.r.of('drop').length === 2, 1000, 'the second track\'s 10 s');
         await nextShown(c, playing(Object.assign({}, OTHER, { kind: 'video', duration: 0 })), 3);
-        assert.strictEqual(shortLines(c.w).filter((l) => /a new (track|video)/.test(l)).length, 3, 'one line per item');
+        assert.strictEqual(shortLines(c.w).filter((l) => /the card is on \(for 10 s\)/.test(l)).length, 3, 'one line per item shown');
     } finally { await c.end(); }
 });
 
@@ -1044,7 +1044,7 @@ test('the app: the card while its track plays on the speakers, for its 10 s; gon
         assert.strictEqual(r.of('layer').length, 4, 'not back while the same track plays on');
         svc.state.player = Object.assign({}, svc.state.player, { track: Object.assign({}, TRACK, { id: 4242, title: 'Aerodynamic' }) });
         await waitFor(() => r.of('layer').length === 5 && r.of('set').filter((o) => o.visible === 1).length === 5, 6000, 'back with the next track');
-        assert.ok(ctx.logs.some((l) => /cluster: a new track: the card for 10 s/.test(l)), 'its line in the log');
+        assert.ok(ctx.logs.some((l) => /cluster: the card is on \(for 10 s\)/.test(l)), 'its line in the log');
         // the app ends
         app.stop();
         await waitFor(() => r.open === 0, 3000, 'the connection to cluster-render closed with the app');

@@ -1,7 +1,8 @@
 'use strict';
 /**
  * cluster.js - the playing track on the instrument cluster: its cover, title, artist and a progress bar with the two
- * times on a card over the media widget in the right dial, while a track or video plays and our sound is on the speakers.
+ * times on a card over the media widget in the right dial, for SHOW_MS (10 s) when a track or video starts to play
+ * with our sound on the speakers; then the slot is the car's again (K6c, below).
  *
  * Why a card of our own: the cluster's media widget shows what BMW's media app fills in, and our sound comes in by
  * the CarLife input, so the widget has no title for it (docs/car-log.md, row 5). As aurelmarius' TVH Player does
@@ -10,14 +11,14 @@
  * class `overlay`, transparent around the card. The client is cluster-render's own (cluster_render_client.js,
  * MPL-2.0, copied unchanged), which speaks its protocol and connects again by itself.
  *
- *   createCluster({ log, Canvas, enabled(), player(), speakers(), stopped(), where(), request, decode, socketPath, tickMs })
+ *   createCluster({ log, Canvas, enabled(), player(), speakers(), stopped(), where(), request, decode, socketPath, tickMs, now })
  *       Canvas: the kit's pixel canvas (kit/canvas.js); player(): status.player; speakers(): audio.js state();
  *       request('cover', { coverId }) and decode(jpeg): as covers.js takes them; stopped(): the app has ended;
  *       where(): { pos, dur } in seconds, dur null while not known (progress.js at(): the position moved on by the
  *       app's clock between two status answers); without it the player's own position and duration.
- *       It runs itself (a look every half second): nothing else to call.
+ *       now(): the clock (Date.now; the tests' own). It runs itself (a look every half second): nothing else to call.
  *       -> { update(), close(), state() }     state(): { state: 'off' | 'idle' | 'missing' | 'waiting' | 'shown' |
- *                                             'closed' | a layer state of the renderer, detail }
+ *                                             'done' | 'backed-off' | 'closed' | a layer state of the renderer, detail }
  *   forApp(ctx, kit, { request, player, speakers, stopped, where })    the same for tidal.js: the setting, the kit's parts
  *   infoOf(player, speakers)    { title, artist, coverId } when the card is due, else null
  *   render(info, Canvas)        the card's picture for { title, artist, cover: { w, h, d } | null, position, duration }
@@ -27,11 +28,32 @@
  *   PLACE                       where everything is (to adjust after a look in the car)
  *   STRIP                       the part of the card that changes with the position (card pixels)
  *   STEP_MS                     the bar and the elapsed time are sent at most once in this long
+ *   SHOW_MS                     how long the card is up when a track or video starts (10 s)
  *
- * The card is there while the player's state is playing, loading or buffering (as the speakers are wanted, audio.js:
+ * The card is due while the player's state is playing, loading or buffering (as the speakers are wanted, audio.js:
  * no blink between two tracks) and audio.js says the speakers are ours (connected, not lost, not taken, not held).
  * Otherwise its layer is dropped, so the car's own widget shows again: pause, stop, an error, the car or another app
  * taking the speakers, the setting off; the connection closes with the app, and the layer goes with it.
+ *
+ * Brief, and backing off (K6c, the owner 2026-11-29: "the app keeps spamming its own card, because of that I cannot
+ * call using the steering wheel"). While our layer is on the panel, cluster-render takes the stock media widget's slot
+ * (0x200) off the cluster, and with it BMW's phone card and call list. Until the car says which widget the driver
+ * chose (K6a), the card is up only briefly:
+ *   - a new item (another track or video id, a skip included; a track and a video are two id spaces; the same item
+ *     again after a stop): the card for SHOW_MS from the moment it is due, with its bar (K6b); then the layer is
+ *     dropped ('done') and the slot is the car's;
+ *   - not brought back by the bar moving, a seek, buffering, or a play after a pause: a pause drops the card as ever,
+ *     and a play within the item's SHOW_MS brings it back for what is left of them, after them not at all;
+ *   - the car wants the slot: the layer is dropped at once and the card stays off ('backed-off') until the next item.
+ *     Counted as that: the `panel` target locked (a reason with "lock": 'waiting (slot locked)' in the car's log of
+ *     2026-11-28), held by another (a holder other than none, us or cmocan_tidal; 'lingering' for another too), or no
+ *     longer 'shown' after it had been shown for our layer; our layer 'suspended', its reason locked, or 'waiting'
+ *     after it had been 'shown'. Not counted: 'idle' and 'acquiring' before the panel is ours, 'lingering, held by
+ *     us' after our own drop (the layer is gone by then), other targets, other layers;
+ *   - the setting "Show the track on the instrument cluster" off: nothing at all, as before (on again within an
+ *     item's SHOW_MS: the rest of them; it does not undo a backing off);
+ *   - one line in the log at each step: the card on (for how long), off (its 10 s are up), the car wanting the panel
+ *     (and why), off for a pause or the speakers. While it is off nothing is sent and no socket is looked for.
  * Without cluster-render (its socket is not there) nothing is done but one log line; the socket is looked for again
  * every half minute while a track plays. Nothing here waits for the renderer and nothing it sends can throw (R1).
  *
@@ -80,6 +102,7 @@ const REFUSED_MS = 60000;       // the renderer refused the layer: asked again a
 const SILENT_MS = 10000;        // no hello for this long: one log line
 const MAX_SAID = 8;             // log lines about the renderer in one run of the app
 const STEP_MS = 900;            // the bar and the elapsed time: sent at most this often (two looks of TICK_MS: once a second)
+const SHOW_MS = 10000;          // K6c: the card is up this long when a track or video starts, then the slot is the car's
 const JUMP_S = 1.5;             // the position this far from where the clock would have it: a seek, shown at the next look
 const MAX_S = 359999;           // the longest time written (5999:59)
 
@@ -212,15 +235,25 @@ class Guarded extends ClusterRender {
     }
 }
 
+/** which item plays: a track and a video with the same id are two (TIDAL's id spaces are separate) */
+const itemOf = (t) => (t.kind === 'video' ? 'video:' : 'track:') + (t.id !== undefined && t.id !== null ? String(t.id) : String(t.title));
+/** a holder of the panel that is neither nobody nor us */
+const otherHolder = (h) => typeof h === 'string' && h !== '' && !/^(none|us|cmocan_tidal)$/.test(h);
+const LOCKED = /lock/i;
+
 const short = (v, n) => (typeof v === 'string' ? v : v == null ? '' : typeof v === 'number' ? String(v) : '?').replace(/[^\x20-\x7e]/g, ' ').slice(0, n || 60);
 
 function createCluster(o) {
     const log = o.log || { info() {}, warn() {} };
     const sockPath = o.socketPath || DEFAULT_PATH;
+    const now = typeof o.now === 'function' ? o.now : Date.now;
     const QUIET = { info() {}, warn() {} };          // the screen's covers.js already says why a cover did not come
     let cr = null, layer = 0, key = null, shown = false, closed = false, timer = null;
     let drawn = null, sent = null, sentPos = 0, sentAt = 0;      // the card as sent, and the bar on it: what, where, when
     let st = { state: 'off', detail: '' }, missingAt = 0, refusedUntil = 0, askedAt = 0;
+    // K6c: the item given its SHOW_MS, until when, and its phase: 'brief' (the card may be up), 'done' (its time is
+    // up), 'backed' (the car wanted the slot); the panel and our layer seen 'shown' since the layer was made
+    let item = null, until = 0, phase = null, backedWhy = '', panelShown = false, layerShown = false;
     const said = {};
     let saidN = 0;
     /** a line about the renderer: each one once, and only a few in all (a broken renderer must not fill the log) */
@@ -251,9 +284,9 @@ function createCluster(o) {
 
     function client() {
         if (cr) return cr;
-        if (missingAt && Date.now() - missingAt < MISSING_MS) return null;
+        if (missingAt && now() - missingAt < MISSING_MS) return null;
         if (!fs.existsSync(sockPath)) {
-            missingAt = Date.now();
+            missingAt = now();
             st = { state: 'missing', detail: 'cluster-render is not installed' };
             once('info', 'cluster-render is not installed (no ' + sockPath + '): the track is not shown on the instrument cluster');
             return null;
@@ -265,16 +298,24 @@ function createCluster(o) {
             const s = short(state, 24) || '?', why = short(reason, 80);
             st = { state: s, detail: why };
             once('info', 'the card is ' + s + (why ? ' (' + why + ')' : ''));
+            // the renderer took our shown layer back, or it waits for a locked slot: the car wants it
+            if (state === 'shown') layerShown = true;
+            else if (state === 'suspended' || LOCKED.test(why) || (layerShown && state === 'waiting')) backOff(s, '', why);
         });
         c.on('target', (name, state, holder, reason) => {
             if (name === 'panel' && state !== 'shown') once('info', 'the panel is ' + short(state, 24) + (holder ? ', held by ' + short(holder, 24) : '') + (reason ? ' (' + short(reason, 80) + ')' : ''));
+            if (name !== 'panel' || !layer) return;
+            // the panel locked, held by another, or no longer shown for us while our layer is on it: the car wants it
+            const other = otherHolder(holder);
+            if (state === 'shown' && !other) panelShown = true;
+            else if (other || LOCKED.test(short(reason, 80)) || panelShown) backOff(short(state, 24) || '?', other ? short(holder, 24) : '', short(reason, 80));
         });
         c.on('refused', (op, ref, reason) => {
             once('warn', 'cluster-render refused ' + short(op, 16) + ': ' + short(reason, 80));
             // the layer itself refused (no panel on this car, too many layers): let go, and asked again later
-            if (op === 'layer' && layer && ref === layer) { forget(); refusedUntil = Date.now() + REFUSED_MS; st = { state: 'error', detail: 'refused: ' + short(reason, 80) }; }
+            if (op === 'layer' && layer && ref === layer) { forget(); refusedUntil = now() + REFUSED_MS; st = { state: 'error', detail: 'refused: ' + short(reason, 80) }; }
         });
-        c.on('disconnected', () => { if (layer) st = { state: 'waiting', detail: 'cluster-render is starting again' }; });
+        c.on('disconnected', () => { panelShown = false; layerShown = false; if (layer) st = { state: 'waiting', detail: 'cluster-render is starting again' }; });
         c.connect();
         cr = c;
         return cr;
@@ -284,8 +325,17 @@ function createCluster(o) {
     function forget() {
         if (!layer) return;
         const ref = layer;
-        layer = 0; key = null; shown = false; drawn = null;
+        layer = 0; key = null; shown = false; drawn = null; panelShown = false; layerShown = false;
         try { cr.drop(ref); } catch (e) { /* gone already */ }
+    }
+    /** K6c: the car wants the slot: our layer dropped at once, and not asked for again until the next item */
+    function backOff(state, holder, reason) {
+        if (!layer || phase !== 'brief') return;
+        forget();
+        phase = 'backed';
+        backedWhy = (state + (holder ? ' by ' + holder : '') + (LOCKED.test(reason) ? ', slot locked' : reason ? ', ' + reason : '')).slice(0, 20);
+        st = { state: 'backed-off', detail: 'the car wants the panel: ' + backedWhy };
+        log.info('cluster: the car wants the panel (' + backedWhy + '): off till the next track');
     }
     function hide(why) {
         if (!layer) return;
@@ -299,19 +349,37 @@ function createCluster(o) {
         if (!o.Canvas) { st = { state: 'off', detail: 'no canvas' }; return; }
         if (!o.enabled()) { hide('the setting'); st = { state: 'off', detail: 'off in the settings' }; return; }
         const pl = o.player(), i = infoOf(pl, o.speakers());
-        if (!i) { hide('nothing of ours plays on the speakers'); st = { state: 'idle', detail: 'nothing of ours plays on the speakers' }; return; }
-        if (Date.now() < refusedUntil) return;
+        if (!i) {
+            hide('nothing of ours plays on the speakers'); st = { state: 'idle', detail: 'nothing of ours plays on the speakers' };
+            if (!pl || typeof pl !== 'object' || !pl.track) item = null;     // stopped: the same item played again is new
+            return;
+        }
+        // K6c: a new item gets its SHOW_MS; after them, or once the car wanted the slot, the card stays off until the next
+        const id = itemOf(pl.track);
+        if (id !== item) {
+            item = id; until = now() + SHOW_MS; phase = 'brief';
+        }
+        if (phase === 'backed') { st = { state: 'backed-off', detail: 'the car wants the panel: ' + backedWhy }; return; }
+        if (phase === 'done' || now() >= until) {
+            if (phase === 'brief') {
+                phase = 'done';
+                if (layer) { forget(); log.info('cluster: the card is off (its ' + SHOW_MS / 1000 + ' s are up)'); }
+            }
+            st = { state: 'done', detail: 'shown for ' + SHOW_MS / 1000 + ' s at the start, the slot is the car\'s' };
+            return;
+        }
+        if (now() < refusedUntil) return;
         const c = client();
         if (!c) return;
         if (!layer) {
             const p = PLACE.card;
             layer = c.image({ target: 'panel', klass: 'overlay', x: p.x, y: p.y, w: p.w, h: p.h, iw: p.w, ih: p.h, visible: 0 });
-            if (!layer) { refusedUntil = Date.now() + REFUSED_MS; once('warn', 'the card does not fit the panel'); return; }
-            key = null; shown = false; drawn = null; askedAt = Date.now();
+            if (!layer) { refusedUntil = now() + REFUSED_MS; once('warn', 'the card does not fit the panel'); return; }
+            key = null; shown = false; drawn = null; askedAt = now();
             st = { state: 'waiting', detail: 'asking cluster-render for the panel' };
         }
         const cover = coverOf(i.coverId);
-        const at = whereOf(pl), pr = progressOf(at.pos, at.dur), t = Date.now();
+        const at = whereOf(pl), pr = progressOf(at.pos, at.dur), t = now();
         const k = [i.title, i.artist, i.coverId || '', cover ? 1 : 0, pr.known ? pr.total : '-'].join('\u0000');
         if (k !== key || !drawn) {
             // another track, its cover come, its duration known: the whole card, with the bar where the track is
@@ -328,8 +396,8 @@ function createCluster(o) {
             }
         }
         // made hidden, shown once the renderer is there: its pixels go first (the client sends them with the hello)
-        if (!shown && c.ready) { c.set(layer, { visible: 1 }); shown = true; log.info('cluster: the card is on'); }
-        if (!shown && Date.now() - askedAt > SILENT_MS) once('info', 'cluster-render does not answer: no card yet');
+        if (!shown && c.ready) { c.set(layer, { visible: 1 }); shown = true; log.info('cluster: the card is on (for ' + Math.ceil((until - now()) / 1000) + ' s)'); }
+        if (!shown && now() - askedAt > SILENT_MS) once('info', 'cluster-render does not answer: no card yet');
     }
     function update() {
         if (closed) return;
@@ -355,7 +423,7 @@ function createCluster(o) {
 /** for tidal.js: the setting "cluster", the kit's canvas and JPEG decoder; ends with the app */
 function forApp(ctx, kit, x) {
     const c = createCluster({
-        log: ctx.log, Canvas: kit.Canvas, decode: kit.decodeJpeg, socketPath: kit.clusterSocket, tickMs: kit.clusterTickMs,
+        log: ctx.log, Canvas: kit.Canvas, decode: kit.decodeJpeg, socketPath: kit.clusterSocket, tickMs: kit.clusterTickMs, now: kit.clusterNow,
         enabled: () => ctx.settings.get('cluster') !== false,
         request: x.request, player: x.player, speakers: x.speakers, stopped: x.stopped, where: x.where,
     });
@@ -363,4 +431,4 @@ function forApp(ctx, kit, x) {
     return c;
 }
 
-module.exports = { createCluster: createCluster, forApp: forApp, infoOf: infoOf, render: render, progressOf: progressOf, PLACE: PLACE, STRIP: STRIP, STEP_MS: STEP_MS };
+module.exports = { createCluster: createCluster, forApp: forApp, infoOf: infoOf, render: render, progressOf: progressOf, PLACE: PLACE, STRIP: STRIP, STEP_MS: STEP_MS, SHOW_MS: SHOW_MS };
