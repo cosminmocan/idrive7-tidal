@@ -1,7 +1,12 @@
 'use strict';
 /**
- * library.js - favourites, playlists, albums, mixes and search (tidalapi 0.9.0 user.py Favorites, playlist.py,
- * album.py, mix.py, session.py search and mixes), mapped to the objects of docs/PROTOCOL.md ("Objects").
+ * library.js - favourites, playlists, albums, mixes, search and an artist's tracks (tidalapi 0.9.0 user.py Favorites,
+ * playlist.py, album.py, mix.py, artist.py, session.py search and mixes), mapped to the objects of docs/PROTOCOL.md
+ * ("Objects").
+ *
+ * Search (task S3) asks for one kind a request: tracks, albums, artists, playlists or videos (TIDAL's `types`: one of
+ * TRACKS, ALBUMS, ARTISTS, PLAYLISTS, VIDEOS; its answer has a section of that name with items and
+ * totalNumberOfItems). An artist's tracks are its top tracks (artists/<id>/toptracks).
  *
  * Videos (contract 4): favourite videos (users/<id>/favorites/videos), and the videos among a playlist's items
  * (playlists/<uuid>/items, tidalapi playlist.py items(): each { item, type: 'track' | 'video' }) and a mix page's
@@ -87,6 +92,12 @@ function wrapped(w) { return isObj(w) ? media(w.item, w.type) : null; }
 function album(a) {
     if (!isObj(a) || !posInt(a.id)) return null;
     return { id: a.id, title: titleOf(a), artists: artistsOf(a), coverId: text(a.cover) || null, numberOfTracks: countOf(a.numberOfTracks) };
+}
+
+/** an artist (tidalapi artist.py): its picture's id is a cover id (resources.tidal.com/images, 320 x 320 exists) */
+function artist(a) {
+    if (!isObj(a) || !posInt(a.id) || !text(a.name)) return null;
+    return { id: a.id, name: text(a.name), coverId: text(a.picture) || null };
 }
 
 function playlist(p) {
@@ -247,16 +258,28 @@ function createLibrary(ctx, api, o) {
         });
     }
 
-    function search(query, offset, limit) {
-        if (typeof query !== 'string' || !query.trim() || query.length > 200) return bad('query must be 1 to 200 characters');
+    /** the artist's top tracks (tidalapi artist.py get_top_tracks: GET artists/<id>/toptracks); 404: not-found */
+    function artistTracks(artistId, offset, limit) {
+        if (!posInt(artistId)) return bad('bad artist id');
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
-        return needLogin() || paged('search', { query: query, types: 'TRACKS' }, pg,
-            (json) => (isObj(json.tracks) ? plain(json.tracks) : { items: [] }), track);
+        return needLogin() || paged('artists/' + artistId + '/toptracks', {}, pg, plain, track);
+    }
+
+    // kind -> TIDAL's type (also the answer's section, in lower case) and the item's mapping
+    const SEARCH = { tracks: track, albums: album, artists: artist, playlists: playlist, videos: video };
+    function search(query, offset, limit, kind) {
+        if (typeof query !== 'string' || !query.trim() || query.length > 200) return bad('query must be 1 to 200 characters');
+        const k = kind === undefined ? 'tracks' : kind;
+        if (typeof k !== 'string' || !SEARCH.hasOwnProperty(k)) return bad('kind must be tracks, albums, artists, playlists or videos');
+        const pg = paging(offset, limit);
+        if (!pg) return bad('offset or limit out of range');
+        return needLogin() || paged('search', { query: query, types: k.toUpperCase() }, pg,
+            (json) => (isObj(json[k]) ? plain(json[k]) : { items: [] }), SEARCH[k]);
     }
 
     return { favorites: favorites, playlists: playlists, playlist: playlistTracks, album: albumTracks, mixes: mixes, mix: mixTracks, track: oneTrack,
-        video: oneVideo, search: search };
+        video: oneVideo, search: search, artist: artistTracks };
 }
 
-module.exports = { createLibrary: createLibrary, mapTrack: track, mapVideo: video, mapMedia: media, mapAlbum: album, mapPlaylist: playlist, mapMix: mix };
+module.exports = { createLibrary: createLibrary, mapTrack: track, mapVideo: video, mapMedia: media, mapAlbum: album, mapPlaylist: playlist, mapMix: mix, mapArtist: artist };

@@ -5,7 +5,8 @@
  *   createFakeTidal(cfg)(opts)   a createTidal: (opts { netx, sessionFile, coverDir }) -> the tidal module's object.
  *                                cfg (the test's knobs, may be changed while the test runs):
  *                                  library: { favorites: { tracks: [], albums: [], videos: [] }, playlists: [], playlist: { <uuid>: [] },
- *                                             album: { <id>: [] }, mixes: [], mix: { <id>: [] }, search: [],
+ *                                             album: { <id>: [] }, mixes: [], mix: { <id>: [] }, search: [] (tracks) or { <kind>: [] },
+ *                                             artist: { <id>: [] } (an artist's tracks),
  *                                             tracks: { <id>: track } (what track(id) finds), videos: { <id>: video } (video(id)) }
  *                                  login: ['pending', 'authorized'] (the poll answers in turn; the last one repeats;
  *                                         after loginCancel() the poll answers 'expired', as the real one)
@@ -140,7 +141,17 @@ function createFakeTidal(cfg) {
                 if (a.error) throw err(a.error, a.retryAfter ? { retryAfter: a.retryAfter } : {});
                 return a;
             }),
-            search: (q, offset, limit) => call('search', [q, offset, limit], () => { needLogin(); needNet(); return page(lib().search, offset, limit); }),
+            // library.search: a list (the tracks) or { tracks, albums, artists, playlists, videos }
+            search: (q, offset, limit, kind) => call('search', [q, offset, limit, kind], () => {
+                needLogin(); needNet();
+                const all = lib().search;
+                return page(Array.isArray(all) || !all ? (kind === 'tracks' || kind === undefined ? all : []) : all[kind], offset, limit);
+            }),
+            artist: (id, offset, limit) => call('artist', [id, offset, limit], () => {
+                needLogin(); needNet();
+                const l = (lib().artist || {})[id]; if (!l) throw err('not-found');
+                return page(l, offset, limit);
+            }),
             streamUrl: (id, quality) => call('streamUrl', [id, quality], () => {
                 needLogin(); needNet();
                 streamCalls[id] = (streamCalls[id] || 0) + 1;

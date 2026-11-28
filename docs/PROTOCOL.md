@@ -27,7 +27,7 @@ A change to the contract changes this document, the validator and the test toget
 ### Requests
 
 `{"id": <integer ≥ 1>, "cmd": "<command>", ...parameters}`. Paged commands take `offset` (≥ 0, default 0) and
-`limit` (1 to 100, default 50): `favorites`, `playlists`, `playlist`, `album`, `mixes`, `mix`, `search`. Their answers
+`limit` (1 to 100, default 50): `favorites`, `playlists`, `playlist`, `album`, `mixes`, `mix`, `search`, `artist`. Their answers
 carry `total` when it is known.
 
 ### Answers
@@ -55,6 +55,7 @@ at all gets `{"id": null, "ok": false, "error": "bad-request"}`.
 | track or video | `kind` (`track` or `video`; absent means track), `id` (integer), `title`, `artists` (list of names), `album` (`{id, title}` or null), `coverId` (string or null), `duration` (whole seconds), `streamReady` (false: cannot be played), `explicit` |
 | album | `id`, `title`, `artists`, `coverId`, `numberOfTracks` |
 | playlist | `uuid`, `title`, `numberOfTracks`, `coverId` |
+| artist | `id` (integer), `name`, `coverId` (the artist's picture; string or null) |
 | mix | `id` (string), `title`, `subTitle` (optional), `coverId` |
 
 A **video** (a music video) is an item of the same shape with `kind: "video"`, `album` null and `coverId` its
@@ -240,11 +241,38 @@ answer is `offline`:
 
 #### `search`
 
-Tracks only. `query` is 1 to 200 characters. The app blocks typing while the car moves (rule R9); the service
-does not check speed.
+`query` is 1 to 200 characters. `kind` says what is searched for: `tracks` (the default when it is absent),
+`albums`, `artists`, `playlists` or `videos`. One kind a request; the answer's `items` are that kind's objects (tracks:
+track objects; videos: the same with `kind: "video"`; albums, artists, playlists: theirs), paged as every list, with
+`total` for that kind. The app asks as the user types (once the typing rests for a moment) and for the kind it
+shows; it searches while the car moves too (the owner's decision, 2026-11-28; the service never checked speed).
 
 ```json request
 {"id": 14, "cmd": "search", "query": "daft punk", "offset": 0, "limit": 50}
+```
+
+```json request
+{"id": 28, "cmd": "search", "query": "daft punk", "kind": "artists", "offset": 0, "limit": 50}
+```
+
+```json answer search
+{"id": 28, "ok": true, "total": 1, "items": [{"id": 8847, "name": "Daft Punk", "coverId": "3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10"}]}
+```
+
+```json answer search
+{"id": 29, "ok": true, "total": 1, "items": [
+  {"id": 17927863, "title": "Discovery", "artists": ["Daft Punk"], "coverId": "24f52ab0-e7d6-414d-a650-20a4c686aa57", "numberOfTracks": 14}]}
+```
+
+```json answer search
+{"id": 30, "ok": true, "total": 1, "items": [
+  {"uuid": "36ea71a8-445e-41a4-82ab-6628c581535d", "title": "Road trip", "numberOfTracks": 42, "coverId": null}]}
+```
+
+```json answer search
+{"id": 31, "ok": true, "total": 1, "items": [
+  {"kind": "video", "id": 143792065, "title": "Around the World", "artists": ["Daft Punk"], "album": null,
+   "coverId": "a1b2c3d4-0000-4000-8000-000000000001", "duration": 175, "streamReady": true, "explicit": false}]}
 ```
 
 ```json answer search
@@ -255,6 +283,21 @@ does not check speed.
 
 ```json answer search
 {"id": 15, "ok": false, "error": "rate-limited", "retryAfter": 30, "message": "429 from api.tidal.com"}
+```
+
+#### `artist`
+
+An artist's tracks (TIDAL's "top tracks" of the artist, most played first), for an artist found by `search`. Track
+objects, paged; `not-found` when TIDAL has no such artist.
+
+```json request
+{"id": 32, "cmd": "artist", "artistId": 8847, "offset": 0, "limit": 50}
+```
+
+```json answer artist
+{"id": 32, "ok": true, "total": 1, "items": [
+  {"id": 17927864, "title": "One More Time", "artists": ["Daft Punk"], "album": {"id": 17927863, "title": "Discovery"},
+   "coverId": "24f52ab0-e7d6-414d-a650-20a4c686aa57", "duration": 320, "streamReady": true, "explicit": false}]}
 ```
 
 #### `cover`

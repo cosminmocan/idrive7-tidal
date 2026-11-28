@@ -21,6 +21,7 @@ const ALBUM = { id: 17927863, title: 'Discovery', artists: ['Daft Punk'], coverI
 const PLAYLIST = { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', title: 'Road trip', numberOfTracks: 42, coverId: null };
 const VIDEO = { kind: 'video', id: 143792065, title: 'Around the World', artists: ['Daft Punk'], album: null,
     coverId: 'a1b2c3d4-0000-4000-8000-000000000001', duration: 175, streamReady: true, explicit: false };
+const ARTIST = { id: 8847, name: 'Daft Punk', coverId: '3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10' };
 const MIX = { id: '0123456789abcdef0123456789abcd', title: 'My Mix 1', subTitle: 'Daft Punk', coverId: null };
 // the smallest valid JPEG header bytes, base64: enough for a contract test, not a real picture
 const COVER = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==';
@@ -46,7 +47,8 @@ function cannedAnswer(svc, r) {
         case 'favorites': return items(r.kind === 'albums' ? [ALBUM] : r.kind === 'videos' ? [VIDEO] : [TRACK]);
         case 'playlists': return items([PLAYLIST]);
         case 'mixes': return items([MIX]);
-        case 'playlist': case 'album': case 'mix': case 'search': return items([TRACK]);
+        case 'search': return items([({ albums: ALBUM, artists: ARTIST, playlists: PLAYLIST, videos: VIDEO })[r.kind] || TRACK]);
+        case 'playlist': case 'album': case 'mix': case 'artist': return items([TRACK]);
         case 'cover': return ok({ mime: 'image/jpeg', data: COVER });
         case 'seek':
             if (svc.state.player.state === 'idle' || !svc.state.player.track) return { id: r.id, ok: false, error: 'bad-request', message: 'nothing is playing' };
@@ -106,4 +108,4 @@ function createFakeService(opts) {
     });
 }
 
-module.exports = { createFakeService: createFakeService, defaultState: defaultState, TRACK: TRACK, VIDEO: VIDEO };
+module.exports = { createFakeService: createFakeService, defaultState: defaultState, TRACK: TRACK, VIDEO: VIDEO, ALBUM: ALBUM, PLAYLIST: PLAYLIST, ARTIST: ARTIST };

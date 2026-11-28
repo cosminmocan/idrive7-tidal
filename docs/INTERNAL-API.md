@@ -82,7 +82,9 @@ tidal.mixes(offset, limit)                // paged as the others (the module pag
 tidal.mix(mixId, offset, limit)           //    TIDAL does not), total always given
 tidal.track(trackId)                      // -> Promise<track>: one track by id (contract object), for "now playing"
                                           //    after a restart; rejects with not-found
-tidal.search(query, offset, limit)        // tracks only
+tidal.search(query, offset, limit, kind)  // kind 'tracks' (also when absent) | 'albums' | 'artists' | 'playlists' | 'videos':
+                                          //    that kind's objects; any other kind rejects with bad-request
+tidal.artist(artistId, offset, limit)     // the artist's top tracks -> Promise<{ items: tracks, total }>; not-found
 
 tidal.streamUrl(trackId, quality)         // quality 'LOSSLESS' | 'HIGH' -> Promise<{ url, codec: 'flac' | 'aac', quality }>
                                           //    falls back LOSSLESS -> HIGH; 'quality' is what TIDAL granted
