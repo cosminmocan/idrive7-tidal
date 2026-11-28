@@ -52,12 +52,12 @@ test('MGU_GAIN_DB absent and "0": the sound byte for byte as without it (the 48 
             rs.forEach((x, i) => assertSame(x.wav, ref.wav, name + ' with ' + ['0', '-0.00'][i]));
         })))), T);
 
-test('MGU_GAIN_DB=+6 doubles the tone (x1.995): every sample the reference\'s times 10^(6/20); its peak from 0.5 to about 1.0, not past it', () =>
+test('MGU_GAIN_DB=+6 doubles the tone (x1.995): every sample the reference\'s times 10^(6/20); its peak from -9 dBFS to -3 dBFS', () =>
     reference('tone1k_5s_48k.flac').then((ref) => playWith('tone1k_5s_48k.flac', { MGU_GAIN_DB: '6' }).then((x) => {
         const g = dbToGain(6);
         assertScaled(x.wav, ref.wav, g, '+6 dB');
         const p0 = P.peak(P.channel(ref.wav, 0, 48000, 48000)), p1 = P.peak(P.channel(x.wav, 0, 48000, 48000));
-        assert.ok(p0 > 0.47 && p0 < 0.51, 'the tone peaks at -6 dBFS: ' + p0);
+        assert.ok(p0 > 0.33 && p0 < 0.38, 'the 48 kHz fixture peaks at -9 dBFS (as player_decode.test.js says): ' + p0);
         assert.ok(Math.abs(p1 / p0 - g) < 0.005, 'the peak x' + g.toFixed(3) + ': ' + p0 + ' -> ' + p1);
         assert.ok(/gain/i.test(x.stderr) && /6\.00 dB/.test(x.stderr), 'logged: ' + x.stderr);
     })), T);
@@ -75,7 +75,7 @@ test('MGU_GAIN_DB on AAC at 44.1 kHz (resampled): -6 dB is the reference times 0
         assertScaled(x.wav, ref.wav, dbToGain(-6), 'AAC -6 dB');
     })), T);
 
-test('MGU_GAIN_DB=+12 (the most) on a -6 dBFS tone: held at full scale, never wrapped round: every sample has the reference\'s sign, the peaks at 32767 / -32768', () =>
+test('MGU_GAIN_DB=+12 (the most) on a -9 dBFS tone: held at full scale, never wrapped round: every sample has the reference\'s sign, the peaks at 32767 / -32768', () =>
     reference('tone1k_5s_48k.flac').then((ref) => playWith('tone1k_5s_48k.flac', { MGU_GAIN_DB: '+12' }).then((x) => {
         const a = x.wav.data, b = ref.wav.data, g = dbToGain(12);
         assert.strictEqual(x.wav.frames, ref.wav.frames);

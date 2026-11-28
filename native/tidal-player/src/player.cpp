@@ -3,7 +3,7 @@
  * as 48 kHz stereo S16 into SmartXbar's CarLife input. The contract is docs/PROTOCOL.md, section 2.
  *
  * Adapted from aurelmarius' tvh-player (github.com/aurelmarius/bmw-apps native/tvh-player/src/player.cpp, 0976d16,
- * GPL-3.0-or-later), music only: no picture, no MPEG-TS, no subtitles, no gain or compressor. Kept: the event format
+ * GPL-3.0-or-later), music only: no picture, no MPEG-TS, no subtitles, no compressor (a plain gain: MGU_GAIN_DB). Kept: the event format
  * (MGU {json} on stdout), the control line on fd 3, the stereo mix-down, the WAV and null outputs, libasound opened at
  * run time with the device non-blocking (and uxplay-mgu's audio/mgu_audio.cpp), the root drop, the 2.5 s end.
  * Changed: FLAC and AAC (mov, flac, aac demuxers), always resampled to 48 kHz (libswresample: the car's input is
@@ -30,11 +30,15 @@
  *                   its first byte; the sound before the position is decoded and thrown away as fast as the input
  *                   arrives (never queued, played or paced), so what plays is sample for sample what a player started
  *                   at 0 plays from there. The clock and the ticks start at the position. Past the end: end at once
+ * MGU_GAIN_DB       even volume (F4): a gain in dB, -30..+12 (default 0), on every decoded sample before the resampler
+ *                   and the volume, a sample it would take past full scale held at full scale (no wrap-round). 0 or
+ *                   absent: the sound untouched. Not a number, or outside the range: logged, 0 dB
  * MGU_ALSA_US       the ALSA buffer in us (default 64000: smartx's 3 periods of 1024 frames)
  * MGU_RUN_AS        the user to become (a name or a number); as root without it the player refuses to run
  * MGU_GROUPS        its groups (default mgu_alsa,audio); a group the system does not have is skipped and logged
  */
 #include <dlfcn.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -485,6 +489,54 @@ private:
     bool busy_ = false;
 };
 
+/* ---------- MGU_GAIN_DB: even volume (F4) ---------- */
+/* the decoded sound times g_gain before the resampler (so a seek's thrown-away part and the volume come after it),
+ * each sample held within full scale: a gain that would take it past is no wrap-round, it stays at +-1.0. Without
+ * MGU_GAIN_DB, or 0 dB, nothing is touched: the sound is byte for byte what it was before. */
+float g_gain = 1.0f;
+bool g_gain_on = false;
+const double kGainMinDb = -30, kGainMaxDb = 12;
+
+/* MGU_GAIN_DB's text: [+-]digits[.digits] (no exponent, hex, inf or nan, no spaces), -30..+12; false: not understood */
+bool parse_gain_db(const char *v, double *db) {
+    const char *p = v;
+    if (*p == '+' || *p == '-') p++;
+    if (!isdigit((unsigned char) *p)) return false;
+    while (isdigit((unsigned char) *p)) p++;
+    if (*p == '.') {
+        p++;
+        if (!isdigit((unsigned char) *p)) return false;
+        while (isdigit((unsigned char) *p)) p++;
+    }
+    if (*p) return false;
+    const double d = strtod(v, nullptr);   /* the C locale: the decimal point is '.' */
+    if (!(d >= kGainMinDb && d <= kGainMaxDb)) return false;
+    *db = d;
+    return true;
+}
+
+/* from the environment, before decoding starts; a bad value is logged and is 0 dB */
+void read_gain() {
+    const char *v = getenv("MGU_GAIN_DB");
+    if (!v) return;
+    double db = 0;
+    if (!parse_gain_db(v, &db)) { logf("MGU_GAIN_DB %s not understood (a number of dB, -30 to +12): 0 dB", v); return; }
+    if (db == 0) return;
+    g_gain = (float) pow(10.0, db / 20.0);
+    g_gain_on = true;
+    logf("gain: %.2f dB (x%.4f), held within full scale", db, g_gain);
+}
+
+/* the gain on one decoded frame's interleaved stereo float */
+void apply_gain(std::vector<float> *lr) {
+    if (!g_gain_on) return;
+    for (float &x : *lr) {
+        x *= g_gain;
+        if (x > 1.0f) x = 1.0f;
+        else if (x < -1.0f) x = -1.0f;
+    }
+}
+
 std::atomic<int> g_volume_milli(1000);
 std::atomic<bool> g_out_done(false);
 std::atomic<unsigned long long> g_written(0);   /* the track's frames given to the device, counted from its start */
@@ -779,6 +831,7 @@ void decode() {
                 if (r < 0) { if (++errors <= 5) logf("decode: %s", averr(r).c_str()); return true; }
                 if (fr->nb_samples > 0 && fr->sample_rate >= 8000 && fr->sample_rate <= 384000) {
                     to_stereo(fr, &lr);
+                    apply_gain(&lr);
                     frames++;
                     if (!rs.put(lr.data(), fr->nb_samples, fr->sample_rate)) { av_frame_unref(fr); return false; }
                 }
@@ -996,6 +1049,7 @@ int main(int argc, char **argv) {
             if (ms > 0) logf("starting at %.3f s: the sound before it is thrown away", (double) g_start_frames / kRate);
         } else logf("MGU_START_MS %s not understood: starting at 0", sm);
     }
+    read_gain();
     std::thread(watchdog).detach();
     if (fcntl(3, F_GETFD) != -1) std::thread(control_thread).detach();   /* still in poll at the end: _exit ends it */
     std::thread out(output_thread);
