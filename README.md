@@ -11,7 +11,8 @@ A personal, unofficial project. Not affiliated with TIDAL or BMW.
 - Your favourites, playlists, mixes, albums, videos, and search with an on-screen keyboard.
 - Music and video. Video is decoded in hardware, with Best fit, Fill or Zoom. By default the picture shows only
   while parked; a setting turns that off.
-- Now playing in the instrument cluster, with the cover and a progress bar.
+- Now playing in the instrument cluster, with the cover and a progress bar: for 10 seconds when a track or video
+  starts, and at once out of the way when the car wants that place (the phone, the call list), until the next track.
 
 ## Install
 
