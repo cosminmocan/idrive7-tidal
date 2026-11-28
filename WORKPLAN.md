@@ -1107,6 +1107,60 @@ LOSSLESS is read as HIGH. L1a and L1b (the PKCE login) are cancelled.
 - **Known, harmless:** the first start after an update fails once ("the SDK created no RHMI application", 16:25:37)
   and the next start works (docs/first-start.md).
 
+**Phase 4, released 2026-11-28 as service 0.1.4, app 0.1.3:** A1, V2, S3, K6b, U2, the small fixes, F0 (FLAC
+dropped) and the bar over the whole width, all merged; `make release` passed its x86-64 gate. Open from phase 4:
+K6a (waits for the car's signal list). Next: the owner's car check, then phase 5.
+
+### Phase 5 (planned 2026-11-28; waits for the owner's OK)
+
+The owner's choices from the suggestions of 2026-11-28. Not wanted now: resume after a start (the car has no
+internet of its own), the artist page, TIDAL's home page, sound-only videos, handwriting (the owner tries the
+Store's speller first), removing the players' FLAC decoder.
+
+Rules as before: test first, one worktree per task, arm64 for development, `make release` with its x86-64 gate.
+
+**Step 0, alone: Q5, contract 5** (docs/PROTOCOL.md, tests/fakes first), and the now-playing layout with its new
+buttons as a mock picture (docs/ui-mock) for the owner to see: favourite, shuffle, repeat, lyrics, queue, radio.
+- `favorite {kind, id, on}`; `status.player.favorite`
+- `mode {shuffle: bool, repeat: 'off'|'all'|'one'}`; kept in prefs
+- `queue` (the list, paged), `jump {index}`, `playNext {id, kind}`
+- `radio {trackId}` (TIDAL's track radio as a new queue)
+- `lyrics {trackId}` -> `{lines: [{ms, text}] | null, plain: text | null}`
+- `prefs.normalize: bool` (default off); the player's gain
+- `status.cache` (what is ready ahead, the cache's size)
+- One read-only live check with the owner's session (L5): what TIDAL answers for lyrics (timed or plain), track
+  radio and the replay-gain fields with the QR login. Writing a favourite is checked in the car, not on the Mac.
+
+**Wave A, in parallel after Q5:**
+- **F1 Favourite button** on now playing (tracks and videos); the favourites lists follow.
+- **F2 Shuffle and repeat** (off / all / one), as buttons on now playing; the choice kept. Shuffle keeps the
+  playing item and shuffles the rest; previous goes back through what was played.
+- **F3 Queue view**: what comes next, jump to an item, "play next" from any list row.
+- **F4 Even volume** (setting, off by default): TIDAL's replay gain applied in the players, never above full scale.
+- **F5 Lyrics view**: a Lyrics button on now playing; timed lyrics scroll with the song, the current line lit,
+  a tap on a line seeks there; plain lyrics scroll by hand; "No lyrics for this track" otherwise. Usable while
+  driving (the owner's rule for this app).
+- **F6 Track radio**: "Radio" on now playing and on a track row.
+- **O1 The skip wait**: 0.4 s after the last press of next/previous before a player starts.
+- **C0 Storage probe**: the service logs, once per start, the free space and kind (RAM or flash) of the places it
+  may write, and its memory limit: it reaches the owner's next QR log and decides C1's design.
+
+**Wave B:**
+- **C1 Cache and look-ahead.** Two parts. (1) Look-ahead, in RAM: while a track plays, the next two are fetched
+  whole (about 10 MB each at AAC 320), so next starts at once and a tunnel does not stop the music; for a video,
+  the next video's first segments only. (2) The kept cache, on flash, if C0 shows a place for it: played tracks
+  stay, least recently played out first, under a cap (proposed 2 GB, a setting); favourites can be played from
+  it with no internet. Flash wear: a track is written once, whole, never rewritten. If C0 shows no flash to
+  write, only part 1 is built. Depends on C0's log.
+- **K7 The cluster card's background**: the cover, zoomed and blurred, behind the card's right part, where BMW's
+  own player shows it (black today). Needs a photo of the owner's cluster with the card, to place it.
+- **K8 The playlist on the cluster's wheel list (research first).** BMW's player fills the list the steering
+  wheel's thumbwheel scrolls; for our source the car shows its sources. Two ways: feed BMW's list (an internal
+  interface, to be found in the car's signal list), or draw our own list on the cluster panel and read the
+  thumbwheel. Both need the car's `someip-interfaces.json` (as K6a does). A spike of a day at most says which
+  is possible; built only after that.
+- **K6a** as before (the same file).
+
 ---
 
 ## 10. Risks that can change the plan
