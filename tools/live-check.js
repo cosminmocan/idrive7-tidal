@@ -8,8 +8,8 @@
  * 1. log in with TIDAL's device login: the link is printed, as a QR code when apps/cmocan_tidal/qrcode.js (or the
  *    file in $QRCODE_JS) is there; open it on the phone and approve;
  * 2. list ten favourite tracks (compare them with the TIDAL app);
- * 3. ask for the first playable one's stream address in LOSSLESS and in HIGH, download the first 256 KiB of each
- *    and say what they are: FLAC starts with "fLaC"; for MP4, whether its index (moov) comes before the audio (mdat);
+ * 3. ask for the first playable one's stream address in HIGH (the only quality since F0 dropped FLAC), download its
+ *    first 256 KiB and say what it is: for MP4, whether its index (moov) comes before the audio (mdat);
  * 4. with --record, save TIDAL's raw answers, scrubbed of tokens and account data, in DIR/fixtures/ to compare
  *    with tests/fixtures/tidal/.
  *
@@ -246,7 +246,7 @@ function main(o) {
         const first = fav.items.filter((t) => t.streamReady)[0];
         if (!first) { print('No playable favourite: add one in the TIDAL app.'); return undefined; }
         print('Stream addresses for: ' + first.title + ' (' + first.id + ')');
-        return sample(first.id, 'LOSSLESS').then(() => sample(first.id, 'HIGH')).then(() => first);
+        return sample(first.id, 'HIGH').then(() => first);
     }).then((first) => {
         if (!opts.record) return undefined;
         let uid = null;
