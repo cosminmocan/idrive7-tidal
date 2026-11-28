@@ -51,7 +51,7 @@ const TICK_MS = 5000;
 const NET_UID = 13150;    // component.json "uids": the only uid of this tool mgu-uplink routes
 
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
-    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit'];
+    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit', 'lyrics'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -368,6 +368,7 @@ function createService(opts) {
             return { prefs: prefsOut() };
         },
         log: (r) => ({ lines: lg.lines(r.lines) }),
+        lyrics: require('./lyrics').createLyricsCommand({ tidal: tidal, needLogin: needLogin }),   // F5: lyrics.js, its own cache
         exit: () => { log('exit: asked by the app'); setTimeout(() => stop(0), 50); return {}; },
     };
     Object.keys(lists).forEach((k) => { handlers[k] = list; });
