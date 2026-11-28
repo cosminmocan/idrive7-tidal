@@ -91,8 +91,15 @@ test('"Picture only while parked" on and the car moving: no op 19, the sound goe
     assert.ok(!svc.requests.some((r) => r.cmd === 'pause' || r.cmd === 'stop'), svc.requests.map((r) => r.cmd).join(' '));
 }, { timeout: 60000 });
 
-test('the setting off (the default) and the car moving: op 19 still there', async () => {
+test('a fresh install (nothing stored: the setting on by default, P0) and the car moving: no op 19, no VIDEO message', async () => {
     const { rd } = await staged({ kmh: 50 });
+    assert.ok(frames(rd.msgs).length >= 3);
+    frames(rd.msgs).forEach((f) => assert.deepStrictEqual(opsOf(f), []));
+    assert.deepStrictEqual(videos(rd.msgs), [], 'not named either');
+}, { timeout: 60000 });
+
+test('the setting stored off and the car moving: op 19 still there', async () => {
+    const { rd } = await staged({ sets: { videoParkedOnly: false }, kmh: 50 });
     assert.ok(frames(rd.msgs).some((f) => opsOf(f).length === 1), 'the picture while driving');
 }, { timeout: 60000 });
 

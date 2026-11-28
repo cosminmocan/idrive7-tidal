@@ -546,8 +546,9 @@ is no picture (the sound then plays alone); ticks count pictures shown (`vframes
 {"ev": "tick", "pos": 42.5, "state": "playing", "buffered": 3.2, "dropped": 0, "vframes": 1062, "vdropped": 2}
 ```
 
-**Where the picture shows** is the app's matter: by the owner's decision (2026-11-28) also while driving; the app's
-setting "Picture only while parked" (off by default) hides the picture while the car moves, the sound plays on.
+**Where the picture shows** is the app's matter: the app's setting "Picture only while parked" hides the picture
+while the car moves, the sound plays on. By the owner's decision (2026-11-28, task P0) it is on by default; unticked
+(a choice the app keeps), the picture shows while driving too.
 
 ### Exit codes
 

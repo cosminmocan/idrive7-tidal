@@ -9,7 +9,8 @@
  * PLAY / PAUSE word follows the player (ctx.ui.text).
  * A music video (contract 4) shows its picture on now playing where the GPU renderer speaks mgu-render/1 with video:
  * status.player.video's frame file is named to the renderer and drawn with op 19 (kit.video: the kit's renderd.js
- * setVideo, videoOp; video.js decides), also while driving unless the setting "Picture only while parked" is on.
+ * setVideo, videoOp; video.js decides). While the car moves only when the setting "Picture only while parked" is
+ * off: it is on by default (P0, the owner 2026-11-28); only a stored false counts as off (no value: on).
  * While it plays the picture has the whole screen (V2): header, bar, title and seek bar go after 4 s (video.js
  * createControls; kitvideo.js takes the kit's header and bar out of the frame) and come back on a touch or a
  * controller step, which then does nothing else. The overlay's scale button steps Best fit / Fill / Zoom (video.js
@@ -86,7 +87,9 @@ function createApp(ctx, kit) {
         const p = s.player, v = p && p.video;
         let d = { show: false, note: null };
         if (s.screen === 'NOW_PLAYING' && v && p.track && !P.message(s)) {
-            d = V.decide({ video: v, renderer: renderer(), parkedOnly: ctx.settings.get('videoParkedOnly') === true, moving: !!(kit.parked && kit.parked.moving()) });
+            // "Picture only while parked": on unless stored off (the kit gives app.json's default, true; a ctx
+            // without it, undefined, still counts as on)
+            d = V.decide({ video: v, renderer: renderer(), parkedOnly: ctx.settings.get('videoParkedOnly') !== false, moving: !!(kit.parked && kit.parked.moving()) });
         }
         // named again for another video (a new player writes the file anew)
         const key = d.show ? v.file + '|' + p.track.id + '|' + p.queueIndex : null;

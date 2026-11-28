@@ -30,8 +30,10 @@
  *       wake()                show them for OVERLAY_MS (no input)
  *       shown() / until()     as the last frame was drawn / when they go
  *
- * Where the picture shows is the app's matter (the owner, 2026-11-28): also while driving; the setting "Picture only
- * while parked" (off by default) hides it while the car moves, the sound plays on. Node 8.9.4 syntax.
+ * Where the picture shows is the app's matter (the owner, 2026-11-28): the setting "Picture only while parked" hides
+ * it while the car moves, the sound plays on. It is on by default (P0, the owner 2026-11-28: "by default ... not
+ * playing video while driving ticked on"); unticked, and that choice is kept, the picture shows while driving too.
+ * Node 8.9.4 syntax.
  */
 const OVERLAY_MS = 4000;
 const NOTES = {
