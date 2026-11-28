@@ -4,7 +4,7 @@
  * playing mark and "Not available" as for tracks), My music's "Videos" row (favorites kind:videos), `play` with
  * `kinds`, a video opened from a list goes to now playing; status.player.video drawn as the picture (aspect kept,
  * black bars) where the GPU renderer shows video, else the cover view with a line; the setting "Picture only while
- * parked" (off by default: the picture also while driving, the owner's decision); "Video size" sent as
+ * parked" (on by default, P0: the owner, 2026-11-28; unticked, the picture also while driving); "Video size" sent as
  * prefs {videoHeight}; the cluster card names the video; garbage in player.video never crashes (R1).
  * The renderer's side (VIDEO message, op 19, keepalive) is tests/app_video_gpu.test.js.
  */
@@ -377,8 +377,7 @@ test('app: "Picture only while parked" on and the car moving: the cover view, th
     } finally { app.stop(); await svc.close(); }
 });
 
-test('app: the setting off (the default): the picture also while driving', async () => {
-    assert.strictEqual(SPEC.settings.filter((x) => x.key === 'videoParkedOnly')[0].default, false);
+test('app, a fresh install (nothing stored, app.json\'s defaults): the car moving hides the picture and shows the parked note, the sound plays on; parked: the picture (P0)', async () => {
     const sock = tmpSock();
     const svc = await videoService(sock);
     const { ctx, app, vk } = start(sock, { gpu: 'video' });
@@ -386,10 +385,88 @@ test('app: the setting off (the default): the picture also while driving', async
         await waitFor(() => app.state().player && app.state().player.video && ctx.watched['de.bmw.infotainment.vehicle.Vehicle2'], 3000, 'the video');
         speed(ctx, 120);
         app.act({ type: 'open-now-playing' });
+        const cv = await frame(ctx);
+        assert.deepStrictEqual(vk.ops, [], 'no picture while moving');
+        assert.ok(cv.has('The picture shows while the car is parked') && cv.has('Around the World'), cv.all());
+        await sleep(300);
+        assert.ok(!svc.requests.some((r) => r.cmd === 'pause' || r.cmd === 'stop'), 'the sound plays on');
+        speed(ctx, 0);
         await frame(ctx);
-        assert.strictEqual(vk.ops.length, 1, 'the picture while moving');
+        assert.strictEqual(vk.ops.length, 1, 'parked: the picture');
         noErrors(ctx);
     } finally { app.stop(); await svc.close(); }
+});
+
+test('app: a ctx whose settings have no value at all for it (a stand-in without app.json\'s defaults) still counts the setting on: no picture while moving, the picture parked (P0)', async () => {
+    const sock = tmpSock();
+    const svc = await videoService(sock);
+    const { ctx, app, vk } = start(sock, { gpu: 'video', sets: { videoParkedOnly: undefined } });
+    try {
+        assert.strictEqual(ctx.settings.get('videoParkedOnly'), undefined);
+        await waitFor(() => app.state().player && app.state().player.video && ctx.watched['de.bmw.infotainment.vehicle.Vehicle2'], 3000, 'the video');
+        speed(ctx, 50);
+        app.act({ type: 'open-now-playing' });
+        const cv = await frame(ctx);
+        assert.deepStrictEqual(vk.ops, [], 'no picture while moving');
+        assert.ok(cv.has(/parked/), cv.all());
+        speed(ctx, 0);
+        await frame(ctx);
+        assert.strictEqual(vk.ops.length, 1, 'parked: the picture');
+        noErrors(ctx);
+    } finally { app.stop(); await svc.close(); }
+});
+
+test('app: the setting stored off (the owner unticked it): the picture also while driving (P0: the stored choice wins over the default)', async () => {
+    const sock = tmpSock();
+    const svc = await videoService(sock);
+    const { ctx, app, vk } = start(sock, { gpu: 'video', sets: { videoParkedOnly: false } });
+    try {
+        await waitFor(() => app.state().player && app.state().player.video && ctx.watched['de.bmw.infotainment.vehicle.Vehicle2'], 3000, 'the video');
+        speed(ctx, 120);
+        app.act({ type: 'open-now-playing' });
+        const cv = await frame(ctx);
+        assert.strictEqual(vk.ops.length, 1, 'the picture while moving');
+        assert.ok(!cv.has(/parked/), cv.all());
+        noErrors(ctx);
+    } finally { app.stop(); await svc.close(); }
+});
+
+/* ---------- the kit's own settings (kit/runtime/mgu.js Settings, cut out as hu-stub.js does) with app.json ---------- */
+
+function kitSettings(dataDir) {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'kit', 'runtime', 'mgu.js'), 'utf8').replace(/\r\n/g, '\n');
+    const m = src.match(/class Settings[\s\S]*?\n}\n/);
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const { Settings } = new Function('fs', 'path', 'DATA_DIR', 'log', m[0] + '\nreturn { Settings };')(fs, path, dataDir, quiet);
+    return new Settings(SPEC.settings);
+}
+const kitDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-p0-'));
+const saved = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
+
+test('kit settings, a fresh install (no settings.json): "Picture only while parked" is on (P0)', () => {
+    assert.strictEqual(kitSettings(kitDir()).get('videoParkedOnly'), true);
+});
+
+test('kit settings: stored off (the owner unticked it) stays off over restarts; stored on stays on (P0)', () => {
+    const dir = kitDir();
+    kitSettings(dir).set('videoParkedOnly', false, 'user');
+    assert.strictEqual(saved(dir).videoParkedOnly, false);
+    assert.strictEqual(kitSettings(dir).get('videoParkedOnly'), false, 'off after a restart');
+    assert.strictEqual(kitSettings(dir).get('videoParkedOnly'), false, 'and after another');
+    kitSettings(dir).set('videoParkedOnly', true, 'user');
+    assert.strictEqual(kitSettings(dir).get('videoParkedOnly'), true, 'on after a restart');
+});
+
+test('kit settings: a car updated from before P0 (settings.json saved whole, the old default false in it, no mark) takes the new default once; the other choices and a later untick are kept (P0)', () => {
+    const dir = kitDir();
+    // before P0 the kit saved every value whole, the untouched old default false among them
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ wheel: true, cluster: false, hmiBack: false, videoParkedOnly: false, videoScale: 'fill', videoHeight: '1080', _themeV: 2 }));
+    const s = kitSettings(dir);
+    assert.strictEqual(s.get('videoParkedOnly'), true, 'the new default');
+    assert.deepStrictEqual([s.get('cluster'), s.get('videoScale'), s.get('videoHeight')], [false, 'fill', '1080'], 'the other choices kept');
+    assert.strictEqual(saved(dir).videoParkedOnly, true, 'saved at once');
+    s.set('videoParkedOnly', false, 'user');
+    assert.strictEqual(kitSettings(dir).get('videoParkedOnly'), false, 'unticked after the update: kept');
 });
 
 test('app without the GPU renderer (software path): no picture, the cover view with "Video picture needs the GPU renderer"', async () => {
@@ -406,10 +483,10 @@ test('app without the GPU renderer (software path): no picture, the cover view w
     } finally { app.stop(); await svc.close(); }
 });
 
-test('app: settings "Picture only while parked" (off) and "Video size" (480 / 720 / 1080, 720) in app.json', () => {
+test('app: settings "Picture only while parked" (on by default, P0) and "Video size" (480 / 720 / 1080, 720) in app.json', () => {
     const park = SPEC.settings.filter((x) => x.key === 'videoParkedOnly')[0];
     assert.ok(park, 'the parked setting');
-    assert.deepStrictEqual([park.type, park.default, park.label], ['bool', false, 'Picture only while parked']);
+    assert.deepStrictEqual([park.type, park.default, park.label], ['bool', true, 'Picture only while parked']);
     const size = SPEC.settings.filter((x) => x.key === 'videoHeight')[0];
     assert.ok(size, 'the size setting');
     assert.strictEqual(size.type, 'choice');
