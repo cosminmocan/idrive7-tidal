@@ -44,7 +44,7 @@ test('preferences and the queue survive a restart', async () => {
     const h2 = await startService({ files: saved });
     try {
         const s = await h2.status();
-        assert.deepStrictEqual(s.prefs, { quality: 'HIGH', videoHeight: 1080 });
+        assert.deepStrictEqual(s.prefs, { quality: 'HIGH', videoHeight: 1080, normalize: false });
         assert.strictEqual(s.player.queueIndex, 1); assert.strictEqual(s.player.queueLength, 3);
         assert.strictEqual(s.player.state, 'idle', 'nothing plays by itself after a restart');
     } finally { await h2.close(); }
@@ -76,7 +76,7 @@ test('F0: an old prefs.json with LOSSLESS loads as HIGH and keeps its videoHeigh
     const h = await startService({ files: { 'prefs.json': old } });
     try {
         const s = await h.status();
-        assert.deepStrictEqual(s.prefs, { quality: 'HIGH', videoHeight: 1080 });
+        assert.deepStrictEqual(s.prefs, { quality: 'HIGH', videoHeight: 1080, normalize: false });
         assert.deepStrictEqual(readJson(path.join(h.stateDir, 'prefs.json')).videoHeight, 1080, 'not replaced by the default');
         // the next prefs write says HIGH and still has the videoHeight
         await h.req({ cmd: 'prefs', videoHeight: 480 });
@@ -88,7 +88,7 @@ test('F0: an old prefs.json with LOSSLESS loads as HIGH and keeps its videoHeigh
 
 test('F0: an old prefs.json with LOSSLESS and no videoHeight loads as HIGH, videos at 720', async () => {
     const h = await startService({ files: { 'prefs.json': JSON.stringify({ version: 1, quality: 'LOSSLESS' }) } });
-    try { assert.deepStrictEqual((await h.status()).prefs, { quality: 'HIGH', videoHeight: 720 }); } finally { await h.close(); }
+    try { assert.deepStrictEqual((await h.status()).prefs, { quality: 'HIGH', videoHeight: 720, normalize: false }); } finally { await h.close(); }
 });
 
 test('a queue whose index is out of its list is ignored', async () => {

@@ -14,7 +14,8 @@
  * While it plays the picture has the whole screen (V2): header, bar, title and seek bar go after 4 s (video.js
  * createControls; kitvideo.js takes the kit's header and bar out of the frame) and come back on a touch or a
  * controller step, which then does nothing else. The overlay's scale button steps Best fit / Fill / Zoom (video.js
- * rect), kept as the setting "videoScale". "Video size" goes to the service as prefs {videoHeight}.
+ * rect), kept as the setting "videoScale". "Video size" goes to the service as prefs {videoHeight}, "Even volume"
+ * (F4) as prefs {normalize}.
  *
  * Search (task S3): the page's list follows the text typed once the typing rests (search.js: 700 ms; kit.searchMs).
  *
@@ -232,7 +233,7 @@ function createApp(ctx, kit) {
     });
 
     /* ---------- polling ---------- */
-    let polling = false, heightSent = false;
+    let polling = false, heightSent = false, normalizeSent = false;
     function poll() {
         if (polling || stopped) return;
         polling = true;
@@ -244,6 +245,9 @@ function createApp(ctx, kit) {
                 // the app's setting is the one that counts: sent once when the service has another
                 const hv = videoHeight(), hasV = s.service.prefs && s.service.prefs.videoHeight;
                 if (!heightSent && hv && typeof hasV === 'number' && hv !== hasV) { heightSent = true; sendVideoHeight(); }
+                // "Even volume" (F4) the same way, to a service that has it (its prefs carry normalize)
+                const hasN = s.service.prefs && s.service.prefs.normalize;
+                if (!normalizeSent && typeof hasN === 'boolean' && normalizeSetting() !== hasN) { normalizeSent = true; sendNormalize(); }
                 checkFile();
             } else if (a.error === 'no-service') dispatch({ type: 'no-service' });
             audio.update(s.player);
@@ -396,7 +400,13 @@ function createApp(ctx, kit) {
         const n = videoHeight();
         if (n && s.service.prefs && typeof s.service.prefs.videoHeight === 'number') ask('prefs', { videoHeight: n });
     }
-    if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'videoHeight') sendVideoHeight(); });
+    /** the "Even volume" setting (F4): on only when ticked */
+    function normalizeSetting() { return ctx.settings.get('normalize') === true; }
+    /** sent only to a service that has even volume (its prefs carry normalize, contract 5) */
+    function sendNormalize() {
+        if (s.service.prefs && typeof s.service.prefs.normalize === 'boolean') ask('prefs', { normalize: normalizeSetting() });
+    }
+    if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'videoHeight') sendVideoHeight(); else if (k === 'normalize') sendNormalize(); });
 
     // the playing track on the instrument cluster, where cluster-render is installed (it runs itself and ends with the app)
     require('./cluster').forApp(ctx, kit, { request: (cmd, p) => ask(cmd, p, SLOW_MS), player: () => s.player, speakers: () => audio.state(), stopped: () => stopped, where: () => progress.at(now()) });
