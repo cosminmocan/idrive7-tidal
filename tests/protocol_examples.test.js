@@ -131,6 +131,24 @@ test('the default quality is HIGH (version 1: the QR login gets AAC 320 at most)
     assert.strictEqual(fakeService.defaultState().prefs.quality, 'HIGH');
 });
 
+// F0 (2026-11-28): FLAC dropped, AAC 320 only
+test('F0: quality is HIGH only: the validator refuses LOSSLESS in the prefs command, status, the prefs answer and prefs.json', () => {
+    assert.deepStrictEqual(P.QUALITIES, ['HIGH']);
+    assert.ok(P.validateRequest({ id: 1, cmd: 'prefs', quality: 'LOSSLESS' }).length > 0, 'prefs command');
+    assert.deepStrictEqual(P.validateRequest({ id: 1, cmd: 'prefs', quality: 'HIGH' }), [], 'HIGH stays, so an app that sends it still works');
+    assert.ok(P.validateAnswer('status', statusWith((s) => { s.prefs.quality = 'LOSSLESS'; })).length > 0, 'status.prefs');
+    assert.ok(P.validateAnswer('status', statusWith((s) => { s.player.quality = 'LOSSLESS'; })).length > 0, 'status.player.quality');
+    assert.deepStrictEqual(P.validateAnswer('status', statusWith((s) => { s.player.quality = 'HIGH'; })), []);
+    assert.ok(P.validateAnswer('prefs', { id: 1, ok: true, prefs: { quality: 'LOSSLESS', videoHeight: 720 } }).length > 0, 'prefs answer');
+    assert.ok(P.validateState('prefs', { version: 1, quality: 'LOSSLESS', videoHeight: 720 }).length > 0, 'prefs.json as written');
+    assert.deepStrictEqual(P.sampleParams('prefs'), { quality: 'HIGH' });
+});
+
+test('F0: the document offers no lossless quality and says how an old prefs.json with LOSSLESS is read', () => {
+    assert.ok(!/`LOSSLESS`\)|or `LOSSLESS`/.test(DOC), 'LOSSLESS still offered as a quality');
+    assert.ok(/LOSSLESS[^\n]*read as `?HIGH/.test(DOC), 'the upgrade of an old prefs.json is not documented');
+});
+
 // contract 3 (2026-11-27): seek, and the service's log
 test('seek: a position in seconds, 0 or more', () => {
     assert.deepStrictEqual(P.validateRequest({ id: 1, cmd: 'seek', position: 92.5 }), []);
