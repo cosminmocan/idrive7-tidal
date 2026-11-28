@@ -40,7 +40,7 @@ docker run --rm --platform "$PLATFORM" -v "$SRC:/src" -w /src -u "$(id -u):$(id 
 
 OUT=$ROOT/build/test-render
 # (emptied, not made anew: Docker Desktop loses a mounted folder that was removed and made again a moment before)
-mkdir -p "$OUT"; rm -f "$OUT"/now-playing.* "$OUT"/mgu-render.log
+mkdir -p "$OUT"; rm -f "$OUT"/now-playing.* "$OUT"/mgu-render.log "$OUT"/video-*.png "$OUT"/probe-*.png
 docker run --rm --platform "$PLATFORM" -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$ROOT:/w:ro" -v "$SRC/build/$HOSTOUT:/render:ro" -v "$OUT:/out" -w /w \
     -e MGU_RENDER=/render/mgu-render -e MGU_RENDER_OUT=/out "$IMAGE" sh -c '
     echo "== mgu-render (llvmpipe), Node $(node --version), $(uname -m)"
@@ -52,4 +52,4 @@ docker run --rm --platform "$PLATFORM" -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$
     echo "== $failed file(s) failed"
     [ "$failed" -eq 0 ]
 '
-echo "kept: build/test-render/ (now-playing.bin, mgu-render.log, now-playing.png)"
+echo "kept: build/test-render/ (now-playing.bin, mgu-render.log, now-playing.png; the video view: probe-*.png, video-fit.png, video-fill.png, video-zoom.png)"
