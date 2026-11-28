@@ -15,6 +15,10 @@
  *   fake.fault({ path, method, times, status, headers, body, drop, stall, delayMs })   // the next matching requests
  *   fake.streams[trackId] = { LOSSLESS: <answer or {status, body}>, HIGH: ... }   // urlpostpaywall answers
  *   fake.videoStreams[videoId] = { HIGH: <answer or {status, body}> }   // videos/<id>/urlpostpaywall answers
+ *   fake.lyrics[trackId] = <answer or {status, body}>     // tracks/<id>/lyrics (else 404)
+ *   fake.radio[trackId] = [trackIds] or {status, body}     // tracks/<id>/radio, paged (else 404)
+ *   fake.playbackInfo[trackId] = { HIGH: <answer or {status, body}> }   // tracks/<id>/playbackinfopostpaywall (else a BTS
+ *                                manifest of fileUrl(<id>.m4a) with the track's replayGain and peak as trackReplayGain, ...)
  *   fake.data.playlistItems[uuid] = [{ type: 'track' | 'video', id }]  // playlists/<uuid>/items (else its tracks)
  *   fake.data.mixItems[mixId] = [{ type: 'track' | 'video', id }]      // a mix page's items (else its tracks)
  *   fake.files[name] = Buffer; fake.fileUrl(name); fake.fileFault = { name, cutAfter, stallAfter }
@@ -64,6 +68,7 @@ function createFakeTidal(o) {
     const opts = o || {};
     const fake = {
         log: [], faults: [], streams: {}, videoStreams: {}, hlsMasters: {}, files: {}, covers: {}, fileFault: null, hosts: {}, dnsLog: [],
+        lyrics: {}, radio: {}, playbackInfo: {},
         data: JSON.parse(fs.readFileSync(LIBRARY, 'utf8')),
         pageMax: opts.pageMax || 100, tokenLifetime: opts.tokenLifetime || 604800,
         rotateRefreshTokens: !!opts.rotateRefreshTokens,
@@ -239,6 +244,32 @@ function createFakeTidal(o) {
             // one track (tidalapi media.py Track._get): the same object as in the lists; 404 when TIDAL has none
             const t = trackById(mm[1]);
             return t ? send(res, 200, t) : apiError(res, 404, 2001, 'Track not found');
+        }
+        if ((mm = /^tracks\/(\d+)\/lyrics$/.exec(p))) {
+            // tidalapi media.py Track.lyrics(): { lyrics (plain), subtitles (LRC), lyricsProvider, isRightToLeft }; 404 without
+            const a = fake.lyrics[mm[1]];
+            if (a && a.status) return send(res, a.status, a.body || '', a.headers);
+            return a ? send(res, 200, a) : apiError(res, 404, 2001, 'Lyrics not found');
+        }
+        if ((mm = /^tracks\/(\d+)\/radio$/.exec(p))) {
+            // tidalapi media.py Track.get_track_radio(): a page of tracks; 404 when TIDAL has none for it
+            const ids = fake.radio[mm[1]];
+            if (ids && ids.status) return send(res, ids.status, ids.body || '', ids.headers);
+            return ids ? paged(res, q, tracks(ids)) : apiError(res, 404, 2001, 'Track radio not found');
+        }
+        if ((mm = /^tracks\/(\d+)\/playbackinfopostpaywall$/.exec(p))) {
+            // docs/live-check-results.md: a BTS manifest (base64 JSON with the file's address), the replay gain beside it
+            const id = Number(mm[1]);
+            const s = fake.playbackInfo[id];
+            const a = s ? s[q.audioquality] : undefined;
+            if (a && a.status) return send(res, a.status, a.body || '', a.headers);
+            if (a) return send(res, 200, a);
+            if (s || !trackById(id)) return apiError(res, 401, 4005, 'Asset is not ready for playback');
+            const manifest = Buffer.from(JSON.stringify({ mimeType: 'audio/mp4', codecs: 'mp4a.40.2', encryptionType: 'NONE', urls: [fake.fileUrl(id + '.m4a')] })).toString('base64');
+            const t = trackById(id);
+            return send(res, 200, { trackId: id, assetPresentation: 'FULL', audioMode: 'STEREO', audioQuality: q.audioquality, manifestMimeType: 'application/vnd.tidal.bts',
+                manifest: manifest, trackReplayGain: typeof t.replayGain === 'number' ? t.replayGain : -8, trackPeakAmplitude: typeof t.peak === 'number' ? t.peak : 0.98,
+                albumReplayGain: -8.5, albumPeakAmplitude: 0.999, streamingSessionId: 'fake' });
         }
         if ((mm = /^videos\/(\d+)$/.exec(p))) {
             const v = videoById(mm[1]);
