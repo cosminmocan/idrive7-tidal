@@ -184,6 +184,22 @@ function createApp(ctx, kit) {
             return a;
         });
     }
+    /**
+     * A track's radio (F6, contract 5): the service makes it the queue and plays it; then the radio is the list now
+     * playing shows (its caption "Radio: <title>", its next track): its items from `queue` (the first 100), or only
+     * the track itself from a service without `queue`. No radio: the model's message, the queue as it was.
+     */
+    function radio(a) {
+        if (typeof a.trackId !== 'number') return;
+        audio.userPlay();
+        command('radio', { trackId: a.trackId }).then((r) => {
+            if (!r.ok) return undefined;
+            return ask('queue', { offset: 0, limit: 100 }).then((q) => {
+                const items = q.ok && Array.isArray(q.items) && !(q.offset > 0) ? q.items : (a.track ? [a.track] : []);
+                dispatch({ type: 'played', queue: { key: 'radio:' + a.trackId, title: 'Radio: ' + (a.title || 'Track ' + a.trackId), tracks: items } });
+            });
+        });
+    }
     function load(f, offset) {
         const params = {};
         Object.keys(f.source.params || {}).forEach((k) => { params[k] = f.source.params[k]; });
@@ -271,6 +287,7 @@ function createApp(ctx, kit) {
                 });
                 return;
             }
+            case 'radio': radio(a); return;
             case 'video-overlay': controls.wake(); render(); return;
             case 'video-scale': nextScale(); return;
             // now playing's button row (Q5): its acts are contract-5 commands (through command(), as the bar's) and

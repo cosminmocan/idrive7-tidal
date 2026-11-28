@@ -8,7 +8,8 @@
  *   favorite  F1   the heart: status.player.favorite; a press sends favorite {kind, itemId, on: not what it is}
  *   shuffle   F2   status.player.shuffle; a press sends mode {shuffle: not what it is}
  *   repeat    F2   status.player.repeat; a press steps off -> all -> one -> off with mode {repeat}
- *   radio     F6   a press sends radio {trackId} (tracks only)
+ *   radio     F6   a press sends radio {trackId} (tracks only): the act { type: 'radio', trackId, title, track }, which
+ *                  tidal.js sends and, once ok, shows the radio as the queue ("Radio: <title>")
  *   lyrics    F5   a press opens (again: closes) the lyrics view on now playing (tracks only)
  *   queue     F3   a press opens (again: closes) the queue view on now playing
  *
@@ -47,7 +48,7 @@ const BUTTONS = {
     },
     radio: {
         show: (s, p) => ({ label: 'Radio', icon: 'radio', on: false, enabled: !isVideo(p.track) }),
-        press: (s, p) => command('radio', { trackId: p.track.id }),
+        press: (s, p) => [{ type: 'radio', trackId: p.track.id, title: p.track.title, track: p.track }],
     },
     lyrics: {
         show: (s, p) => ({ label: 'Lyrics', icon: 'lyrics', on: s.npView === 'lyrics', enabled: !isVideo(p.track) }),

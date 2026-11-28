@@ -12,6 +12,8 @@
  *                          'videos' (rows as tracks), 'albums', 'playlists', 'artists')
  *   move(cur, d, count, visible, skip)   one row per knob step, over the rows skip(i) says no to, stopping at both
  *                          ends; the selected row kept in view
+ *   radioActs(state, i)    the radio of row i (F6): [{ type: 'radio', trackId, title, track }] for a track that can be
+ *                          played, else []; for a row's options (with F3's "play next") to offer
  *   needMore(frame)        the next page to ask for ({ key, cmd, params }) when the selection, or the last row shown,
  *                          nears the end of what is loaded (every list command is paged: favorites, playlists, playlist,
  *                          album, mixes, mix, search, artist), else null
@@ -132,6 +134,15 @@ function rowActs(s, i) {
     return itemActs(s, f, i);
 }
 
+/** the radio of row i of the list shown: a track's (not a video's, not one that cannot be played) */
+function radioActs(s, i) {
+    const f = frameOf(s);
+    if (s.screen !== 'LIST' || !f || !isTracks(f)) return [];
+    const it = f.items[i];
+    if (!isObj(it) || typeof it.id !== 'number' || isVideo(it) || offItem(s, f, it)) return [];
+    return [{ type: 'radio', trackId: it.id, title: String(it.title || ''), track: it }];
+}
+
 /** row i of the screen shown is passed over by the knob (a track that cannot be played) */
 function skips(s) {
     const f = frameOf(s);
@@ -183,6 +194,6 @@ function needMore(f) {
     return { key: f.key, cmd: f.source.cmd, params: params };
 }
 
-module.exports = { rows: rows, rowActs: rowActs, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
+module.exports = { rows: rows, rowActs: rowActs, radioActs: radioActs, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
     playingId: playingId, joinArtists: joinArtists, kindOf: kindOf, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_ROW_H: SEARCH_ROW_H,
     SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, PAGED: PAGED };
