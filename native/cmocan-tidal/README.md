@@ -41,6 +41,11 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   know the length yet, the player says `end` at once and the same happens. With nothing playing (idle, stopped,
   `error`) seek is `bad-request`. Several seeks in a row end with one player: each new one starts only once the one
   before has ended. The cost is the download of the part skipped (3 minutes of AAC 320 are 7 MB).
+- **Shuffle and repeat** (`mode {shuffle, repeat}`, contract 5, F2; `playback.js`): a play order over the queue. Shuffle
+  on puts the item playing first and the rest in a random order after it (nothing restarts); off brings back the order
+  the queue was made in, at the item playing; a `play` with shuffle on keeps the chosen item first. `prev` goes back
+  through what was played. Repeat `one` plays an item again at its end (`next` still moves), `all` wraps after the
+  last item. Both are kept in `prefs.json`; `queue.json` holds the queue in play order.
 - **The children**: the client is started again when it dies, at most 5 times in 10 minutes (then
   `status.children.client.gaveUp`); a new player starts only once the one before has ended (it holds the sound
   device). When the service ends, the player and the client are ended first (quit, SIGTERM, SIGKILL).
@@ -110,10 +115,10 @@ stream addresses carry a token in the query); the value after a name that holds 
 |---|---|
 | `cmocan-tidal <version>`, `login: logged in` or `logged out`, `internet: online` or `offline` | at the start; `internet:` again whenever the uplink's lease comes or goes |
 | `login: started (...)`, `login: done`, `login: the code expired`, `login: refused`, `login: cancelled`, `logout` | the login's changes (the code itself is never logged) |
-| `play: track 17927864 (2 of 14)`, also `next:`, `prev:`, `resume:`, `queue:` | a track is started, and why (`queue`: the one before ended or was skipped) |
+| `play: track 17927864 (2 of 14)`, also `next:`, `prev:`, `resume:`, `queue:`, `repeat:` | a track is started, and why (`queue`: the one before ended or was skipped) |
 | `seek: track 17927864 to 92.5 s` | a seek |
 | `playing track 17927864 (HIGH, aac)`, with ` from 92.5 s` after a seek | the player's sound starts |
-| `pause: track ...`, `resume: track ...`, `stop: track ...`, `queue: the last track is over` | |
+| `pause: track ...`, `resume: track ...`, `stop: track ...`, `queue: the last track is over`, `queue: nothing in it could be played`, `mode: shuffle on, repeat all` | |
 | `track 17927870: not available, skipped` | a track passed over |
 | `track 17927864: offline (the download broke 121 s ago: ...)` | a track ended with an error: its code (`docs/PROTOCOL.md`), and why |
 | `play: video 143792065 (2 of 14)`, `video 143792065: 1280x720, 30 segments, 175 s (3.1 Mbit/s)`, `playing video 143792065 (720p, msdk)` | a video: started, the variant chosen, its sound and picture started (the decoder, or `no picture`) |

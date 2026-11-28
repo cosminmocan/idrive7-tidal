@@ -21,7 +21,8 @@
  *   const svc = createService({ stateDir, leasePath, uid, now, log, exit(code), createTidal, netx (no client child),
  *       forkClient, clientPath, clientEnv, restarts: { max, windowMs, delayMs }, spawn, playerBin, playerArgs,
  *       videoBin, videoArgs, videoName ('cmocan-tidal': the frame file /dev/shm/mgu-video-<name>), videoDecoder ('auto'),
- *       playerEnv (object, or (id, kind) -> object), audio, retryWaits, outageMs, segmentTries, cacheMs, watchMs, idleMs, tickMs });
+ *       playerEnv (object, or (id, kind) -> object), audio, retryWaits, outageMs, segmentTries, cacheMs, watchMs, idleMs, tickMs,
+ *       random (shuffle's random source, F2) });
  *   svc.listen(path | fd) -> Promise   svc.start()   svc.stop(code) -> Promise (children ended, then exit(code))
  *   svc.tick()   (the watch, every tickMs)   svc.status()   svc.netx
  *
@@ -51,7 +52,7 @@ const TICK_MS = 5000;
 const NET_UID = 13150;    // component.json "uids": the only uid of this tool mgu-uplink routes
 
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
-    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit'];
+    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'mode', 'log', 'exit'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -59,6 +60,7 @@ const KINDS = ['track', 'video'];
 const FAVORITE_KINDS = ['tracks', 'albums', 'videos'];
 const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
+const { REPEATS } = require('./playback');
 const VIDEO_HEIGHT = 720;           // the default: 3.1 Mbit/s on LTE (WORKPLAN.md, V1)
 const VIDEO_NAME = 'cmocan-tidal';  // the frame file /dev/shm/mgu-video-cmocan-tidal (docs/PROTOCOL.md section 2)
 const VIDEO_GROUPS = 'mgu_alsa,audio,video';
@@ -85,6 +87,7 @@ const PARAMS = {
         isInt(r.index) && r.index >= 0 && r.index < r.tracks.length &&
         (r.kinds === undefined || (Array.isArray(r.kinds) && r.kinds.length === r.tracks.length && r.kinds.every((k) => KINDS.indexOf(k) >= 0))),
     prefs: (r) => (r.quality === undefined || QUALITIES.indexOf(r.quality) >= 0) && (r.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(r.videoHeight) >= 0),
+    mode: (r) => (r.shuffle === undefined || typeof r.shuffle === 'boolean') && (r.repeat === undefined || REPEATS.indexOf(r.repeat) >= 0),
     seek: (r) => typeof r.position === 'number' && isFinite(r.position) && r.position >= 0,
     log: (r) => r.lines === undefined || (isInt(r.lines) && r.lines >= 1 && r.lines <= 200),
 };
@@ -255,6 +258,9 @@ function createService(opts) {
         trackInfo: trackInfo,
         onQueue: (q) => { try { st.write('queue', q); } catch (e) { log('queue.json: ' + e.message); } },
         startPlayer: startPlayer,
+        // shuffle and repeat (F2): kept in prefs.json with the rest
+        mode: prefs, random: o.random,
+        onMode: (m) => { prefs = Object.assign({}, prefs, m); try { st.write('prefs', prefs); } catch (e) { log('prefs: ' + e.message); } },
     });
     pb.restore(st.load('queue', { tracks: [], index: -1, position: 0 }));
 
@@ -361,12 +367,13 @@ function createService(opts) {
             const quality = r.quality || prefs.quality;
             const height = r.videoHeight || videoHeight();
             if (quality !== prefs.quality || height !== videoHeight() || (r.videoHeight && prefs.videoHeight === undefined)) {
-                prefs = { quality: quality, videoHeight: height };
+                prefs = Object.assign({}, prefs, { quality: quality, videoHeight: height });
                 try { st.write('prefs', prefs); } catch (e) { log('prefs: ' + e.message); }
                 if (r.videoHeight) log('prefs: videos at ' + height + 'p');
             }
             return { prefs: prefsOut() };
         },
+        mode: (r) => pb.mode(r),
         log: (r) => ({ lines: lg.lines(r.lines) }),
         exit: () => { log('exit: asked by the app'); setTimeout(() => stop(0), 50); return {}; },
     };

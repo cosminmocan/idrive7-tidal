@@ -10,7 +10,9 @@
  *                               quality() -> 'HIGH', videoHeight() -> 480|720|1080,
  *                               trackInfo(id, kind) -> track | video | null (asked again by status() until known),
  *                               onQueue({ tracks, index, position, kinds? }), log, now, retryWaits, outageMs,
- *                               streamTimeoutMs, segmentTries });
+ *                               streamTimeoutMs, segmentTries,
+ *                               mode: { shuffle, repeat } (at start: prefs.json's), onMode({ shuffle, repeat }) (each change),
+ *                               random() -> [0, 1) (Math.random; the tests give their own) });
  *   pb.play(ids, index, kinds)  pb.pause()  pb.resume()  pb.next()  pb.prev()  pb.stop()
  *                           kinds: 'track' or 'video' for each id (none: every id is a track)
                            next/prev: status shows the new item at once (loading); it is fetched and played once no
@@ -20,6 +22,9 @@
  *                           player throws away the sound before the position (docs/PROTOCOL.md, seek). Paused stays
  *                           paused. At the track's end or past it: the next track. A video starts again at the HLS
  *                           segment holding the position (baseMs -> MGU_BASE_MS: that segment's start).
+ *   pb.mode({ shuffle?, repeat? }) -> { shuffle, repeat }   (F2, contract 5's `mode`; nothing given: only reads)
+ *   pb.playOrder()          { tracks, kinds, index }: the queue in play order (what `queue` lists, F3) and the place of
+ *                           the item playing in it (-1: no queue)
  *   pb.restore(queue)       a queue from queue.json: idle, ready for resume
  *   pb.status()             the contract's status.player (plus `skipped`: the tracks passed over, and why; `video`:
  *                           the picture { file, width, height } once the video player says it is open, else null)
@@ -32,6 +37,16 @@
  * one player's stdin, with the pipes' backpressure. A break inside a segment continues with Range, as a track's; a
  * segment the server refuses (an HTTP error) is tried again, and skipped after segmentTries (logged); an expired
  * address (401, 403, 410) asks TIDAL for a new master once and continues at the same segment.
+ *
+ * Shuffle and repeat (F2). `tracks`, `kinds` and `slots` are the queue in PLAY order: `index` is a place in it, as are
+ * queueIndex, next and (F3) jump. Each place has a slot (a number, unique in the queue) so an item is known after the
+ * order changes: `made` is the slots in the order the queue was made in (play, radio), `history` the slots played
+ * before, newest last. Shuffle on: the item playing first, the rest in a random order after it (reorder: nothing
+ * restarts); shuffle off: the made order, at the item playing. A new play with shuffle on: the chosen item first.
+ * prev goes back through history (an empty history: the place before with shuffle off, the item again with it on).
+ * Repeat one: an item that ends starts again (next and prev still move); all: after the last place the first, also
+ * for next; off: the end of the queue is the end. The made order is not saved: after a restart it is the play order
+ * (docs/PROTOCOL.md, prefs.json). For F3: jump = moveTo(i, 'jump'); playNext = insertAt(index + 1, id, kind).
  *
  * Node 8.9.4.
  */
@@ -49,6 +64,8 @@ const PLAYLIST_TRIES = 3;
 const PLAYLIST_MAX_BYTES = 1024 * 1024;
 const DEFAULT_VIDEO_HEIGHT = 720;
 const ACTIVE = ['loading', 'playing', 'buffering', 'paused'];
+const REPEATS = ['off', 'all', 'one'];
+const HISTORY_KEPT = 1000;               // the queue's own limit
 
 function codeError(code, message) { const e = new Error(message || code); e.code = code; return e; }
 /** seconds for the log: at most one decimal */
@@ -67,6 +84,11 @@ function createPlayback(opts) {
     const tidal = o.tidal, netx = o.netx;
 
     let tracks = [], kinds = [], index = -1;
+    let slots = [], made = [], history = [], nextSlot = 0;   // the play order's bookkeeping (F2): see the header
+    const m0 = o.mode || {};
+    const md = { shuffle: m0.shuffle === true, repeat: REPEATS.indexOf(m0.repeat) >= 0 ? m0.repeat : 'off' };
+    const random = o.random || Math.random;
+    let skipRun = 0;                      // items skipped (not available) one after another: a whole round ends it
     let gen = 0;
     let cur = null;                       // the track being played: see startTrack
     let idle = { state: 'idle', error: null };   // what status says when nothing plays
@@ -145,7 +167,7 @@ function createPlayback(opts) {
             log(what(c) + ': not available, skipped');
             skipped.push({ id: c.id, error: 'not-available' });
             if (skipped.length > SKIPPED_KEPT) skipped.shift();
-            return advance(c);
+            return advance(c, null, 'skip');
         }
         fail(c, (e && e.code) || 'tidal-error', e && e.message);
     }
@@ -184,6 +206,7 @@ function createPlayback(opts) {
             // once for each player, when its sound starts: what plays, and how
             if (ev.state === 'playing' && !c.said) {
                 c.said = true;
+                skipRun = 0;
                 const from = c.startMs ? ' from ' + secs(c.startMs / 1000) + ' s' : '';
                 if (c.kind === 'video') log('playing video ' + c.id + ' (' + (c.hls && c.hls.height ? c.hls.height + 'p' : '?p') + (c.decoder ? ', ' + c.decoder : '') + (c.video ? '' : ', no picture') + ')' + from);
                 else log('playing track ' + c.id + ' (' + c.quality + (c.codec ? ', ' + c.codec : '') + ')' + from);
@@ -197,9 +220,15 @@ function createPlayback(opts) {
         c.state = 'error'; c.error = code; c.video = null;
         endTrack(c);
     }
-    function advance(c, from) {
+    /** c ended (or was skipped: why 'skip'): repeat one plays it again, else the next place (repeat all: after the last, the first) */
+    function advance(c, from, why) {
         if (!live(c)) return;
-        if (c.index + 1 < tracks.length) return startTrack(c.index + 1, 'queue', from);
+        if (why === 'skip' && ++skipRun >= tracks.length) log('queue: nothing in it could be played');
+        else if (md.repeat === 'one' && why !== 'skip') return startTrack(c.index, 'repeat', from);
+        else {
+            const to = c.index + 1 < tracks.length ? c.index + 1 : (md.repeat === 'all' ? 0 : -1);
+            if (to >= 0) { played(c.index); return startTrack(to, 'queue', from); }
+        }
         log('queue: the last track is over');
         endTrack(c);
         cur = null;
@@ -448,11 +477,75 @@ function createPlayback(opts) {
         open();
     }
 
-    /* ---------- the commands ---------- */
-    function play(list, i, k) {
+    /* ---------- the play order (F2) ---------- */
+    /** a new queue in the order it was made in; no history */
+    function setQueue(list, k) {
         tracks = list.slice();
         kinds = Array.isArray(k) && k.length === tracks.length ? k.map((x) => (x === 'video' ? 'video' : 'track')) : tracks.map(() => 'track');
+        slots = tracks.map(() => nextSlot++);
+        made = slots.slice();
+        history = [];
+        skipRun = 0;
+    }
+    /** the queue in the play order `order` (slots): the item playing keeps playing, at its new place */
+    function reorder(order) {
+        const at = {};
+        slots.forEach((sl, i) => { at[sl] = i; });
+        const was = index >= 0 ? slots[index] : null;
+        tracks = order.map((sl) => tracks[at[sl]]);
+        kinds = order.map((sl) => kinds[at[sl]]);
+        slots = order.slice();
+        index = was === null ? -1 : slots.indexOf(was);
+        if (cur) cur.index = index;
+        saveQueue();
+    }
+    /** the play order with place i first (none: -1) and the rest shuffled (Fisher-Yates over the random source) */
+    function shuffled(i) {
+        const rest = slots.filter((sl, j) => j !== i);
+        for (let j = rest.length - 1; j > 0; j--) {
+            const r = Math.min(j, Math.floor(random() * (j + 1)));
+            const t = rest[j]; rest[j] = rest[r]; rest[r] = t;
+        }
+        return i >= 0 ? [slots[i]].concat(rest) : rest;
+    }
+    /** place i was played (it is left for another): prev comes back to it */
+    function played(i) {
+        if (i < 0 || i >= slots.length) return;
+        history.push(slots[i]);
+        if (history.length > HISTORY_KEPT) history.shift();
+    }
+    /** for F3's playNext: one item into place i of the play order (in the made order: after the item before it) */
+    function insertAt(i, id, kind) {
+        const sl = nextSlot++;
+        const after = i > 0 ? made.indexOf(slots[i - 1]) : -1;
+        made.splice(after + 1, 0, sl);
+        tracks.splice(i, 0, id); kinds.splice(i, 0, kind === 'video' ? 'video' : 'track'); slots.splice(i, 0, sl);
+        if (index >= i) { index++; if (cur) cur.index = index; }
+        saveQueue();
+    }
+    /** next and (F3) jump: to place i, through the skip wait; the place left goes into the history */
+    function moveTo(i, why) { played(index); skipTo(i, why); }
+    function mode(r) {
+        const q = r || {};
+        const before = md.shuffle + ' ' + md.repeat;
+        if (REPEATS.indexOf(q.repeat) >= 0) md.repeat = q.repeat;
+        if (typeof q.shuffle === 'boolean' && q.shuffle !== md.shuffle) {
+            md.shuffle = q.shuffle;
+            if (tracks.length) reorder(md.shuffle ? shuffled(index) : made);
+        }
+        if (md.shuffle + ' ' + md.repeat !== before) {
+            log('mode: shuffle ' + (md.shuffle ? 'on' : 'off') + ', repeat ' + md.repeat);
+            if (o.onMode) { try { o.onMode({ shuffle: md.shuffle, repeat: md.repeat }); } catch (e) { log('mode: ' + e.message); } }
+        }
+        return { shuffle: md.shuffle, repeat: md.repeat };
+    }
+
+    /* ---------- the commands ---------- */
+    function play(list, i, k) {
+        setQueue(list, k);
         skipped = [];
+        // shuffle on: the chosen item first, the rest shuffled after it
+        if (md.shuffle) { index = i; reorder(shuffled(i)); return startTrack(0, 'play'); }
         startTrack(i, 'play');
     }
     function pause() {
@@ -488,13 +581,23 @@ function createPlayback(opts) {
         const c = newTrack(i, why);
         c.timer = setTimeout(() => { if (live(c) && !c.over && !c.begun && !c.paused) begin(c); }, SKIP_WAIT_MS);
     }
-    function next() { if (tracks.length && index + 1 < tracks.length) skipTo(index + 1, 'next'); }
+    function next() {
+        if (!tracks.length) return;
+        if (index + 1 < tracks.length) moveTo(index + 1, 'next');
+        else if (md.repeat === 'all') moveTo(0, 'next');
+    }
+    /** back through what was played (history); past 3 s the item starts again; an item in the skip wait has played 0 s */
     function prev() {
         if (!tracks.length || index < 0) return;
         const active = cur && ACTIVE.indexOf(cur.state) >= 0;
-        // an item still in the skip wait has played 0 s: prev goes back one more
-        if (active && (cur.position > PREV_RESTART_S || index === 0)) return skipTo(index, 'prev');
-        if (index > 0) skipTo(index - 1, 'prev');
+        if (active && cur.position > PREV_RESTART_S) return skipTo(index, 'prev');
+        while (history.length) {
+            const i = slots.indexOf(history.pop());
+            if (i >= 0 && i !== index) return skipTo(i, 'prev');
+        }
+        // nothing played before: the place before (shuffle off: the made order's), else the item again
+        if (index > 0 && !md.shuffle) return skipTo(index - 1, 'prev');
+        if (active) skipTo(index, 'prev');
     }
     function seek(position) {
         const c = cur;
@@ -521,8 +624,8 @@ function createPlayback(opts) {
     }
     function restore(q) {
         if (!q || !Array.isArray(q.tracks)) return;
-        tracks = q.tracks.slice();
-        kinds = Array.isArray(q.kinds) && q.kinds.length === tracks.length ? q.kinds.map((x) => (x === 'video' ? 'video' : 'track')) : tracks.map(() => 'track');
+        // in play order; the made order before a shuffle is not kept (docs/PROTOCOL.md, prefs.json)
+        setQueue(q.tracks, q.kinds);
         index = tracks.length ? Math.max(0, Math.min(q.index, tracks.length - 1)) : -1;
     }
     function status() {
@@ -533,7 +636,8 @@ function createPlayback(opts) {
             if (c.info && c.duration === null && c.info.duration) c.duration = c.info.duration;
         }
         const info = c ? c.info : null;
-        const base = { queueIndex: tracks.length ? index : -1, queueLength: tracks.length, skipped: skipped.slice() };
+        const base = { queueIndex: tracks.length ? index : -1, queueLength: tracks.length, skipped: skipped.slice(),
+            shuffle: md.shuffle, repeat: md.repeat };
         if (!c) return Object.assign({ state: idle.state, track: null, position: 0, duration: null, quality: null, error: idle.error, video: null }, base);
         return Object.assign({ state: c.state, track: info, position: Math.max(0, c.position), duration: c.duration, quality: c.quality, error: c.error,
             video: c.video ? { file: c.video.file, width: c.video.width, height: c.video.height } : null }, base);
@@ -546,10 +650,13 @@ function createPlayback(opts) {
     }
     return {
         play: play, pause: pause, resume: resume, next: next, prev: prev, seek: seek, stop: stop, restore: restore, status: status, close: close,
+        mode: mode,
+        // the queue in play order and the place playing (F3's `queue`); F3's jump/playNext: moveTo, insertAt above
+        playOrder: () => ({ tracks: tracks.slice(), kinds: tracks.map((t, i) => kindAt(i)), index: tracks.length ? index : -1 }),
         active: () => !!(cur && ACTIVE.indexOf(cur.state) >= 0),
         players: () => ({ running: pl.running > 0, exits: pl.exits, lastExit: pl.lastExit }),
         queue: () => ({ tracks: tracks.slice(), index: index, position: cur ? cur.position : 0 }),
     };
 }
 
-module.exports = { createPlayback: createPlayback, codeError: codeError, SKIP_WAIT_MS: SKIP_WAIT_MS };
+module.exports = { createPlayback: createPlayback, codeError: codeError, SKIP_WAIT_MS: SKIP_WAIT_MS, REPEATS: REPEATS };
