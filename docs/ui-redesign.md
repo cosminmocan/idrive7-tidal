@@ -252,8 +252,11 @@ Option A, as the pictures and the decisions above. Where it differs from the pro
 - **Long titles** are cut with "..."; the sideways scroll of the highlighted row is not built.
 - **Accented and Chinese letters**: the fonts are not baked again yet (step 4); text.js still turns them into plain
   letters and "?". The middle dot "·" is kept (the kit's fonts have it).
-- **Touch**: a tap on a row, a choice, a letter, a tab or a bar button does what a press does; dragging a list with
-  a finger is not built (the knob and taps only).
+- **Touch**: a tap on a row, a choice, a letter, a tab or a bar button does what a press does. A finger dragged on
+  a list moves it with the finger (task U2, apps/cmocan_tidal/listtouch.js): 12 px of movement makes it a drag,
+  which never plays a row; a flick glides on a little and stops on a row; the selection stays on a row shown; near
+  the end of what is loaded the next page is asked for. The row's short press flash of the kit is gone for rows
+  (the app does the tap itself); the selection moving to the row and its playing mark remain.
 - **Errors** that end on a page of their own (not found, busy, TIDAL error) offer "Back" only.
 
 How the controller rule holds where the kit runs the screen (`apps/cmocan_tidal/kitfocus.js`): two methods of the
@@ -287,3 +290,4 @@ taking the screen: all only hide it. So it is a **trial behind a setting**, "Bac
 | 10 | Setting "Back arrow: one level up in lists (trial)" on; in a playlist tap the HMI's back arrow, then the BACK key | One level up, the screen comes back; note any flicker. Then press HOME in a list: does the app wrongly come back? If it does, the trial stays off (push left remains the way back) |
 | 11 | Steering wheel | Short press: next / previous; long press: winds (as S2) |
 | 12 | Touch | A tap on a row, a tab, a bar button, a letter acts as a press; a finger drag on the progress line seeks |
+| 13 | Finger on a list (U2) | In a long playlist drag up and down slowly: the rows follow the finger without lag or jumps and nothing plays; a quick flick goes on a few rows and stops on a row (smooth, not jerky: else note it); drag to the end of what is loaded: more rows come; after a drag turn the knob: the highlight goes on from a row shown; search's results scroll too |

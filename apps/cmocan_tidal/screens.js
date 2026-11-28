@@ -12,8 +12,10 @@
  *           message shows until then; video: a music video's picture on now playing, { w, h, overlay, draw(cv, x, y, w,
  *           h) } (tidal.js: the GPU renderer draws its frames there, op 19), drawn over the page's full width with
  *           the aspect kept and black bars, the title and the seek bar over it while overlay; videoNote: without the
- *           picture, a line on now playing's cover view saying why
- *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video }  (video: the picture's rect)
+ *           picture, a line on now playing's cover view saying why; listShift: { key, px } a finger holds that list
+ *           px further down than its top row (listtouch.js)
+ *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video, list }  (video: the picture's rect;
+ *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
  *           'choice:0', 'key:19', 'progress'), or null when the controller is on the bar or the tabs (the kit draws it
  *           there); barFocus: the controller is on now playing's progress line
@@ -166,18 +168,30 @@ function mediaRow(c, y, row) {
     if (row.right) txt(c, row.right, x + LAY.w - 24, mid + 8, 22, c2, { align: 'right' });
     if (row.video) ICON.film(c.cv, x + LAY.w - 24 - timeW - (row.right ? 34 : 14), mid, 26, c2);
 }
-/** the rows on screen (only those: a list of 500 draws six), the highlight on the selected one, a scroll bar */
+/** the list shown: 'LIBRARY' or its frame's key (a finger's shift, ui.listShift, is for one list: listtouch.js) */
+function listKey(s) { if (s.screen === 'LIBRARY') return 'LIBRARY'; const f = M.top(s); return f ? f.key : null; }
+/**
+ * the rows on screen (only those: a list of 500 draws six), the highlight on the selected one, a scroll bar. While a
+ * finger moves the list (ui.listShift: { key, px }) the rows are drawn px higher and the one under them shows too,
+ * all clipped to the rows' place; info.list says where the list is (listtouch.js takes the finger there)
+ */
 function drawRows(c, rows, cur, y0, vis, focusOn) {
-    const r = L.range(cur, rows.length, vis);
-    for (let i = r.first; i < r.last; i++) {
-        const row = rows[i], y = y0 + (i - r.first) * LAY.rowH, focused = focusOn && i === cur.sel;
-        if (focused) focusPlate(c, 'row:' + i, LAY.x, y + 3, LAY.w, LAY.rowH - 6, 10);
-        else c.cv.fillRect(LAY.x + 8, y + LAY.rowH - 1, LAY.w - 16, 1, c.p.hair);
+    const r = L.range(cur, rows.length, vis), rh = LAY.rowH, h = vis * rh, key = listKey(c.s), sh = c.ui.listShift;
+    const px = sh && sh.key === key && r.last < rows.length && sh.px > 0 ? Math.min(rh - 1, sh.px) : 0;
+    const clip = px > 0 && typeof c.cv.clip === 'function';
+    if (clip) c.cv.clip(0, y0, W, h);
+    for (let i = r.first; i < r.last + (px > 0 ? 1 : 0); i++) {
+        const row = rows[i], y = y0 + (i - r.first) * rh - px, focused = focusOn && i === cur.sel;
+        if (focused) focusPlate(c, 'row:' + i, LAY.x, y + 3, LAY.w, rh - 6, 10);
+        else c.cv.fillRect(LAY.x + 8, y + rh - 1, LAY.w - 16, 1, c.p.hair);
         if (row.kind === 'menu') menuRow(c, y, row, focused);
         else mediaRow(c, y, row);
-        target(c, { x: LAY.x, y: y, w: LAY.w, h: LAY.rowH, key: 'row:' + i, row: i, act: { type: 'row', index: i } }, 10);
+        const ty = Math.max(y, y0), th = Math.min(y + rh, y0 + h) - ty;
+        if (th > 0) target(c, { x: LAY.x, y: ty, w: LAY.w, h: th, key: 'row:' + i, row: i, act: { type: 'row', index: i } }, 10);
     }
-    scrollBar(c, r.first, vis, rows.length, y0, vis * LAY.rowH);
+    if (clip) c.cv.noclip();
+    scrollBar(c, r.first + px / rh, vis, rows.length, y0, h);
+    c.info.list = { key: key, x: LAY.x, y: y0, w: LAY.w, h: h, rowH: rh, vis: vis, count: rows.length, top: r.first, shift: px };
 }
 function centredNote(c, text, y) { txt(c, text, W / 2, y, 26, c.p.dim, { align: 'center', w: LAY.w - 80 }); }
 
@@ -406,7 +420,7 @@ const DRAW = {
 };
 
 function draw(cv, t, s, ui) {
-    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null } };
+    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null, list: null } };
     const fn = DRAW[s.screen];
     if (fn) fn(c);
     if (c.ui.volume) drawVolume(c, c.ui.volume);

@@ -10,8 +10,8 @@
  *   visible(state)         how many rows the screen shows (6; search's results under its letters: 4)
  *   move(cur, d, count, visible, skip)   one row per knob step, over the rows skip(i) says no to, stopping at both
  *                          ends; the selected row kept in view
- *   needMore(frame)        the next page to ask for ({ key, cmd, params }) when the selection nears the end of what
- *                          is loaded (every list command is paged: favorites, playlists, playlist, album, mixes, mix, search), else null
+ *   needMore(frame)        the next page to ask for ({ key, cmd, params }) when the selection, or the last row shown,
+ *                          nears the end of what is loaded (every list command is paged: favorites, playlists, playlist, album, mixes, mix, search), else null
  * Rows are 70 high from y 92 (docs/ui-redesign.md, section 3: six on a screen); search's results start at 196.
  * Node 8.9.4 syntax.
  */
@@ -161,7 +161,8 @@ function range(cur, count, vis) {
 
 function needMore(f) {
     if (!f || !PAGED[f.source.cmd] || f.loading || f.error || typeof f.total !== 'number' || f.items.length >= f.total) return null;
-    if (f.sel + VISIBLE < f.items.length) return null;
+    // the selection (the knob) or the last row shown (a finger moved the list: listtouch.js) near the end
+    if (f.sel + VISIBLE < f.items.length && (f.top || 0) + 2 * VISIBLE < f.items.length) return null;
     const params = {};
     Object.keys(f.source.params || {}).forEach((k) => { params[k] = f.source.params[k]; });
     params.offset = f.items.length;
