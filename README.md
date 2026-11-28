@@ -1,0 +1,47 @@
+# idrive7-tidal
+
+A TIDAL player for BMW iDrive 7 (MGU) head units: music (AAC 320) and music videos, on the car's own screen
+and speakers, with the iDrive controller, touch and the steering wheel buttons.
+
+A personal, unofficial project. Not affiliated with TIDAL or BMW.
+
+## What it does
+
+- Log in by scanning a QR code with your phone.
+- Your favourites, playlists, mixes, albums, videos, and search with an on-screen keyboard.
+- Music and video. Video is decoded in hardware, with Best fit, Fill or Zoom. By default the picture shows only
+  while parked; a setting turns that off.
+- Now playing in the instrument cluster, with the cover and a progress bar.
+
+## Install
+
+Through the [MGU Store](https://github.com/robertnisipeanu/mgu-store) on the head unit: add this repository as a
+source and install **TIDAL**. The Store installs the **TIDAL service** with it. Details: [docs/INSTALL.md](docs/INSTALL.md).
+
+## How it's built
+
+| Part | Where | What |
+|---|---|---|
+| Service | `native/cmocan-tidal/` | Node 8 on the car: TIDAL login, library, queue, playback (runs the players) |
+| Players | `native/tidal-player/`, `native/tidal-video/` | C++ and FFmpeg: AAC to the car's sound input; H.264 via Intel Media SDK to the renderer |
+| App | `apps/cmocan_tidal/` | The screens, drawn through [mgu-render](https://github.com/robertnisipeanu/mgu-store) |
+| Kit | `kit/` | The app runtime, from [idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) (MIT; changes listed in `kit/ORIGIN.md`) |
+
+The app talks to the service over a local socket ([docs/PROTOCOL.md](docs/PROTOCOL.md)).
+
+## Develop
+
+Needs Docker only. Tests run natively on the Mac (arm64), and the car's packages are built for x86-64.
+
+```sh
+make test          # unit tests, Node 8.9.4 and current Node
+make e2e           # the real service, players and app against a fake TIDAL
+make release       # all tests as x86-64, then build and publish to the Store's catalog
+```
+
+`make hooks` installs the git hooks (a secret scan before every commit and push).
+
+## Credits
+
+Built on idrive7-apps (the kit), robertnisipeanu's mgu-store and idrive-apps, aurelmarius (bmw-apps: the car audio
+path, tvh-player) and tidalapi. Licence: GPL-3.0 ([LICENSE](LICENSE)).
