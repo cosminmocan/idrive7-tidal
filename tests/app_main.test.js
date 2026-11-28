@@ -185,7 +185,7 @@ test('library -> favourite tracks -> play: the right requests; it stays in the l
         assert.ok(!('queue' in play), 'only the contract\'s fields go to the service');
         await waitFor(() => app.state().queue && app.state().queue.key === 'fav-tracks', 3000, 'the list it plays from');
         assert.strictEqual(app.state().screen, 'LIST', 'stays in the list');
-        svc.state.player = { state: 'playing', track: TRACK, position: 10, duration: 320, queueIndex: 0, queueLength: 1, quality: 'LOSSLESS', error: null };
+        svc.state.player = { state: 'playing', track: TRACK, position: 10, duration: 320, queueIndex: 0, queueLength: 1, quality: 'HIGH', error: null };
         await waitFor(() => app.state().player && app.state().player.state === 'playing', 3000, 'playing');
         await ctx.loops.MAIN();
         assert.ok(!ctx.frames[ctx.frames.length - 1].texts.some((t) => t.s === '1'), 'the playing mark in place of the number');
@@ -288,55 +288,27 @@ test('status is asked for every 1 to 2 s by default', async () => {
     } finally { app.stop(); await svc.close(); }
 }, { timeout: 15000 });
 
-test('contract 2: the quality setting: HIGH by default, "High (AAC 320)"; Lossless says it plays as High for now; labels short', () => {
-    const q = SPEC.settings.filter((x) => x.key === 'quality')[0];
-    assert.strictEqual(q.default, 'HIGH');
-    assert.strictEqual(q.default, P.DEFAULT_QUALITY, 'the same default as the service');
-    const labels = {};
-    q.options.forEach((o) => { labels[o[0]] = o[1]; });
-    assert.deepStrictEqual(Object.keys(labels).sort(), P.QUALITIES.slice().sort());
-    assert.strictEqual(labels.HIGH, 'High (AAC 320)');
-    assert.ok(/Lossless \(FLAC\)/.test(labels.LOSSLESS) && /as High/.test(labels.LOSSLESS), labels.LOSSLESS);
-    q.options.forEach((o) => assert.ok(o[1].length <= 40, 'short enough for the HMI list: ' + o[1]));
-    assert.ok(q.label.length <= 40, q.label);
+test('F0: the settings no longer list Quality, and nothing offers lossless or FLAC', () => {
+    assert.deepStrictEqual(SPEC.settings.filter((x) => x.key === 'quality'), []);
+    SPEC.settings.forEach((x) => {
+        const texts = [x.label].concat((x.options || []).map((o) => o.join(' ')));
+        texts.forEach((t) => assert.ok(!/lossless|flac|sound quality/i.test(t), x.key + ': ' + t));
+    });
 });
 
-test('the quality setting is sent to the service when it changes', async () => {
-    const sock = tmpSock();
-    const svc = await createFakeService({ socketPath: sock, state: { login: 'logged-in' } });
-    const { ctx, app } = start(sock);
-    try {
-        await waitFor(() => app.state().screen === 'LIBRARY', 3000, 'LIBRARY');
-        ctx.settings.set('quality', 'LOSSLESS');
-        await waitFor(() => lastOf(svc, 'prefs') && lastOf(svc, 'prefs').quality === 'LOSSLESS', 2000, 'prefs sent');
-        assert.strictEqual(svc.state.prefs.quality, 'LOSSLESS');
-        ctx.settings.set('quality', 'HIGH');
-        await waitFor(() => lastOf(svc, 'prefs').quality === 'HIGH', 2000, 'HIGH sent');
-    } finally { app.stop(); await svc.close(); }
-});
-
-test('contract 2: at start, the default setting (HIGH) equals the service default: nothing is sent', async () => {
-    const sock = tmpSock();
-    const svc = await createFakeService({ socketPath: sock, state: { login: 'logged-in' } });
-    const { ctx, app } = start(sock);
-    try {
-        assert.strictEqual(ctx.settings.get('quality'), 'HIGH');
-        await waitFor(() => app.state().screen === 'LIBRARY', 3000, 'LIBRARY');
-        await sleep(600);
-        assert.strictEqual(cmds(svc).filter((c) => c === 'prefs').length, 0, cmds(svc).join(','));
-    } finally { app.stop(); await svc.close(); }
-});
-
-test('at start, a quality setting that differs from the service\'s is sent once', async () => {
+test('F0: the app never sends a quality: a quality stored from before (LOSSLESS) is not sent, at start or when it changes', async () => {
     const sock = tmpSock();
     const svc = await createFakeService({ socketPath: sock, state: { login: 'logged-in' } });
     const ctx = fakeCtx();
     ctx.settings.set('quality', 'LOSSLESS');
     const app = createApp(ctx, { socketPath: sock, pollMs: 150, parked: parkedKit.watch(ctx, ctx.log), setImage() {}, decodeJpeg: decodeJpeg });
     try {
-        await waitFor(() => svc.state.prefs.quality === 'LOSSLESS', 3000, 'LOSSLESS sent');
+        await waitFor(() => app.state().screen === 'LIBRARY', 3000, 'LIBRARY');
+        ctx.settings.set('quality', 'HIGH');
+        ctx.settings.set('quality', 'LOSSLESS');
         await sleep(600);
-        assert.strictEqual(cmds(svc).filter((c) => c === 'prefs').length, 1);
+        assert.strictEqual(cmds(svc).filter((c) => c === 'prefs').length, 0, cmds(svc).join(','));
+        assert.strictEqual(svc.state.prefs.quality, 'HIGH');
     } finally { app.stop(); await svc.close(); }
 });
 

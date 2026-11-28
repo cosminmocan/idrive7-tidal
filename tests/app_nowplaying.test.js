@@ -29,7 +29,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function playing(state, extra) {
     const st = Object.assign(defaultState(), { login: 'logged-in' });
     st.player = Object.assign({ state: state || 'playing', track: Object.assign({}, TRACK, { title: 'Știrile de azi', artists: ['Ana Blandiană', 'Grigore'] }),
-        position: 42.5, duration: 320, queueIndex: 0, queueLength: 14, quality: 'LOSSLESS', error: null }, extra || {});
+        position: 42.5, duration: 320, queueIndex: 0, queueLength: 14, quality: 'HIGH', error: null }, extra || {});
     let s = M.reduce(M.initial(), { type: 'status', state: st });
     return M.reduce(s, { type: 'open-now-playing' });
 }
@@ -148,17 +148,16 @@ test('contract 2: player.error: a message of its own for every code of both list
     assert.ok(drawn(playing('error', { error: null })).cv.has(NP.errorText(null)));
 });
 
-test('contract 2: now playing shows the quality TIDAL granted (player.quality), not the setting', () => {
+test('contract 2, F0: now playing shows the quality TIDAL granted (player.quality): AAC 320 for HIGH, nothing for anything else (no FLAC)', () => {
     assert.strictEqual(NP.qualityText('HIGH'), 'AAC 320');
-    assert.strictEqual(NP.qualityText('LOSSLESS'), 'FLAC');
-    [null, undefined, 7, 'HI_RES'].forEach((q) => assert.strictEqual(NP.qualityText(q), '', String(q)));
-    const st = Object.assign(defaultState(), { login: 'logged-in', prefs: { quality: 'LOSSLESS' } });
+    [null, undefined, 7, 'HI_RES', 'LOSSLESS'].forEach((q) => assert.strictEqual(NP.qualityText(q), '', String(q)));
+    const st = Object.assign(defaultState(), { login: 'logged-in', prefs: { quality: 'HIGH' } });
     st.player = Object.assign({}, st.player, { state: 'playing', track: TRACK, position: 1, duration: 320, queueIndex: 0, queueLength: 14, quality: 'HIGH' });
     const s = M.reduce(M.reduce(M.initial(), { type: 'status', state: st }), { type: 'open-now-playing' });
     const cv = drawn(s).cv;
     assert.ok(cv.has(/AAC 320/), cv.all());
     assert.ok(!cv.has(/FLAC|LOSSLESS|\bHIGH\b/), cv.all());
-    assert.ok(drawn(playing('playing', { quality: 'LOSSLESS' })).cv.has(/FLAC/));
+    assert.ok(!drawn(playing('playing', { quality: 'LOSSLESS' })).cv.has(/FLAC|LOSSLESS/), 'an old service saying LOSSLESS: nothing shown');
     assert.ok(!drawn(playing('loading', { quality: null })).cv.has(/AAC|FLAC/), 'not known yet: nothing');
 });
 

@@ -1,7 +1,7 @@
 'use strict';
 /**
  * A5: the stream address (tidal.streamUrl): tidalapi 0.9.0 media.py Track.get_url (tracks/<id>/urlpostpaywall),
- * LOSSLESS falling back to HIGH, the codec TIDAL granted, and rate limits.
+ * HIGH (AAC 320) only since F0 (FLAC dropped, 2026-11-28), the codec TIDAL granted, and rate limits.
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -21,43 +21,26 @@ const REFUSED = { status: 401, body: { status: 401, subStatus: 4005, userMessage
 const answer = (env, id, q, codec, ext) => ({ trackId: id, assetPresentation: 'FULL', audioMode: 'STEREO', audioQuality: q, codec: codec,
     streamingSessionId: 's', urls: [env.fake.fileUrl(id + '.' + ext)], securityType: null, securityToken: null });
 
-test('LOSSLESS granted: tidalapi\'s parameters, FLAC', () => withEnv({}, (env) =>
-    env.tidal.streamUrl(17927864, 'LOSSLESS').then((r) => {
-        assert.deepStrictEqual(r, { url: env.fake.fileUrl('17927864.flac'), codec: 'flac', quality: 'LOSSLESS' });
+test('HIGH granted: tidalapi\'s parameters, AAC', () => withEnv({}, (env) =>
+    env.tidal.streamUrl(17927864, 'HIGH').then((r) => {
+        assert.deepStrictEqual(r, { url: env.fake.fileUrl('17927864.m4a'), codec: 'aac', quality: 'HIGH' });
         const c = env.fake.requests('/api/v1/tracks/17927864/urlpostpaywall');
         assert.strictEqual(c.length, 1);
-        assert.deepStrictEqual(c[0].query, { countryCode: 'RO', urlusagemode: 'STREAM', audioquality: 'LOSSLESS', assetpresentation: 'FULL' });
+        assert.deepStrictEqual(c[0].query, { countryCode: 'RO', urlusagemode: 'STREAM', audioquality: 'HIGH', assetpresentation: 'FULL' });
     })));
 
-test('LOSSLESS refused, HIGH granted: AAC, and the quality says HIGH', () => withEnv({}, (env) => {
-    env.fake.streams[17927864] = { LOSSLESS: REFUSED, HIGH: answer(env, 17927864, 'HIGH', 'AAC', 'm4a') };
-    return env.tidal.streamUrl(17927864, 'LOSSLESS').then((r) => {
-        assert.deepStrictEqual(r, { url: env.fake.fileUrl('17927864.m4a'), codec: 'aac', quality: 'HIGH' });
-        assert.deepStrictEqual(asked(env, 17927864), ['LOSSLESS', 'HIGH']);
+test('F0: the service never asks TIDAL for LOSSLESS: streamUrl with LOSSLESS (or HI_RES) is bad-request and sends nothing', () => withEnv({}, (env) =>
+    Promise.all([rejects(env.tidal.streamUrl(17927864, 'LOSSLESS'), 'bad-request'), rejects(env.tidal.streamUrl(17927864, 'HI_RES_LOSSLESS'), 'bad-request')])
+        .then(() => assert.strictEqual(env.fake.log.length, 0))));
+
+test('HIGH refused (401 about the asset, 403, 404): not-available, asked once, no fallback', () => withEnv({}, (env) => {
+    env.fake.streams[1] = { HIGH: REFUSED };
+    env.fake.streams[2] = { HIGH: { status: 403, body: { status: 403, subStatus: 4032, userMessage: 'Not allowed' } } };
+    env.fake.streams[3] = { HIGH: { status: 404, body: { status: 404, subStatus: 2001, userMessage: 'not found' } } };
+    return Promise.all([1, 2, 3].map((id) => rejects(env.tidal.streamUrl(id, 'HIGH'), 'not-available'))).then(() => {
+        [1, 2, 3].forEach((id) => assert.deepStrictEqual(asked(env, id), ['HIGH']));
         assert.strictEqual(env.fake.counts.refresh, 0, 'an asset refusal is not a token problem');
     });
-}));
-
-test('LOSSLESS refused with 403 or 404 also falls back to HIGH', () => withEnv({}, (env) => {
-    env.fake.streams[1] = { LOSSLESS: { status: 403, body: { status: 403, subStatus: 4032, userMessage: 'Not allowed' } }, HIGH: answer(env, 1, 'HIGH', 'AAC', 'm4a') };
-    env.fake.streams[2] = { LOSSLESS: { status: 404, body: { status: 404, subStatus: 2001, userMessage: 'not found' } }, HIGH: answer(env, 2, 'HIGH', 'AAC', 'm4a') };
-    return env.tidal.streamUrl(1, 'LOSSLESS').then((r) => {
-        assert.strictEqual(r.quality, 'HIGH');
-        return env.tidal.streamUrl(2, 'LOSSLESS');
-    }).then((r) => assert.strictEqual(r.codec, 'aac'));
-}));
-
-test('asked for LOSSLESS, TIDAL grants HIGH in its answer: the granted one is reported', () => withEnv({}, (env) => {
-    env.fake.streams[17927864] = { LOSSLESS: answer(env, 17927864, 'HIGH', 'AAC', 'm4a') };
-    return env.tidal.streamUrl(17927864, 'LOSSLESS').then((r) => {
-        assert.deepStrictEqual(r, { url: env.fake.fileUrl('17927864.m4a'), codec: 'aac', quality: 'HIGH' });
-        assert.deepStrictEqual(asked(env, 17927864), ['LOSSLESS']);
-    });
-}));
-
-test('both refused: not-available', () => withEnv({}, (env) => {
-    env.fake.streams[17927864] = { LOSSLESS: REFUSED, HIGH: REFUSED };
-    return rejects(env.tidal.streamUrl(17927864, 'LOSSLESS'), 'not-available').then(() => assert.deepStrictEqual(asked(env, 17927864), ['LOSSLESS', 'HIGH']));
 }));
 
 test('HIGH asked: only HIGH is tried', () => withEnv({}, (env) =>
@@ -68,62 +51,60 @@ test('HIGH asked: only HIGH is tried', () => withEnv({}, (env) =>
     }).then(() => assert.deepStrictEqual(asked(env, 17927866), ['HIGH']))));
 
 test('429 gives rate-limited with the wait TIDAL asks for, and no second try', () => withEnv({}, (env) => {
-    env.fake.streams[17927864] = { LOSSLESS: { status: 429, headers: { 'Retry-After': '42' }, body: '' } };
-    return rejects(env.tidal.streamUrl(17927864, 'LOSSLESS'), 'rate-limited').then((e) => {
+    env.fake.streams[17927864] = { HIGH: { status: 429, headers: { 'Retry-After': '42' }, body: '' } };
+    return rejects(env.tidal.streamUrl(17927864, 'HIGH'), 'rate-limited').then((e) => {
         assert.strictEqual(e.retryAfter, 42);
-        assert.deepStrictEqual(asked(env, 17927864), ['LOSSLESS']);
+        assert.deepStrictEqual(asked(env, 17927864), ['HIGH']);
     });
 }));
 
-test('a 5xx is tidal-error (not a refusal: no fallback); no uplink is offline', () => withEnv({}, (env) => {
-    env.fake.streams[17927864] = { LOSSLESS: { status: 500, body: 'oops' } };
-    return rejects(env.tidal.streamUrl(17927864, 'LOSSLESS'), 'tidal-error').then(() => {
-        assert.deepStrictEqual(asked(env, 17927864), ['LOSSLESS']);
+test('a 5xx is tidal-error (not a refusal); no uplink is offline', () => withEnv({}, (env) => {
+    env.fake.streams[17927864] = { HIGH: { status: 500, body: 'oops' } };
+    return rejects(env.tidal.streamUrl(17927864, 'HIGH'), 'tidal-error').then(() => {
+        assert.deepStrictEqual(asked(env, 17927864), ['HIGH']);
         fs.unlinkSync(env.leasePath);
-        return rejects(env.tidal.streamUrl(17927865, 'LOSSLESS'), 'offline');
+        return rejects(env.tidal.streamUrl(17927865, 'HIGH'), 'offline');
     });
 }));
 
-test('an answer without an address, encrypted, or in a codec the player cannot read counts as refused', () => withEnv({}, (env) => {
-    const high = answer(env, 0, 'HIGH', 'AAC', 'm4a');
-    env.fake.streams[1] = { LOSSLESS: Object.assign(answer(env, 1, 'LOSSLESS', 'FLAC', 'flac'), { urls: [] }), HIGH: high };
-    env.fake.streams[2] = { LOSSLESS: Object.assign(answer(env, 2, 'LOSSLESS', 'FLAC', 'flac'), { securityType: 'ENCRYPTED', securityToken: 'abc' }), HIGH: high };
-    env.fake.streams[3] = { LOSSLESS: answer(env, 3, 'LOSSLESS', 'ALAC', 'm4a'), HIGH: high };
-    env.fake.streams[4] = { LOSSLESS: answer(env, 4, 'LOSSLESS', 'FLAC', 'flac'), HIGH: answer(env, 4, 'LOW', 'AAC', 'm4a') };
-    return Promise.all([1, 2, 3].map((id) => env.tidal.streamUrl(id, 'LOSSLESS'))).then((rs) => {
-        rs.forEach((r) => assert.strictEqual(r.quality, 'HIGH'));
-        return rejects(env.tidal.streamUrl(4, 'HIGH'), 'not-available');
-    });
+test('an answer without an address, encrypted, in another quality (LOW, LOSSLESS) or a codec other than AAC counts as refused', () => withEnv({}, (env) => {
+    env.fake.streams[1] = { HIGH: Object.assign(answer(env, 1, 'HIGH', 'AAC', 'm4a'), { urls: [] }) };
+    env.fake.streams[2] = { HIGH: Object.assign(answer(env, 2, 'HIGH', 'AAC', 'm4a'), { securityType: 'ENCRYPTED', securityToken: 'abc' }) };
+    env.fake.streams[3] = { HIGH: answer(env, 3, 'HIGH', 'ALAC', 'm4a') };
+    env.fake.streams[4] = { HIGH: answer(env, 4, 'LOW', 'AAC', 'm4a') };
+    env.fake.streams[5] = { HIGH: answer(env, 5, 'LOSSLESS', 'FLAC', 'flac') };
+    env.fake.streams[6] = { HIGH: answer(env, 6, 'HIGH', 'FLAC', 'flac') };
+    env.fake.streams[7] = { HIGH: answer(env, 7, 'HI_RES_LOSSLESS', 'MQA', 'flac') };
+    return Promise.all([1, 2, 3, 4, 5, 6, 7].map((id) => rejects(env.tidal.streamUrl(id, 'HIGH'), 'not-available')));
 }));
 
-test('codec names: FLAC, MQA and HI_RES are FLAC/LOSSLESS; AAC and mp4a are AAC', () => withEnv({}, (env) => {
-    env.fake.streams[1] = { LOSSLESS: answer(env, 1, 'HI_RES_LOSSLESS', 'FLAC', 'flac') };
-    env.fake.streams[2] = { LOSSLESS: answer(env, 2, 'LOSSLESS', 'MQA', 'flac') };
-    env.fake.streams[3] = { HIGH: answer(env, 3, 'HIGH', 'mp4a.40.2', 'm4a') };
-    env.fake.streams[4] = { LOSSLESS: Object.assign(answer(env, 4, 'LOSSLESS', 'FLAC', 'flac'), { codec: undefined }) };
-    return Promise.all([env.tidal.streamUrl(1, 'LOSSLESS'), env.tidal.streamUrl(2, 'LOSSLESS'), env.tidal.streamUrl(3, 'HIGH'), env.tidal.streamUrl(4, 'LOSSLESS')]).then((rs) => {
-        assert.deepStrictEqual(rs.map((r) => [r.codec, r.quality]), [['flac', 'LOSSLESS'], ['flac', 'LOSSLESS'], ['aac', 'HIGH'], ['flac', 'LOSSLESS']]);
+test('codec names: AAC, mp4a and none given are AAC', () => withEnv({}, (env) => {
+    env.fake.streams[1] = { HIGH: answer(env, 1, 'HIGH', 'AAC', 'm4a') };
+    env.fake.streams[2] = { HIGH: answer(env, 2, 'HIGH', 'mp4a.40.2', 'm4a') };
+    env.fake.streams[3] = { HIGH: Object.assign(answer(env, 3, 'HIGH', 'AAC', 'm4a'), { codec: undefined }) };
+    return Promise.all([1, 2, 3].map((id) => env.tidal.streamUrl(id, 'HIGH'))).then((rs) => {
+        assert.deepStrictEqual(rs.map((r) => [r.codec, r.quality]), [['aac', 'HIGH'], ['aac', 'HIGH'], ['aac', 'HIGH']]);
     });
 }));
 
 test('bad arguments are bad-request and send nothing; not logged in is not-logged-in', () => withEnv({}, (env) =>
     Promise.all([
-        rejects(env.tidal.streamUrl('17927864', 'LOSSLESS'), 'bad-request'), rejects(env.tidal.streamUrl(0, 'LOSSLESS'), 'bad-request'),
+        rejects(env.tidal.streamUrl('17927864', 'HIGH'), 'bad-request'), rejects(env.tidal.streamUrl(0, 'HIGH'), 'bad-request'),
         rejects(env.tidal.streamUrl(1, 'LOW'), 'bad-request'), rejects(env.tidal.streamUrl(1), 'bad-request'),
     ]).then(() => {
         assert.strictEqual(env.fake.log.length, 0);
         return env.tidal.logout();
-    }).then(() => rejects(env.tidal.streamUrl(1, 'LOSSLESS'), 'not-logged-in'))));
+    }).then(() => rejects(env.tidal.streamUrl(1, 'HIGH'), 'not-logged-in'))));
 
 test('the address works: netx downloads the track\'s bytes from it', () => withEnv({}, (env) => {
-    env.fake.files['17927864.flac'] = Buffer.concat([Buffer.from('fLaC'), Buffer.alloc(5000, 1)]);
-    return env.tidal.streamUrl(17927864, 'LOSSLESS').then((r) => env.netx.openStream({ url: r.url, timeoutMs: 3000 })).then((s) => new Promise((resolve, reject) => {
+    env.fake.files['17927864.m4a'] = Buffer.concat([Buffer.from('ftyp'), Buffer.alloc(5000, 1)]);
+    return env.tidal.streamUrl(17927864, 'HIGH').then((r) => env.netx.openStream({ url: r.url, timeoutMs: 3000 })).then((s) => new Promise((resolve, reject) => {
         assert.strictEqual(s.status, 200);
         const chunks = [];
         s.stream.on('data', (d) => chunks.push(d));
         s.stream.on('error', reject);
         s.stream.on('end', () => resolve(Buffer.concat(chunks)));
-    })).then((buf) => { assert.strictEqual(buf.length, 5004); assert.strictEqual(buf.slice(0, 4).toString(), 'fLaC'); });
+    })).then((buf) => { assert.strictEqual(buf.length, 5004); assert.strictEqual(buf.slice(0, 4).toString(), 'ftyp'); });
 }));
 
 run();

@@ -29,7 +29,7 @@ test('preferences and the queue survive a restart', async () => {
         service: { playerEnv: { FAKE_TICK_MS: '20', FAKE_SECONDS: '100' } } });
     let saved;
     try {
-        await h1.req({ cmd: 'prefs', quality: 'LOSSLESS' });   // not the default, so it must come from the file
+        await h1.req({ cmd: 'prefs', videoHeight: 1080 });   // not the default, so it must come from the file
         await h1.req({ cmd: 'play', tracks: [5, 6, 7], index: 1 });
         await until(() => h1.status().then((s) => s.player.state === 'playing' && s.player.position >= 2), 8000, 'playing');
         await h1.req({ cmd: 'pause' });
@@ -44,7 +44,7 @@ test('preferences and the queue survive a restart', async () => {
     const h2 = await startService({ files: saved });
     try {
         const s = await h2.status();
-        assert.strictEqual(s.prefs.quality, 'LOSSLESS');
+        assert.deepStrictEqual(s.prefs, { quality: 'HIGH', videoHeight: 1080 });
         assert.strictEqual(s.player.queueIndex, 1); assert.strictEqual(s.player.queueLength, 3);
         assert.strictEqual(s.player.state, 'idle', 'nothing plays by itself after a restart');
     } finally { await h2.close(); }
@@ -62,6 +62,33 @@ test('a file with an unknown version, or broken, is ignored and replaced', async
         assert.deepStrictEqual(P.validateState('queue', queue), []);
         assert.deepStrictEqual(queue.tracks, []);
     } finally { await h.close(); }
+});
+
+// F0 (2026-11-28): FLAC dropped; a prefs.json written before says LOSSLESS
+test('F0: an old prefs.json with LOSSLESS loads as HIGH and keeps its videoHeight (the file is not replaced)', async () => {
+    const old = JSON.stringify({ version: 1, quality: 'LOSSLESS', videoHeight: 1080 });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-state-'));
+    try {
+        fs.writeFileSync(path.join(dir, 'prefs.json'), old);
+        assert.deepStrictEqual(createState(dir).read('prefs'), { version: 1, quality: 'HIGH', videoHeight: 1080 }, 'state.js reads it as HIGH');
+        assert.deepStrictEqual(createState(dir).load('prefs', { quality: 'HIGH' }), { version: 1, quality: 'HIGH', videoHeight: 1080 });
+    } finally { rmrf(dir); }
+    const h = await startService({ files: { 'prefs.json': old } });
+    try {
+        const s = await h.status();
+        assert.deepStrictEqual(s.prefs, { quality: 'HIGH', videoHeight: 1080 });
+        assert.deepStrictEqual(readJson(path.join(h.stateDir, 'prefs.json')).videoHeight, 1080, 'not replaced by the default');
+        // the next prefs write says HIGH and still has the videoHeight
+        await h.req({ cmd: 'prefs', videoHeight: 480 });
+        const now = readJson(path.join(h.stateDir, 'prefs.json'));
+        assert.deepStrictEqual(now, { version: 1, quality: 'HIGH', videoHeight: 480 });
+        assert.deepStrictEqual(P.validateState('prefs', now), []);
+    } finally { await h.close(); }
+});
+
+test('F0: an old prefs.json with LOSSLESS and no videoHeight loads as HIGH, videos at 720', async () => {
+    const h = await startService({ files: { 'prefs.json': JSON.stringify({ version: 1, quality: 'LOSSLESS' }) } });
+    try { assert.deepStrictEqual((await h.status()).prefs, { quality: 'HIGH', videoHeight: 720 }); } finally { await h.close(); }
 });
 
 test('a queue whose index is out of its list is ignored', async () => {
@@ -129,7 +156,7 @@ test('nothing is written outside the state folder (rule R6)', async () => {
     try {
         await h.req({ cmd: 'login-start' });
         await until(() => h.status().then((s) => s.login === 'logged-in'), 5000, 'logged-in');
-        await h.req({ cmd: 'prefs', quality: 'LOSSLESS' });
+        await h.req({ cmd: 'prefs', videoHeight: 1080 });
         await h.req({ cmd: 'search', query: 'x' });
         await h.req({ cmd: 'cover', coverId: COVER });
         await h.req({ cmd: 'play', tracks: [1, 2], index: 0 });

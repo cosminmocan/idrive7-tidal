@@ -216,14 +216,27 @@ test('the bytes wait for a player that does not read (backpressure to the server
     } finally { await h.close(); await files.close(); }
 });
 
-test('quality comes from the prefs; play needs a login', async () => {
+test('F0: the service never asks TIDAL for LOSSLESS: not even with an old prefs.json that says LOSSLESS', async () => {
+    const files = await createFileServer({ size: 50000 });
+    const h = await startService({ client: true, record: true, files: { 'session.json': SESSION, 'prefs.json': JSON.stringify({ version: 1, quality: 'LOSSLESS' }) },
+        tidal: { streamUrl: (id, quality) => ({ url: files.url('t' + id), codec: 'aac', quality: quality }) },
+        service: { playerEnv: { FAKE_TICK_MS: '20', FAKE_SECONDS: '0.5' } } });
+    try {
+        await h.req({ cmd: 'play', tracks: [3, 4], index: 0 });
+        await until(() => recorded(h, 4), 8000, 'both played');
+        assert.deepStrictEqual(h.cfg.calls.filter((c) => c.method === 'streamUrl').map((c) => c.args[1]), ['HIGH', 'HIGH']);
+    } finally { await h.close(); await files.close(); }
+});
+
+test('F0: the service never asks TIDAL for LOSSLESS: a prefs command with it is bad-request, the stream is asked in HIGH; play needs a login', async () => {
     const files = await createFileServer({ size: 50000 });
     const h = await setup(files);
     try {
-        await h.req({ cmd: 'prefs', quality: 'LOSSLESS' });
+        assert.strictEqual((await h.req({ cmd: 'prefs', quality: 'LOSSLESS' })).error, 'bad-request');
+        assert.strictEqual((await h.status()).prefs.quality, 'HIGH');
         await h.req({ cmd: 'play', tracks: [3], index: 0 });
         await until(() => recorded(h, 3), 8000, 'played');
-        assert.strictEqual(h.cfg.calls.filter((c) => c.method === 'streamUrl')[0].args[1], 'LOSSLESS');
+        assert.deepStrictEqual(h.cfg.calls.filter((c) => c.method === 'streamUrl').map((c) => c.args[1]), ['HIGH']);
         await h.req({ cmd: 'logout' });
         const a = await h.req({ cmd: 'play', tracks: [3], index: 0 });
         assert.strictEqual(a.error, 'not-logged-in');
