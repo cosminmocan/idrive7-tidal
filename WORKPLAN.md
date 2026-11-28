@@ -1111,7 +1111,32 @@ LOSSLESS is read as HIGH. L1a and L1b (the PKCE login) are cancelled.
 dropped) and the bar over the whole width, all merged; `make release` passed its x86-64 gate. Open from phase 4:
 K6a (waits for the car's signal list). Next: the owner's car check, then phase 5.
 
-### Phase 5 (planned 2026-11-28; waits for the owner's OK)
+### Phase 5 (planned 2026-11-28; the owner: "all sounds good", to be started 2026-11-29 on the owner's go)
+
+**The order of work (step by step):**
+
+1. **The owner's car check of 0.1.4 / 0.1.3** (the eight lines of the release note) and a QR log. Not a blocker
+   for step 2; a failed line becomes a test and a fix that joins release 1.
+2. **Four tasks in parallel** (they share no files): **Q5** (contract 5, the now-playing mock, the read-only live
+   check L5, and the empty button row on now playing that F1, F2, F5 and F6 fill), **P0**, **O1**, **C0**.
+3. **The owner looks at the now-playing mock** (docs/ui-mock) and says yes or what to change.
+4. **Wave A, six tasks in parallel** after Q5 is merged: F1, F2, F3, F4, F5, F6.
+5. **One merge task** brings wave A together (as in phase 4), redraws the approved pictures, runs `make test`,
+   `make e2e`, `make test-render` on arm64.
+6. **Release 1**: `make release` (the x86-64 gate, then the car's packages). The owner updates and checks; the QR
+   log carries C0's storage lines.
+7. **From the owner, any time:** a photo of the cluster with the card (K7); the car's
+   `/etc/oap/someip/someip-interfaces.json` copied to `reference/` (K8, K6a).
+8. **Wave B**, each when its input is there: C1 (after C0's log), K7 (after the photo), the K8 spike and K6a
+   (after the file).
+9. **Release 2**, car check.
+
+**P0. Video's picture only while parked, by default** (the owner, 2026-11-28): the setting "Picture only while
+parked" (`videoParkedOnly`) ships ticked; the owner's own choice, once made, is kept as today. The setting itself
+is not changed, only its default. To know: a car where the setting was never touched takes the new default, so
+after the update the picture hides while moving until the box is unticked once. Test first: a fresh install hides
+the picture while moving; a stored `false` still shows it; a stored `true` hides it.
+
 
 The owner's choices from the suggestions of 2026-11-28. Not wanted now: resume after a start (the car has no
 internet of its own), the artist page, TIDAL's home page, sound-only videos, handwriting (the owner tries the
