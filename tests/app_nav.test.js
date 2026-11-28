@@ -2,7 +2,7 @@
 /**
  * U1 (phase 2): one rule for the iDrive controller on every screen (docs/ui-redesign.md, section 2, and the owner's
  * decisions). The model (model.js) keeps where the controller is: on the page (a list's row, a message's choice,
- * the search's letters), on the bar (PREVIOUS, PLAY / PAUSE, NEXT), on the header's tabs (LIBRARY, NOW PLAYING,
+ * the search's keys, kinds and results), on the bar (PREVIOUS, PLAY / PAUSE, NEXT), on the header's tabs (LIBRARY, NOW PLAYING,
  * SETTINGS) or on now playing's progress line; nav.js turns knob, press and push into model events and acts.
  *
  *   turn        moves inside the list (or along the bar, the tabs, the letters); stops at both ends, never leaves
@@ -198,41 +198,32 @@ test('message pages (an error, no internet, the login, nothing playing): the kno
     assert.strictEqual(go(idle, { press: true }).s.screen, 'LIBRARY');
 });
 
-test('search: the knob goes along the letters, a press types, OK searches and goes to the results; up from them: the letters', () => {
+test('search: the knob goes along the keys, a press types; right: the results; left from them: the keys; left again: back (the whole rule: tests/app_search.test.js)', () => {
     let s = M.reduce(loggedIn(), { type: 'open-search' });
-    assert.deepStrictEqual([s.screen, s.search.keyboard, at(s), s.search.key], ['LIST', true, 'page', 0]);
-    s = walk(s, [{ knob: 3 }, { press: true }, { knob: -3 }, { press: true }]);
-    assert.strictEqual(s.search.query, 'DA');
-    s = walk(s, [{ knob: -1 }]);
-    assert.strictEqual(s.search.key, 0, 'stops at A');
-    s = walk(s, [{ knob: 100 }]);
-    assert.strictEqual(N.speller(s)[s.search.key], 'OK', 'OK is the last');
-    s = walk(s, [{ press: true }]);
-    assert.deepStrictEqual([s.search.keyboard, M.top(s).source.params.query], [false, 'DA']);
+    assert.deepStrictEqual([s.screen, s.search.zone, at(s)], ['LIST', 'keys', 'page']);
+    s = walk(s, [{ press: true }, { knob: 1 }, { press: true }]);
+    assert.strictEqual(s.search.query, 'qw');
+    s = M.reduce(s, { type: 'search-submit' });
+    assert.deepStrictEqual([M.top(s).source.params.query, M.top(s).loading], ['qw', true]);
     s = M.reduce(s, { type: 'list-loaded', key: M.top(s).key, offset: 0, total: 3, items: TRACKS.slice(0, 3) });
-    assert.deepStrictEqual([at(s), sel(s)], ['page', 0], 'on the first result');
+    assert.deepStrictEqual([at(s), s.search.zone], ['page', 'keys'], 'the controller stays on the keys');
+    s = walk(s, [{ tilt: 'E' }]);
+    assert.deepStrictEqual([s.search.zone, sel(s)], ['results', 0], 'right: the first result');
     s = walk(s, [{ knob: 1 }]);
     assert.deepStrictEqual(go(s, { press: true }).acts.map((a) => a.type), ['play']);
-    s = walk(s, [{ tilt: 'N' }]);
-    assert.deepStrictEqual([s.search.keyboard, at(s)], [true, 'page'], 'up: the letters');
-    s = walk(s, [{ tilt: 'S' }]);
-    assert.deepStrictEqual([s.search.keyboard, at(s), sel(s)], [false, 'page', 1], 'down: the results, on the row left');
     s = walk(s, [{ tilt: 'S' }]);
     assert.strictEqual(at(s), 'bar');
-    // the digits: 123 swaps the letters for them
-    let d = M.reduce(loggedIn(), { type: 'open-search' });
-    d = walk(d, [{ knob: 26 }]);
-    assert.strictEqual(N.speller(d)[d.search.key], '123');
-    d = walk(d, [{ press: true }]);
-    assert.strictEqual(N.speller(d)[0], '0');
-    d = walk(d, [{ knob: -30 }, { knob: 7 }, { press: true }]);
-    assert.strictEqual(d.search.query, '7');
-    // while the car moves: no letters; up from the results is the tabs
-    let m = M.reduce(M.reduce(s, { type: 'driving', moving: true }), { type: 'focus', area: 'page' });
-    m = walk(m, [{ tilt: 'N' }]);
-    assert.deepStrictEqual([m.search.keyboard, at(m)], [false, 'tabs']);
-    // left from the letters: back to My music
-    assert.strictEqual(walk(M.reduce(loggedIn(), { type: 'open-search' }), [{ tilt: 'W' }]).screen, 'LIBRARY');
+    s = walk(s, [{ tilt: 'N' }]);
+    assert.deepStrictEqual([at(s), s.search.zone, sel(s)], ['page', 'results', 1], 'back up from the bar: the row left');
+    s = walk(s, [{ tilt: 'W' }]);
+    assert.deepStrictEqual([s.screen, s.search.zone], ['LIST', 'keys'], 'left: the keys');
+    assert.strictEqual(walk(s, [{ tilt: 'W' }]).screen, 'LIBRARY', 'left again: back to My music');
+    // right on the results is now playing while a track is on, as everywhere
+    let p = M.reduce(loggedIn({}), { type: 'open-search' });
+    p = M.reduce(M.reduce(M.reduce(p, { type: 'key', key: 'a' }), { type: 'key', key: 'b' }), { type: 'search-submit' });
+    p = M.reduce(p, { type: 'list-loaded', key: M.top(p).key, offset: 0, total: 3, items: TRACKS.slice(0, 3) });
+    p = walk(p, [{ tilt: 'E' }, { tilt: 'E' }]);
+    assert.strictEqual(p.screen, 'NOW_PLAYING');
 });
 
 test('garbage in: no input, an unknown push, a strange focus event change nothing and never throw', () => {
