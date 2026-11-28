@@ -89,7 +89,8 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   not give it). `status` never waits for it: the track is null until TIDAL answers.
 - `children` (optional in the contract, for the log and the Status page): `client` (running, restarts, lastExit,
   gaveUp, error), `player` (running, exits, lastExit).
-- `prefs.quality` is `HIGH` when there is no `prefs.json` (TIDAL's QR login gets AAC 320 at most).
+- `prefs.quality` is always `HIGH` (AAC 320: TIDAL's QR login gets nothing better, and FLAC was dropped, task F0). A
+  `prefs.json` from before that says `LOSSLESS` is read as `HIGH`, its `videoHeight` kept.
 - `album`, `mixes` and `mix` are paged like the other lists (`offset`, `limit`, `total`). TIDAL sends the mixes and a
   mix's tracks whole in one page; `lib/tidal` pages them itself, and `total` is what it can give.
 

@@ -54,7 +54,7 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     'mixes', 'mix', 'search', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
-const QUALITIES = ['LOSSLESS', 'HIGH'];
+const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
 const KINDS = ['track', 'video'];
 const FAVORITE_KINDS = ['tracks', 'albums', 'videos'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
@@ -353,7 +353,7 @@ function createService(opts) {
         stop: () => { pb.stop(); return {}; },
         // with nothing playing (idle, stopped, an error) there is nothing to move: bad-request
         seek: (r) => { if (!pb.seek(r.position)) throw codeError('bad-request'); return {}; },
-        // a new quality applies from the next track, a new videoHeight from the next video
+        // a new videoHeight applies from the next video; quality is HIGH only (F0), accepted so old apps keep working
         prefs: (r) => {
             const quality = r.quality || prefs.quality;
             const height = r.videoHeight || videoHeight();

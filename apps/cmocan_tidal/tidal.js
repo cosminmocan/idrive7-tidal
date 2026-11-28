@@ -46,7 +46,6 @@ const W = 1600, H = 520;
 const POLL_MS = 1500;
 const TOAST_MS = 5000;
 const SLOW_MS = 15000;          // login-start, search, lists: TIDAL is behind them
-const QUALITIES = ['LOSSLESS', 'HIGH'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const VID = 1;                  // the video's id at the renderer (its own id space)
 
@@ -193,7 +192,7 @@ function createApp(ctx, kit) {
     const onBar = (x, y) => { const h = s.screen === 'NOW_PLAYING' ? N.hitAt(info, { x: x, y: y }) : null; return h && h.bar ? h.bar : null; };
 
     /* ---------- polling ---------- */
-    let polling = false, qualitySent = false, heightSent = false;
+    let polling = false, heightSent = false;
     function poll() {
         if (polling || stopped) return;
         polling = true;
@@ -203,8 +202,6 @@ function createApp(ctx, kit) {
                 dispatch({ type: 'status', state: a.state, id: a.id });
                 progress.update(s.player, a.id, now());
                 // the app's setting is the one that counts: sent once when the service has another
-                const q = ctx.settings.get('quality'), has = s.service.prefs && s.service.prefs.quality;
-                if (!qualitySent && has && QUALITIES.indexOf(q) >= 0 && q !== has) { qualitySent = true; sendQuality(); }
                 const hv = videoHeight(), hasV = s.service.prefs && s.service.prefs.videoHeight;
                 if (!heightSent && hv && typeof hasV === 'number' && hv !== hasV) { heightSent = true; sendVideoHeight(); }
                 checkFile();
@@ -342,10 +339,6 @@ function createApp(ctx, kit) {
     createSvcLog({ ask: ask, log: log }).watch(ctx.display);
 
     /* ---------- settings ---------- */
-    function sendQuality() {
-        const q = ctx.settings.get('quality');
-        if (QUALITIES.indexOf(q) >= 0) ask('prefs', { quality: q });
-    }
     /** the "Video size" setting as a number (480, 720, 1080), null when it is none of them */
     function videoHeight() { const n = Number(ctx.settings.get('videoHeight')); return VIDEO_HEIGHTS.indexOf(n) >= 0 ? n : null; }
     /** sent only to a service that has video (its prefs carry videoHeight) */
@@ -353,7 +346,7 @@ function createApp(ctx, kit) {
         const n = videoHeight();
         if (n && s.service.prefs && typeof s.service.prefs.videoHeight === 'number') ask('prefs', { videoHeight: n });
     }
-    if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'quality') sendQuality(); else if (k === 'videoHeight') sendVideoHeight(); });
+    if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'videoHeight') sendVideoHeight(); });
 
     // the playing track on the instrument cluster, where cluster-render is installed (it runs itself and ends with the app)
     require('./cluster').forApp(ctx, kit, { request: (cmd, p) => ask(cmd, p, SLOW_MS), player: () => s.player, speakers: () => audio.state(), stopped: () => stopped, where: () => progress.at(now()) });

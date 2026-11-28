@@ -5,7 +5,8 @@
  * them at logout when that module left them.
  *
  *   const st = createState(dir);
- *   st.read(name)          -> the object, or null when missing, not JSON, or not version 1 / not valid
+ *   st.read(name)          -> the object, or null when missing, not JSON, or not version 1 / not valid (an old
+ *                             prefs.json's LOSSLESS is read as HIGH)
  *   st.load(name, fallback) -> read(name), or fallback; a file that is there but not valid is replaced by fallback
  *   st.write(name, obj)    written whole: a temporary file in the folder, then a rename (0600)
  *   st.remove(name)
@@ -17,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 
 const NAMES = { prefs: 'prefs.json', queue: 'queue.json', session: 'session.json' };
-const QUALITIES = ['LOSSLESS', 'HIGH'];
+const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0)
 const isInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === v;
 
 const VIDEO_HEIGHTS = [480, 720, 1080];
@@ -29,6 +30,11 @@ const VALID = {
         typeof s.position === 'number' && isFinite(s.position) && s.position >= 0 &&
         (s.kinds === undefined || (Array.isArray(s.kinds) && s.kinds.length === s.tracks.length && s.kinds.every((k) => k === 'track' || k === 'video'))),
     session: (s) => typeof s.accessToken === 'string' && s.accessToken.length > 0,
+};
+// a file written by an older version, read as this one: a prefs.json from before F0 may say LOSSLESS; it is read as
+// HIGH and the rest of it (videoHeight) is kept (docs/PROTOCOL.md, prefs.json)
+const UPGRADE = {
+    prefs: (s) => { if (s.quality === 'LOSSLESS') s.quality = 'HIGH'; },
 };
 
 function createState(dir) {
@@ -43,6 +49,7 @@ function createState(dir) {
         let s;
         try { s = JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch (e) { return null; }
         if (!s || typeof s !== 'object' || Array.isArray(s) || s.version !== 1) return null;
+        if (UPGRADE[name]) UPGRADE[name](s);
         return VALID[name](s) ? s : null;
     }
     function write(name, obj) {

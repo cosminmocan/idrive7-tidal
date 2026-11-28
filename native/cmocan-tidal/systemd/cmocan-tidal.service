@@ -26,7 +26,7 @@ RestartSec=10
 TimeoutStopSec=10
 Nice=5
 IOSchedulingClass=idle
-# FLAC and AAC decoding is light (Music Assistant runs at 100%, nice 5); nice 5 keeps CarPlay and the HMI first.
+# AAC decoding is light (Music Assistant runs at 100%, nice 5); nice 5 keeps CarPlay and the HMI first.
 # The download's queue is bounded by the pipes (backpressure), so memory stays small: the service, the client and
 # the player share these limits.
 CPUQuota=200%

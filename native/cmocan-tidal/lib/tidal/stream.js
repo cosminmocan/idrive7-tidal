@@ -3,10 +3,12 @@
  * stream.js - a track's stream address (tidalapi 0.9.0 media.py Track.get_url: tracks/<id>/urlpostpaywall with
  * urlusagemode=STREAM, audioquality, assetpresentation=FULL; the answer's urls[0]).
  *
- *   streamUrl(trackId, 'LOSSLESS' | 'HIGH') -> { url, codec: 'flac' | 'aac', quality }   // quality: what TIDAL granted
+ *   streamUrl(trackId, 'HIGH') -> { url, codec: 'aac', quality: 'HIGH' }
  *
- * LOSSLESS falls back to HIGH. A refusal (401 about the asset, 403, 404, or an answer the player cannot use)
- * moves to the next quality; a rate limit, a network or server failure ends the call at once.
+ * HIGH (AAC 320) only: FLAC was dropped (WORKPLAN.md F0), and TIDAL's QR login gets nothing better
+ * (docs/live-check-results.md). Any other quality is bad-request and asks TIDAL nothing. A refusal (401 about the
+ * asset, 403, 404, or an answer that is not HIGH AAC, unencrypted, with an address) is not-available; a rate limit,
+ * a network or server failure is passed on.
  *
  *   videoUrl(videoId, height) -> { url, quality }   // a video (tidalapi media.py Video.get_url: videos/<id>/urlpostpaywall,
  *                                                   // videoquality HIGH): url is the HLS master playlist, which holds
@@ -16,23 +18,18 @@
  */
 const E = require('./errors');
 
-const ORDER = { LOSSLESS: ['LOSSLESS', 'HIGH'], HIGH: ['HIGH'] };
+const QUALITY = 'HIGH';
 const VIDEO_HEIGHTS = [480, 720, 1080];
 
-/** TIDAL's audioQuality -> ours; LOW (96 kbit/s) is not offered */
+/** TIDAL's audioQuality -> ours: HIGH only (LOW, 96 kbit/s, and the lossless ones are not played) */
 function grantedQuality(q) {
-    const s = String(q || '').toUpperCase();
-    if (s === 'LOSSLESS' || s === 'HI_RES' || s === 'HI_RES_LOSSLESS') return 'LOSSLESS';
-    if (s === 'HIGH') return 'HIGH';
-    return null;
+    return String(q || '').toUpperCase() === 'HIGH' ? 'HIGH' : null;
 }
 
-/** TIDAL's codec -> what the player reads (FLAC, and AAC in MP4); MQA is a FLAC stream */
-function codecOf(codec, quality) {
+/** TIDAL's codec -> what the player is given: AAC in MP4 only (none named: AAC, what HIGH is) */
+function codecOf(codec) {
     const c = String(codec || '').toLowerCase();
-    if (!c) return quality === 'LOSSLESS' ? 'flac' : 'aac';
-    if (c === 'flac' || c === 'mqa') return 'flac';
-    if (c === 'aac' || c.indexOf('mp4a') === 0 || c === 'heaac') return 'aac';
+    if (!c || c === 'aac' || c.indexOf('mp4a') === 0 || c === 'heaac') return 'aac';
     return null;
 }
 
@@ -41,7 +38,7 @@ function createStream(ctx, api) {
         return api.get('tracks/' + trackId + '/urlpostpaywall', { urlusagemode: 'STREAM', audioquality: q, assetpresentation: 'FULL' }).then((j) => {
             const url = j && Array.isArray(j.urls) ? j.urls[0] : null;
             const quality = grantedQuality(j && j.audioQuality ? j.audioQuality : q);
-            const codec = quality ? codecOf(j && j.codec, quality) : null;
+            const codec = quality ? codecOf(j && j.codec) : null;
             if (typeof url !== 'string' || !/^https?:\/\//.test(url)) return { refused: 'no address' };
             if (j.securityToken || (j.securityType && String(j.securityType).toUpperCase() !== 'NONE')) return { refused: 'encrypted' };
             if (!quality) return { refused: 'quality ' + j.audioQuality };
@@ -55,19 +52,12 @@ function createStream(ctx, api) {
 
     function streamUrl(trackId, quality) {
         if (!(typeof trackId === 'number' && Math.floor(trackId) === trackId && trackId >= 1)) return Promise.reject(E.tidalError('bad-request', 'bad track id'));
-        if (!ORDER[quality]) return Promise.reject(E.tidalError('bad-request', 'quality must be LOSSLESS or HIGH'));
+        if (quality !== QUALITY) return Promise.reject(E.tidalError('bad-request', 'quality must be HIGH'));
         if (!ctx.session) return Promise.reject(E.tidalError('not-logged-in', 'not logged in'));
-        const order = ORDER[quality];
-        const why = [];
-        function next(i) {
-            if (i >= order.length) return Promise.reject(E.tidalError('not-available', 'track ' + trackId + ' cannot be streamed: ' + why.join('; ')));
-            return ask(trackId, order[i]).then((r) => {
-                if (r.url) return r;
-                why.push(order[i] + ': ' + r.refused);
-                return next(i + 1);
-            });
-        }
-        return next(0);
+        return ask(trackId, QUALITY).then((r) => {
+            if (r.url) return r;
+            throw E.tidalError('not-available', 'track ' + trackId + ' cannot be streamed: ' + QUALITY + ': ' + r.refused);
+        });
     }
 
     function videoUrl(videoId, height) {

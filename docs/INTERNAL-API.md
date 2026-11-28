@@ -92,8 +92,9 @@ tidal.video(videoId)                      // -> Promise<video>: one video by id 
                                           //    queue; rejects with not-found
 tidal.search(query, offset, limit)        // tracks only
 
-tidal.streamUrl(trackId, quality)         // quality 'LOSSLESS' | 'HIGH' -> Promise<{ url, codec: 'flac' | 'aac', quality }>
-                                          //    falls back LOSSLESS -> HIGH; 'quality' is what TIDAL granted
+tidal.streamUrl(trackId, quality)         // quality 'HIGH' -> Promise<{ url, codec: 'aac', quality: 'HIGH' }>
+                                          //    HIGH (AAC 320) only (F0: FLAC dropped); any other quality is
+                                          //    bad-request, an answer not HIGH AAC is not-available
 tidal.videoUrl(videoId, height)           // height 480 | 720 | 1080 -> Promise<{ url, quality: 'HIGH' | null }>
                                           //    (videos/<id>/urlpostpaywall, videoquality HIGH); url is TIDAL's HLS
                                           //    master playlist with every picture size: the service picks the

@@ -7,7 +7,7 @@
  * file, so a break is continued from the byte it stopped at (HTTP Range), not started again.
  *
  *   const pb = createPlayback({ tidal, netx, startPlayer(id, onEvent, startMs, { kind, baseMs }) -> player.js process,
- *                               quality() -> 'HIGH'|'LOSSLESS', videoHeight() -> 480|720|1080,
+ *                               quality() -> 'HIGH', videoHeight() -> 480|720|1080,
  *                               trackInfo(id, kind) -> track | video | null (asked again by status() until known),
  *                               onQueue({ tracks, index, position, kinds? }), log, now, retryWaits, outageMs,
  *                               streamTimeoutMs, segmentTries });
