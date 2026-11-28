@@ -51,12 +51,13 @@ const TICK_MS = 5000;
 const NET_UID = 13150;    // component.json "uids": the only uid of this tool mgu-uplink routes
 
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
-    'mixes', 'mix', 'search', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit'];
+    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['LOSSLESS', 'HIGH'];
 const KINDS = ['track', 'video'];
 const FAVORITE_KINDS = ['tracks', 'albums', 'videos'];
+const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const VIDEO_HEIGHT = 720;           // the default: 3.1 Mbit/s on LTE (WORKPLAN.md, V1)
 const VIDEO_NAME = 'cmocan-tidal';  // the frame file /dev/shm/mgu-video-cmocan-tidal (docs/PROTOCOL.md section 2)
@@ -77,7 +78,8 @@ const PARAMS = {
     album: (r) => isInt(r.albumId) && r.albumId >= 1 && paging(r),
     mixes: paging,
     mix: (r) => typeof r.mixId === 'string' && ID_TEXT.test(r.mixId) && paging(r),
-    search: (r) => typeof r.query === 'string' && r.query.length >= 1 && r.query.length <= 200 && paging(r),
+    search: (r) => typeof r.query === 'string' && r.query.length >= 1 && r.query.length <= 200 && (r.kind === undefined || SEARCH_KINDS.indexOf(r.kind) >= 0) && paging(r),
+    artist: (r) => isInt(r.artistId) && r.artistId >= 1 && paging(r),
     cover: (r) => typeof r.coverId === 'string' && ID_TEXT.test(r.coverId),
     play: (r) => Array.isArray(r.tracks) && r.tracks.length >= 1 && r.tracks.length <= 1000 && r.tracks.every((t) => isInt(t) && t > 0) &&
         isInt(r.index) && r.index >= 0 && r.index < r.tracks.length &&
@@ -281,7 +283,8 @@ function createService(opts) {
         album: (r) => tidal.album(r.albumId, r.offset || 0, r.limit || 50),
         mixes: (r) => tidal.mixes(r.offset || 0, r.limit || 50),
         mix: (r) => tidal.mix(r.mixId, r.offset || 0, r.limit || 50),
-        search: (r) => tidal.search(r.query, r.offset || 0, r.limit || 50),
+        search: (r) => tidal.search(r.query, r.offset || 0, r.limit || 50, r.kind || 'tracks'),
+        artist: (r) => tidal.artist(r.artistId, r.offset || 0, r.limit || 50),
     };
     /**
      * A list: from the cache inside cacheMs; else from TIDAL (one request for calls at once). With no lease, or TIDAL
@@ -289,7 +292,7 @@ function createService(opts) {
      */
     function list(r) {
         needLogin();
-        const key = JSON.stringify([r.cmd, r.kind, r.uuid, r.albumId, r.mixId, r.query, r.offset || 0, r.limit || 50]);
+        const key = JSON.stringify([r.cmd, r.kind, r.uuid, r.albumId, r.mixId, r.artistId, r.query, r.offset || 0, r.limit || 50]);
         const kept = cache.get(key);
         const stale = () => {
             if (kept && kept.value) return Object.assign({ stale: true }, kept.value);

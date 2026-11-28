@@ -23,6 +23,8 @@
  * Scenario 14 (V2, the video view): the app itself on the kit's display as in the car (tests/lib/kit_display.js), a
  * second client of the service, while the real video plays: what it sends the renderer (the picture's rect, the
  * header and bar or their absence, the touch claims) with the controls shown, hidden after 4 s, and in Fill.
+ * Scenario 15 (S3, search): a text typed on the search page's keyboard, one search through the service when the
+ * typing rests, a result played, another kind, an artist's tracks.
  *
  * The scenarios run in order, one session: each starts from where the one before left the service.
  * Needs E2E_PLAYER (the player binary) and E2E_FIXTURES (make-fixtures.sh's folder); without them (as in `make
@@ -994,6 +996,58 @@ test('14. the video view (V2) on the car\'s screen, the real service and video p
     await app.request('stop');
     await app.until((st) => st.player && st.player.state === 'idle', 10000, 'stopped');
 }, { timeout: 90000 });
+
+test('15. search (S3): a text typed on the keyboard, key by key; one search through the service to TIDAL when the typing rests; the results on the page; one of them played, its WAV whole; another kind, and an artist\'s tracks', async () => {
+    const app = X.app, LV = require('../apps/cmocan_tidal/listview');
+    await app.request('stop');
+    await app.until((s) => s.player && s.player.state === 'idle', 10000, 'nothing playing');
+    X.fake.data.searchTracks = [C, B, A];
+    const kf = X.fake.log.length, ks = app.sent.length, k = X.players.length;
+    const tidalSearches = () => X.fake.log.slice(kf).filter((e) => e.path === '/api/v1/search');
+    const sentSearches = () => app.sent.slice(ks).filter((x) => x.cmd === 'search');
+    app.openSearch();
+    assert.strictEqual(app.state().screen, 'LIST');
+    assert.strictEqual(app.top().kind, 'search');
+    // four taps, each on its key of the keyboard as it lies on the page (keyboard.js), one after the other
+    app.type('tone');
+    assert.strictEqual(app.state().search.query, 'tone', 'the text typed');
+    assert.strictEqual(sentSearches().length, 0, 'nothing asked while the keys are being typed');
+    await app.until((s) => { const f = s.stack[s.stack.length - 1]; return f.key === 'search:tracks:tone' && !f.loading && f.items.length === 3; }, 15000, 'the results of "tone"');
+    assert.deepStrictEqual(sentSearches().map((x) => x.params), [{ query: 'tone', kind: 'tracks', offset: 0, limit: 50 }], 'one request to the service, for the whole text');
+    assert.deepStrictEqual(tidalSearches().map((e) => [e.query.query, e.query.types]), [['tone', 'TRACKS']], 'one request to TIDAL (through client.js)');
+    // the results as the page lists them
+    assert.deepStrictEqual(app.top().items.map((t) => t.id), [C, B, A]);
+    const rows = LV.rows(app.state());
+    assert.deepStrictEqual(rows.map((r) => r.label), app.top().items.map((t) => t.title));
+    assert(rows.every((r) => r.label && !r.off), 'every result can be played: ' + JSON.stringify(rows.map((r) => [r.label, r.off])));
+    // the second result pressed: it plays, with the results as the queue; the search page stays
+    const a = await app.play(1);
+    assert.strictEqual(a.ok, true, JSON.stringify(a));
+    assert.strictEqual(app.state().screen, 'LIST');
+    assert.strictEqual(app.top().kind, 'search', 'the search page stays after play');
+    await app.until(playing(B, 1, 1), 20000, 'B playing, the second of the results');
+    assert.strictEqual(app.state().queue.key, 'search:tracks:tone');
+    assert.strictEqual(app.state().player.queueLength, 3);
+    await app.until((s) => s.player && s.player.queueIndex === 2, 30000, 'B played to its end, the third result next');
+    await app.request('stop');
+    await app.until((s) => s.player && s.player.state === 'idle', 10000, 'stopped');
+    const ps = playersSince(k);
+    assert.strictEqual(ps[0].id, B);
+    await checkWav(ps[0], { whole: true });
+    // another kind: the artists, at once (no typing to wait for); an artist opens its tracks
+    app.dispatch({ type: 'search-kind', kind: 'artists' });
+    await app.until((s) => { const f = s.stack[s.stack.length - 1]; return f.key === 'search:artists:tone' && !f.loading && f.items.length > 0; }, 15000, 'the artists');
+    assert.deepStrictEqual(tidalSearches().map((e) => e.query.types), ['TRACKS', 'ARTISTS']);
+    assert.deepStrictEqual(app.top().items[0], { id: 8847, name: 'Daft Punk', coverId: '3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10' });
+    const open = LV.rowActs(app.state(), 0)[0];
+    assert.deepStrictEqual([open.type, open.source.cmd, open.source.params], ['open-list', 'artist', { artistId: 8847 }]);
+    const f = await app.openList(open.key, open.title, open.kind, open.source.cmd, open.source.params);
+    assert.deepStrictEqual([f.title, f.items.slice(0, 3).map((t) => t.id)], ['Daft Punk', [A, B, C]], 'the artist\'s tracks, from TIDAL\'s artists/<id>/toptracks');
+    assert(X.fake.log.slice(kf).some((e) => e.path === '/api/v1/artists/8847/toptracks'));
+    // back: the results again, the text kept
+    app.dispatch({ type: 'back' });
+    assert.deepStrictEqual([app.top().kind, app.state().search.query], ['search', 'tone']);
+}, { timeout: 120000 });
 
 test('9. log out removes the session file; the app is back on the login screen', async () => {
     const app = X.app;

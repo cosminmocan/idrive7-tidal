@@ -12,8 +12,13 @@
  *   info: what screens.draw returned for the frame on the screen (its hit areas), or null
  *
  * One rule on every screen (U1, docs/ui-redesign.md section 2). Where the controller is, is the model's focus:
- *   page      turn: along the list (stops at its ends, skips tracks that cannot be played) or a message's choices or
- *             search's letters; press: choose; up: the tabs (search's results: its letters); down: the bar
+ *   page      turn: along the list (stops at its ends, skips tracks that cannot be played) or a message's choices;
+ *             press: choose; up: the tabs; down: the bar
+ *   search    (task S3) the page has three places. Its keys: turn steps key by key (reading order, stopping at both
+ *             ends), up and down go to the key over and under (from the digits: the tabs; from the bottom row: the
+ *             bar), press types, right: the results (none: the kinds). Its results: as a list, but up: the kinds,
+ *             left: the keys. Its kinds (tracks, albums, ...): turn along them, press searches that kind, down: the
+ *             results, left: the keys
  *   bar       PREVIOUS, PLAY / PAUSE, NEXT: turn along them, press presses; up: back to the page (now playing: its
  *             progress line, when there is one to seek in)
  *   tabs      LIBRARY, NOW PLAYING, SETTINGS: turn along them, press opens; down: back to the page
@@ -28,6 +33,7 @@
 const M = require('./model');
 const L = require('./listview');
 const P = require('./pages');
+const KB = require('./keyboard');
 const { barPosition } = require('./seek');
 
 const TILTS = ['N', 'S', 'E', 'W'];
@@ -43,7 +49,6 @@ function hitAt(info, p) {
 }
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const isList = (s) => s.screen === 'LIBRARY' || s.screen === 'LIST';
-const letters = (s) => s.screen === 'LIST' && s.search.keyboard && !s.moving && M.top(s) && M.top(s).kind === 'search';
 
 function tabOf(s) { return s.screen === 'NOW_PLAYING' ? 1 : 0; }
 const toTabs = (s) => [{ type: 'focus', area: 'tabs', tab: Math.min(tabOf(s), P.tabCount(s) - 1) }];
@@ -63,21 +68,36 @@ function listPage(s, knob, tilt, press) {
         return c.sel === cur.sel && c.top === cur.top ? [] : [{ type: 'cursor', sel: c.sel, top: c.top }];
     }
     if (press) return count ? L.rowActs(s, cur.sel) : [];
-    const f = M.top(s);
-    if (tilt === 'N') return s.screen === 'LIST' && f && f.kind === 'search' && !s.moving ? [{ type: 'open-keyboard' }] : toTabs(s);
+    // search's results: the kinds are over them, the keys to their left
+    const found = P.searchZone(s) === 'results';
+    if (tilt === 'N') return found ? [{ type: 'search-zone', zone: 'kinds' }] : toTabs(s);
     if (tilt === 'S') return toBar;
+    if (tilt === 'W' && found) return [{ type: 'search-zone', zone: 'keys' }];
     return sideways(s, tilt);
 }
 
-function letterPage(s, knob, tilt, press) {
-    const cells = M.speller(s.search.digits), k = clamp(s.search.key, 0, cells.length - 1);
-    if (knob) { const n = clamp(k + knob, 0, cells.length - 1); return n === s.search.key ? [] : [{ type: 'focus', key: n }]; }
-    if (press) {
-        const c = cells[k];
-        return [{ type: 'key', key: c === '123' || c === 'ABC' ? 'DIGITS' : c === 'SPACE' ? ' ' : c === 'OK' ? 'SEARCH' : c }];
+/** search's keys (keyboard.js) */
+function keysPage(s, knob, tilt, press) {
+    const k = KB.step(s.search.key, 0);
+    const to = (n) => (n === s.search.key ? [] : [{ type: 'focus', key: n }]);
+    if (knob) return to(KB.step(k, knob));
+    if (press) return [{ type: 'key', key: KB.KEYS[k].key }];
+    if (tilt === 'N' || tilt === 'S') {
+        const v = KB.vertical(k, tilt === 'N' ? -1 : 1);
+        return v === null ? (tilt === 'N' ? toTabs(s) : toBar) : to(v);
     }
+    if (tilt === 'E') return [{ type: 'search-zone', zone: M.top(s).items.length ? 'results' : 'kinds' }];
+    return sideways(s, tilt);
+}
+
+/** search's kinds: tracks, albums, artists, playlists, videos */
+function kindsPage(s, knob, tilt, press) {
+    const n = M.SEARCH_KINDS.length, c = clamp(s.search.chip, 0, n - 1);
+    if (knob) { const to = clamp(c + knob, 0, n - 1); return to === s.search.chip ? [] : [{ type: 'search-zone', zone: 'kinds', chip: to }]; }
+    if (press) return [{ type: 'search-kind', kind: M.SEARCH_KINDS[c] }];
     if (tilt === 'N') return toTabs(s);
-    if (tilt === 'S') return M.top(s).items.length ? [{ type: 'close-keyboard' }] : toBar;
+    if (tilt === 'S') return M.top(s).items.length ? [{ type: 'search-zone', zone: 'results' }] : toBar;
+    if (tilt === 'W') return [{ type: 'search-zone', zone: 'keys' }];
     return sideways(s, tilt);
 }
 
@@ -133,7 +153,7 @@ function scalePlace(s, knob, tilt, press) {
     return sideways(s, tilt);
 }
 
-/** a finger: rows, choices, letters and the progress line under it (info's hit areas) */
+/** a finger: rows, choices, search's keys and kinds, and the progress line under it (info's hit areas) */
 function tapInput(s, info, p) {
     const h = hitAt(info, p);
     if (!h) return [];
@@ -157,10 +177,11 @@ function input(s, info, ev) {
         case 'progress': return progressPlace(s, knob, tilt, press, info);
         case 'scale': return scalePlace(s, knob, tilt, press);
         default:
-            if (letters(s)) return letterPage(s, knob, tilt, press);
+            if (P.searchZone(s) === 'keys') return keysPage(s, knob, tilt, press);
+            if (P.searchZone(s) === 'kinds') return kindsPage(s, knob, tilt, press);
             if (isList(s)) return listPage(s, knob, tilt, press);
             return messagePage(s, knob, tilt, press);
     }
 }
 
-module.exports = { input: input, hitAt: hitAt, area: P.area, speller: (s) => M.speller(s.search.digits), BAR: P.BAR };
+module.exports = { input: input, hitAt: hitAt, area: P.area, BAR: P.BAR };

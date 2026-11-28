@@ -69,6 +69,25 @@ test('fake service: every command gets a valid answer', async () => {
     } finally { await svc.close(); }
 });
 
+test('fake service: search answers the kind asked for (tracks when none), an artist answers tracks', async () => {
+    const sock = tmpSock();
+    const svc = await createFakeService({ socketPath: sock });
+    try {
+        const kinds = [undefined].concat(P.SEARCH_KINDS);
+        const reqs = kinds.map((k, i) => Object.assign({ id: i + 1, cmd: 'search', query: 'daft' }, k ? { kind: k } : {})).concat([{ id: 20, cmd: 'artist', artistId: 8847 }]);
+        const got = await ask(sock, reqs);
+        got.forEach((a, i) => assert.deepStrictEqual(P.validateAnswer(reqs[i].cmd, a), [], JSON.stringify(a)));
+        const first = (i) => got[i].items[0];
+        assert.ok(first(0).duration > 0 && first(0).kind === undefined, 'no kind: a track');
+        assert.ok(first(1).duration > 0 && first(1).kind === undefined, 'tracks');
+        assert.ok(first(2).numberOfTracks > 0 && Array.isArray(first(2).artists), 'albums');
+        assert.ok(typeof first(3).name === 'string' && first(3).title === undefined, 'artists');
+        assert.ok(typeof first(4).uuid === 'string', 'playlists');
+        assert.strictEqual(first(5).kind, 'video', 'videos');
+        assert.ok(first(6).duration > 0, 'an artist: tracks');
+    } finally { await svc.close(); }
+});
+
 function runPlayer(bytes, opts) {
     const o = opts || {};
     return new Promise((resolve) => {

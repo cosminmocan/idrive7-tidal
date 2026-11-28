@@ -100,5 +100,11 @@
      "artist": {"id": 8848, "name": "Guest", "handle": null, "type": "MAIN", "picture": null},
      "artists": [{"id": 8848, "name": "Guest", "handle": null, "type": "MAIN", "picture": null}, {"id": 8847, "name": "Daft Punk", "handle": null, "type": "FEATURED", "picture": null}], "album": null}
   ],
-  "favoriteVideos": [143792065, 143792066]
+  "favoriteVideos": [143792065, 143792066],
+  "artists": [{"id": 8847, "name": "Daft Punk", "artistTypes": ["ARTIST", "CONTRIBUTOR"], "url": "http://www.tidal.com/artist/8847", "picture": "3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10", "selectedAlbumCoverFallback": null, "popularity": 85, "artistRoles": [{"categoryId": -1, "category": "Artist"}], "mixes": {"ARTIST_MIX": "000ec0b01da1ddd752ec5dee553d48"}, "handle": null, "userId": null, "spotlighted": false}, {"id": 5555001, "name": "Guest", "artistTypes": ["ARTIST"], "url": "http://www.tidal.com/artist/5555001", "picture": null, "selectedAlbumCoverFallback": null, "popularity": 12, "artistRoles": [], "mixes": {}, "handle": null, "userId": null, "spotlighted": false}],
+  "artistTopTracks": {"8847": [17927864, 17927865, 17927866, 58990486]},
+  "searchArtists": [8847, 5555001],
+  "searchAlbums": [17927863, 58990485],
+  "searchPlaylists": ["36ea71a8-445e-41a4-82ab-6628c581535d"],
+  "searchVideos": [143792065, 143792066]
 }

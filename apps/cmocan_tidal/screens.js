@@ -18,13 +18,13 @@
  *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video, list }  (video: the picture's rect;
  *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
- *           'choice:0', 'key:19', 'progress', 'np-scale'), or null when the controller is on the bar or the tabs (the kit draws it
+ *           'choice:0', 'progress', 'np-scale'; on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
  *           there); barFocus: the controller is on now playing's progress line
  *   defaultAct(state, info)      what a press on the page's focused choice does
  *   palette(theme)               the colours drawn, all from the theme: text, dim, focus (theme.sel), plate, warn, off
  *
  * Layout in the app's 1600 x 520 units (the kit scales them onto the screen): margins 40, the caption line at y 72,
- * rows of 70 from y 92 (six), track rows of two lines with a 52 px cover. The theme's focus colour marks only where
+ * rows of 70 from y 92 (six), track rows of two lines with a 52 px cover; the search page: searchview.js. The theme's focus colour marks only where
  * the controller is. Every text from the service goes through text.js (the kit's fonts). Node 8.9.4 syntax.
  */
 const QR = require('./qr');
@@ -34,6 +34,7 @@ const L = require('./listview');
 const NP = require('./nowplaying');
 const M = require('./model');
 const P = require('./pages');
+const SV = require('./searchview');
 
 const W = 1600, H = 520;
 const LAY = { x: 40, w: 1500, capY: 72, y0: L.Y0, rowH: L.ROW_H };
@@ -217,42 +218,9 @@ function drawList(c) {
     drawRows(c, L.rows(s), L.cursor(s), LAY.y0, L.VISIBLE, onPage(c));
 }
 
-/** search: what was typed, one row of characters the knob goes along, the results under it */
+/** search (task S3): what was typed and a keyboard, the kinds and the results: searchview.js, with this file's pieces */
 function drawSearch(c, f) {
-    const s = c.s, cv = c.cv, x = LAY.x, w = LAY.w, typing = s.search.keyboard && !s.moving;
-    const lettersOn = typing && onPage(c);
-    cv.roundRect(x, 50, w, 58, 8, c.p.tile);
-    ICON.search(cv, x + 34, 80, 28, c.p.dim);
-    const q = s.search.query;
-    const tw = q ? txt(c, q, x + 70, 91, 32, c.p.text, { w: w - 520 }) : 0;
-    if (typing) cv.fillRect(x + 70 + tw + (q ? 5 : 0), 62, 2.5, 36, lettersOn ? c.p.focus : c.p.dim);
-    let right = '', rc = c.p.dim;
-    if (messageOn(c)) { right = s.message; rc = c.p.warn; } else if (s.moving) right = 'Typing only while parked';
-    else if (f.source.params.query) right = f.loading ? 'Searching...' : f.error ? 'The search failed (' + f.error + ')' : (f.total != null ? f.total : f.items.length) + ' track' + ((f.total != null ? f.total : f.items.length) === 1 ? '' : 's');
-    if (right) txt(c, right, x + w - 20, 89, 22, rc, { align: 'right', w: 440 });
-    // one row of characters
-    const cells = M.speller(s.search.digits), cw = w / cells.length, y = 118, h = 62, fi = s.search.key;
-    cv.roundRect(x, y, w, h, 8, alpha(c.p.text, 0.04));
-    cells.forEach((ch, i) => {
-        const cx = x + i * cw, mid = cx + cw / 2, on = lettersOn && i === fi;
-        if (on) focusPlate(c, 'key:' + i, cx - 4, y - 5, cw + 8, h + 10, 10);
-        const col = s.moving ? c.p.off : on ? c.p.text : c.p.soft;
-        if (ch === 'SPACE') ICON.space(cv, mid, y + h / 2 + 2, 30, col);
-        else if (ch === 'DEL') ICON.back(cv, mid, y + h / 2, 30, col);
-        else txt(c, ch, mid, y + h / 2 + (on ? 13 : 10), ch.length > 1 ? 21 : on ? 36 : 28, col, { align: 'center', font: ch.length > 1 || on ? 'bold' : 'label' });
-        if (ch === 'Z' || ch === '9' || ch === '123' || ch === 'ABC') cv.fillRect(cx + cw, y + 14, 1, h - 28, c.p.line);
-        if (!s.moving) {
-            const key = ch === '123' || ch === 'ABC' ? 'DIGITS' : ch === 'SPACE' ? ' ' : ch === 'OK' ? 'SEARCH' : ch;
-            target(c, { x: cx, y: y, w: cw, h: h, key: 'key:' + i, act: { type: 'key', key: key } }, 8);
-        }
-    });
-    // the results
-    if (!f.items.length) {
-        const note = f.loading ? 'Searching...' : f.error ? 'The search failed (' + f.error + ').' : f.source.params.query ? 'No tracks found.' : typing ? 'Type a name, then OK.' : '';
-        if (note) centredNote(c, note, L.SEARCH_Y0 + 100);
-        return;
-    }
-    drawRows(c, L.rows(s), L.cursor(s), L.SEARCH_Y0, L.SEARCH_VISIBLE, onPage(c) && !typing);
+    SV.draw(c, f, { txt: txt, target: target, focusPlate: focusPlate, cover: cover, scrollBar: scrollBar, icons: ICON, alpha: alpha, messageOn: messageOn, onPage: onPage });
 }
 
 /** a message page: a headline (with the warning sign), a sentence or two, the choices as rows */

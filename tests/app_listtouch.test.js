@@ -22,6 +22,8 @@ const M = require('../apps/cmocan_tidal/model');
 const S = require('../apps/cmocan_tidal/screens');
 const L = require('../apps/cmocan_tidal/listview');
 const LT = require('../apps/cmocan_tidal/listtouch');
+const SV = require('../apps/cmocan_tidal/searchview');
+const KB = require('../apps/cmocan_tidal/keyboard');
 
 /* ---------- the module alone: a list of `count` rows, a clock and timers of our own ---------- */
 
@@ -309,17 +311,28 @@ test('screen: info.list says where the list is; with a shift its rows are drawn 
     assert.deepStrictEqual(drawn(end).clips, [], 'no shift: no clip');
 });
 
-test('screen: My music and search\'s results tell their place too (4 rows from 196 for search)', () => {
+test('screen: My music and search\'s results tell their place too (search, S3: 5 rows of 78 from 114, right of the keyboard); a shift moves the results', () => {
     const lib = M.reduce(M.initial(), { type: 'status', state: Object.assign(defaultState(), { login: 'logged-in' }) });
     const a = drawn(lib).info.list;
     assert.deepStrictEqual([a.key, a.y, a.vis, a.count], ['LIBRARY', L.Y0, 6, 6]);
     let s = M.reduce(lib, { type: 'open-search' });
+    'tone'.split('').forEach((ch) => { s = M.reduce(s, { type: 'key', key: ch }); });
+    s = M.reduce(s, { type: 'search-submit' });
     const f = M.top(s);
     s = M.reduce(s, { type: 'list-loaded', key: f.key, offset: 0, total: 9, items: tracks(9) });
-    s = M.reduce(s, { type: 'close-keyboard' });
     const b = drawn(s).info.list;
     assert.ok(b, 'search\'s results: ' + JSON.stringify(drawn(s).info.list));
-    assert.deepStrictEqual([b.key, b.y, b.vis, b.count, b.h], [f.key, L.SEARCH_Y0, 4, 9, 280]);
+    assert.deepStrictEqual([b.key, b.x, b.y, b.w, b.rowH, b.vis, b.count, b.h], [f.key, SV.COL.x, L.SEARCH_Y0, SV.COL.w, L.SEARCH_ROW_H, 5, 9, 390]);
+    // the keyboard is not the list's: a finger there is a key's
+    assert.ok(b.x > KB.X + KB.W, 'the results right of the keyboard');
+    // a finger 30 px into the results: drawn 30 higher, one row more below, clipped to the results' place
+    const c = drawn(s, { listShift: { key: f.key, px: 30 } });
+    assert.strictEqual(c.info.list.shift, 30);
+    assert.deepStrictEqual(c.clips, [{ x: SV.COL.x, y: L.SEARCH_Y0, w: 1600 - SV.COL.x, h: 390 }, null]);
+    const rows = c.info.hits.filter((h) => h.row != null);
+    assert.deepStrictEqual(rows.map((h) => h.row), [0, 1, 2, 3, 4, 5]);
+    assert.strictEqual(rows[0].h, 48, 'row 0 shows 48 of its 78');
+    rows.forEach((h) => assert.ok(h.y >= L.SEARCH_Y0 && h.y + h.h <= L.SEARCH_Y0 + 390, JSON.stringify(h)));
 });
 
 /* ---------- the app on the kit's display, as in the car (tests/lib/kit_display.js) ---------- */
@@ -447,6 +460,34 @@ test('kit: the seek bar\'s drag is as before: the target follows the finger, one
         const seeks = h.svc.requests.filter((r) => r.cmd === 'seek');
         assert.strictEqual(seeks.length, 1);
         assert.ok(Math.abs(seeks[0].position - 240) < 0.5, String(seeks[0].position));
+    } finally { await h.done(); }
+});
+
+test('kit: search\'s results (S3) follow the finger too: a drag plays nothing, a tap on a result plays it once', async () => {
+    const h = await start({ total: 120 });
+    try {
+        const prev = h.svc.answer;
+        h.svc.answer = (r) => (r.cmd === 'search' ? { id: r.id, ok: true, total: 30, items: tracks(30) } : prev(r));
+        h.app.act({ type: 'open-search' });
+        'tone'.split('').forEach((ch) => h.app.act({ type: 'key', key: ch }));
+        await waitFor(() => M.top(h.s()).kind === 'search' && M.top(h.s()).items.length === 30, 4000, 'the results');
+        await h.frame();
+        const l = h.app.info().list;
+        assert.ok(l && l.x === SV.COL.x && l.rowH === L.SEARCH_ROW_H, 'the results are the list: ' + JSON.stringify(l));
+        const x = l.x + l.w / 2;
+        await slowDrag(h, x, 480, 168, 26);                     // 312 px up: four rows of 78
+        assert.strictEqual(M.top(h.s()).top, 4, 'four rows further: ' + where(h));
+        assert.strictEqual(plays(h).length, 0, 'a drag plays nothing');
+        await h.frame();
+        const row = h.app.info().hits.filter((t) => t.row === 6)[0];
+        assert.ok(row, 'row 6 shown');
+        h.touch(1, x, row.y + 30); h.touch(2, x + 4, row.y + 33); h.touch(3, x + 4, row.y + 33);
+        await waitFor(() => plays(h).length === 1, 2000, 'the play');
+        await sleep(400);
+        assert.strictEqual(plays(h).length, 1, 'played once');
+        assert.strictEqual(plays(h)[0].index, 6, 'from result 6');
+        assert.strictEqual(M.top(h.s()).sel, 6);
+        assert.strictEqual(M.top(h.s()).kind, 'search', 'the search page stays');
     } finally { await h.done(); }
 });
 

@@ -1,8 +1,10 @@
 'use strict';
 /**
- * D7: the rules while driving (rule R9). The car's speed comes from the kit's parked.js (Vehicle2.statusCarSpeed2,
- * moving above 3 km/h; a quiet signal keeps the last reading; no speed at all = parked). While moving, typing a
- * search is closed and blocked (model.js, screens.js); lists, play, pause and skip stay available (nav.js).
+ * D7: the car's speed. It comes from the kit's parked.js (Vehicle2.statusCarSpeed2, moving above 3 km/h; a quiet
+ * signal keeps the last reading; no speed at all = parked) and reaches the model as `driving`.
+ * Rule R9 (typing a search only while parked) was lifted by the owner on 2026-11-28 (task S3): search and its
+ * keyboard work while the car moves, as lists, play, pause and skip always did. The speed still decides a video's
+ * picture (the setting "Picture only while parked", tests/app_video.test.js).
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -48,55 +50,40 @@ test('app.json asks for the car\'s speed as kit/parked.js needs it', () => {
     assert.strictEqual(spec.signals['de.bmw.infotainment.vehicle.Vehicle2'].statusCarSpeed2, 'rs');
 });
 
-test('at 0 km/h search opens with the keyboard; typing and searching work', () => {
+test('at 0 km/h search opens with the keyboard; typing works', () => {
     const src = speedSource();
     src.feed(0);
     assert.strictEqual(src.parked.moving(), false);
     let s = M.reduce(at(loggedIn(), src.parked.moving()), { type: 'open-search' });
     assert.strictEqual(s.screen, 'LIST');
     assert.strictEqual(M.top(s).kind, 'search');
-    assert.strictEqual(s.search.keyboard, true);
+    assert.strictEqual(s.search.zone, 'keys');
     const d = drawn(s);
-    assert.ok(key(d.info, 'Q') && key(d.info, 'M') && key(d.info, 'DIGITS'), 'letters, and the switch to the digits (U1: one row)');
-    s = typeWord(s, 'DAFT');
+    assert.ok(key(d.info, 'q') && key(d.info, 'm') && key(d.info, '7') && key(d.info, ' ') && key(d.info, 'DEL'), 'letters, digits, space, delete');
+    s = typeWord(s, 'daft');
     s = M.reduce(s, { type: 'key', key: ' ' });
-    s = typeWord(s, 'PUNK');
-    assert.strictEqual(s.search.query, 'DAFT PUNK');
+    s = typeWord(s, 'punk');
+    assert.strictEqual(s.search.query, 'daft punk');
     s = M.reduce(s, { type: 'key', key: 'DEL' });
-    assert.strictEqual(s.search.query, 'DAFT PUN');
-    const go = key(drawn(s).info, 'SEARCH');
-    N.input(s, drawn(s).info, { tap: { x: go.x + 2, y: go.y + 2 } }).forEach((a) => { s = M.reduce(s, a); });
-    assert.strictEqual(s.search.keyboard, false);
-    assert.deepStrictEqual(M.top(s).source, { cmd: 'search', params: { query: 'DAFT PUN' } });
-    assert.strictEqual(M.top(s).loading, true);
+    assert.strictEqual(s.search.query, 'daft pun');
 });
 
-test('an empty or too long query is not searched', () => {
-    let s = M.reduce(loggedIn(), { type: 'open-search' });
-    assert.strictEqual(M.reduce(s, { type: 'key', key: 'SEARCH' }).search.keyboard, true, 'nothing typed: stays');
-    for (let i = 0; i < 230; i++) s = M.reduce(s, { type: 'key', key: 'A' });
-    assert.strictEqual(s.search.query.length, 200, 'at most 200 characters (the contract)');
-});
-
-test('at 10 km/h search does not open, and an open keyboard closes', () => {
+test('at 10 km/h search opens and types as when parked; a car that starts to move closes nothing (R9 lifted, 2026-11-28)', () => {
     const src = speedSource();
     src.feed(10);
     assert.strictEqual(src.parked.moving(), true);
     let s = M.reduce(at(loggedIn(), src.parked.moving()), { type: 'open-search' });
-    assert.strictEqual(s.screen, 'LIBRARY', 'not opened');
-    assert.ok(/parked/i.test(s.message), s.message);
-    s = M.reduce(at(loggedIn(), false), { type: 'open-search' });
-    s = M.reduce(s, { type: 'key', key: 'A' });
-    assert.strictEqual(s.search.keyboard, true);
-    s = at(s, true);
-    assert.strictEqual(s.search.keyboard, false, 'closed when the car moves');
-    assert.ok(/parked/i.test(s.message), s.message);
-    const d = drawn(s);
-    assert.ok(!key(d.info, 'Q'), 'no keyboard drawn while moving');
-    assert.strictEqual(M.reduce(s, { type: 'key', key: 'B' }).search.query, 'A', 'typing blocked');
-    assert.strictEqual(M.reduce(s, { type: 'open-keyboard' }).search.keyboard, false, 'cannot be reopened');
-    s = at(s, false);
-    assert.strictEqual(M.reduce(s, { type: 'open-keyboard' }).search.keyboard, true, 'parked again: it can');
+    assert.strictEqual(s.screen, 'LIST', 'opened');
+    assert.strictEqual(s.message, null, 'no "only while parked"');
+    assert.strictEqual(s.search.zone, 'keys');
+    assert.ok(key(drawn(s).info, 'q'), 'the keyboard is drawn and takes a finger');
+    s = typeWord(s, 'ab');
+    assert.strictEqual(s.search.query, 'ab');
+    let p = M.reduce(M.reduce(loggedIn(), { type: 'open-search' }), { type: 'key', key: 'a' });
+    p = at(p, true);
+    assert.deepStrictEqual([p.moving, p.search.zone, p.search.query, p.message], [true, 'keys', 'a', null]);
+    assert.strictEqual(M.reduce(p, { type: 'key', key: 'b' }).search.query, 'ab', 'typing goes on');
+    assert.ok(!drawn(p).cv.has(/parked/i), drawn(p).cv.all());
 });
 
 test('the speed signal going quiet after driving still counts as moving; invalid readings change nothing', async () => {
@@ -119,7 +106,7 @@ test('no speed signal at all counts as parked (rule R9)', () => {
     assert.strictEqual(src.parked.moving(), false);
     assert.strictEqual(src.parked.speed(), null);
     const s = M.reduce(at(loggedIn(), src.parked.moving()), { type: 'open-search' });
-    assert.strictEqual(s.search.keyboard, true);
+    assert.strictEqual(s.search.zone, 'keys');
 });
 
 test('while moving, lists, play, pause and skip stay available', () => {
@@ -138,21 +125,18 @@ test('while moving, lists, play, pause and skip stay available', () => {
     assert.deepStrictEqual(N.input(np, null, { press: true }), [{ type: 'bar', id: 'BTN_NEXT' }]);
 });
 
-test('search results stay usable while moving; the letters only when parked (U1: one row over the results)', () => {
+test('search results stay usable while moving, and so do the keys', () => {
     let s = M.reduce(loggedIn(), { type: 'open-search' });
-    s = M.reduce(M.reduce(s, { type: 'key', key: 'A' }), { type: 'key', key: 'SEARCH' });
+    s = M.reduce(M.reduce(M.reduce(s, { type: 'key', key: 'a' }), { type: 'key', key: 'b' }), { type: 'search-submit' });
     s = M.reduce(s, { type: 'list-loaded', key: M.top(s).key, offset: 0, total: 1, items: [TRACK] });
     s = at(s, true);
     const d = drawn(s);
     assert.ok(d.cv.has('One More Time'), d.cv.all());
-    assert.strictEqual(d.info.hits.filter((h) => h.act && h.act.type === 'key').length, 0, 'no letters to press');
-    assert.ok(d.cv.has(/parked/), d.cv.all());
-    const up = N.input(s, d.info, { tilt: 'N' });
-    assert.deepStrictEqual(up, [{ type: 'focus', area: 'tabs', tab: 0 }], 'pushed up: not the letters, the tabs');
-    assert.strictEqual(M.reduce(s, { type: 'open-keyboard' }).search.keyboard, false, 'not while moving');
+    assert.strictEqual(d.info.hits.filter((h) => h.act && h.act.type === 'key').length, 39, 'the keys take a finger');
+    assert.deepStrictEqual(N.input(s, d.info, { tilt: 'E' }), [{ type: 'search-zone', zone: 'results' }], 'pushed right: the results');
+    s = M.reduce(s, { type: 'search-zone', zone: 'results' });
     assert.deepStrictEqual(N.input(s, d.info, { press: true }).map((a) => [a.type, a.tracks, a.index]), [['play', [TRACK.id], 0]], 'a result plays');
-    s = at(s, false);
-    assert.deepStrictEqual(N.input(s, drawn(s).info, { tilt: 'N' }), [{ type: 'open-keyboard' }], 'parked: up is the letters');
+    assert.deepStrictEqual(N.input(s, d.info, { tilt: 'W' }), [{ type: 'search-zone', zone: 'keys' }], 'pushed left: the keys, moving or not');
 });
 
 run();

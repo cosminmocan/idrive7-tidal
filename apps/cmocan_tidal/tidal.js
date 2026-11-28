@@ -15,7 +15,9 @@
  * controller step, which then does nothing else. The overlay's scale button steps Best fit / Fill / Zoom (video.js
  * rect), kept as the setting "videoScale". "Video size" goes to the service as prefs {videoHeight}.
  *
- *   const app = createApp(ctx, { socketPath, parked, setImage, decodeJpeg, pollMs, video, statIno });
+ * Search (task S3): the page's list follows the text typed once the typing rests (search.js: 700 ms; kit.searchMs).
+ *
+ *   const app = createApp(ctx, { socketPath, parked, setImage, decodeJpeg, pollMs, video, statIno, searchMs });
  *   app.state() / app.info()     the model's state, the last frame's hit areas
  *   app.input(ev) / app.act(a)   controller steps (nav.js) / acts (screens.js, nav.js)
  *   app.stop()
@@ -44,6 +46,7 @@ const { hookDisplay } = require('./kitfocus');
 const { hookVideoView } = require('./kitvideo');
 const { createHmiBack } = require('./hmiback');
 const V = require('./video');
+const { createDebounce } = require('./search');
 const fs = require('fs');
 
 const W = 1600, H = 520;
@@ -153,11 +156,15 @@ function createApp(ctx, kit) {
         after();
         render();
     }
+    // search: the text typed becomes the page's list once the typing rests (search.js)
+    const typing = createDebounce({ delayMs: kit.searchMs, submit: () => dispatch({ type: 'search-submit' }) });
     function after() {
         if (M.wantsLoginCode(s)) login();
+        typing.update(s);
         const f = M.top(s);
         if (s.screen === 'LIST' && f) {
-            if (f.loading && !f.items.length) load(f, 0);
+            // (total null: not loaded yet; the search page keeps the last results on the screen meanwhile)
+            if (f.loading && (!f.items.length || f.total === null)) load(f, 0);
             const more = L.needMore(f);
             if (more) load(f, more.params.offset);
         }
@@ -277,7 +284,8 @@ function createApp(ctx, kit) {
             case 'retry': poll(); return;
             case 'seek-step': if (seeker.nudge(a.steps)) seeker.commit(500); return;
             case 'seek-to': if (seeker.set(a.position)) seeker.commit(0); return;
-            case 'row': L.rowActs(s, a.index).forEach(act); dispatch({ type: 'cursor', sel: a.index, top: L.cursor(s).top }); return;
+            // (the row first, then what it does: a row that opens a list must not move that list's row)
+            case 'row': { const acts = L.rowActs(s, a.index); dispatch({ type: 'cursor', sel: a.index, top: L.cursor(s).top }); acts.forEach(act); return; }
             case 'leave': if (ctx.ui.close) Promise.resolve(ctx.ui.close('MAIN')).catch(() => {}); return;
             default: dispatch(a);
         }
@@ -398,7 +406,7 @@ function createApp(ctx, kit) {
 
     return {
         state: () => s, info: () => info, input: input, act: act, draw: draw,
-        stop() { stopped = true; timers.forEach(clearInterval); lists.stop(); client.close(); audio.stop(); },
+        stop() { stopped = true; typing.cancel(); timers.forEach(clearInterval); lists.stop(); client.close(); audio.stop(); },
     };
 }
 

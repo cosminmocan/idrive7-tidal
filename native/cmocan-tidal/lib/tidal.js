@@ -75,6 +75,7 @@ function createTidal(o) {
         track: library.track,
         video: library.video,
         search: library.search,
+        artist: library.artist,
         streamUrl: stream.streamUrl,
         videoUrl: stream.videoUrl,
         cover: covers.cover,

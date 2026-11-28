@@ -291,3 +291,77 @@ taking the screen: all only hide it. So it is a **trial behind a setting**, "Bac
 | 11 | Steering wheel | Short press: next / previous; long press: winds (as S2) |
 | 12 | Touch | A tap on a row, a tab, a bar button, a letter acts as a press; a finger drag on the progress line seeks |
 | 13 | Finger on a list (U2) | In a long playlist drag up and down slowly: the rows follow the finger without lag or jumps and nothing plays; a quick flick goes on a few rows and stops on a row (smooth, not jerky: else note it); drag to the end of what is loaded: more rows come; after a drag turn the knob: the highlight goes on from a row shown; search's results scroll too |
+
+## Search with a keyboard (task S3, phase 4, 2026-11-28)
+
+The owner, after the third car visit: "the search function, either show a qwerty keyboard on screen, or allow me to
+use the trackpad to write letters". Decided: a QWERTY keyboard on the screen, usable while driving too (rule R9, typing
+only while parked, is lifted). This replaces the one row of letters of section 2 ("Search") and `a-search.png` is now
+the page as the app draws it (`tools/screens.js`, case `search-keyboard-results`; the other states are
+`tests/golden/screen-search-*.png`).
+
+**The page** (1600 x 520 units, scaled 1.164 onto the screen):
+
+| Part | Where | What |
+|---|---|---|
+| The text typed | left, y 50, 900 wide | the text with a caret; on its right what the search is doing: "Searching...", "37 tracks", "The search failed", or a message |
+| The keyboard | left, under it: five rows of 78 from y 114, columns of 90 | `1` to `0`; `Q` to `P`; `A` to `L`; `Z` to `M`; Clear, space, Delete. A letter key is 105 x 91 px on the screen, space 524 px wide. The keys' touch areas touch each other: no dead strips |
+| The kinds | right, y 50, 570 wide | Tracks, Albums, Artists, Playlists, Videos; the one searched for is underlined |
+| The results | right, under them: five rows of 78 | a cover, the name over a second line (tracks and videos: artists, album; albums: artist, number of tracks; playlists: number of tracks; artists: "Artist"), a track's time, a video's mark, the playing mark |
+
+Why beside and not under: the page is 520 units high. A keyboard with keys a finger hits while driving needs about 390
+of them; under it two result rows would be left. Beside it there are five, and the keys are still 105 px wide.
+
+**Results as typed.** The list follows the text 700 ms after the last key (`apps/cmocan_tidal/search.js`), from two
+letters on, one request for the kind shown (the contract's `search` with `kind`); the last results stay on the screen
+while the next load. Choosing another kind searches it at once. The text is kept when the page is left.
+
+**A result** does what its kind does elsewhere: a track plays (the results are the queue, the page stays), a video
+plays and goes to now playing, an album or a playlist opens its tracks, an artist opens the artist's tracks (TIDAL's
+top tracks of the artist; the contract's `artist`). Back from there returns to the results.
+
+**The controller** (the one rule of section 2, with the page's three places):
+
+| Where | Turn | Press | Up | Down | Left | Right |
+|---|---|---|---|---|---|---|
+| The keys (it starts on Q) | key by key in reading order, stopping at 1 and at Delete | types the key | the key above; from the digits: the tabs | the key below; from the bottom row: the bar | back to My music | the results (none yet: the kinds) |
+| The results | row by row | plays or opens | the kinds | the bar | the keys | now playing, while a track is on |
+| The kinds | along them | searches that kind | the tabs | the results (none: the bar) | the keys | now playing, while a track is on |
+
+A finger anywhere does what a press there does, and the controller's highlight follows it.
+
+**BMW's own speller** (the HMI's text input, which is where the touchpad's handwriting would be) was looked into as
+a second way in (a spike; nothing of it is built):
+
+- **Not as an RHMI component.** The kit's build knows no input component (`kit/tools/build.py` `WIDGETS`: labels,
+  buttons, a checkbox, a drop-down; the staged `rhmiData` of this app has only state, title, button, checkBox,
+  dropDownMenu, label), and no app code here gets the touchpad: the controller gives knob, press and tilt
+  (`kit/runtime/display.js`, `frontRotaryEncoder*`), the screen gives touches through the renderer.
+- **But as a use case, yes.** The MGU Store's own app opens the HMI's full-screen free-text speller through the
+  SDK's use case factory: mgu-store `apps/robertn_store/src/speller.js` (`app.getUseCaseFactory()`,
+  `factory.create('02076b22-d19b-4aef-9e8c-0d7305d8b88c')`, `proxy.start` with the title as parameter 4; the text so
+  far comes with every keystroke as parameter 102, parameter 105 says OK was pressed; ABORTED / FAILED / COMPLETED
+  without it means the speller was left). Its offline test (`tools/test_speller.js`) is written from how "the HMI's
+  speller did on a test unit"; the app's drawn layer is suspended while the speller is up (`store.js` `_spell`). Our app has the same SDK object (`ctx.app`, `kit/runtime/mgu.js`) and its
+  manifest already carries the `usecasemanagement` permissions the kit's build adds to every app.
+- **Not known from here:** whether that speller offers handwriting on this car's touchpad (nothing in the kit or
+  the Store's sources says so), and whether our manifest's narrower
+  `UseCaseRegistry` entry (`useCaseIds`, `registryUpdate`, `getProvider`; the Store's is `"*"`) is enough.
+- **How it would be wired, if wanted:** a key on the search page ("Handwriting"), which suspends our drawn layer,
+  opens the speller with the title "Search TIDAL" and the text typed so far is replaced by what comes back on OK
+  (then the normal `search-submit`); left without OK: nothing changes. About a day with its tests (a stand-in for
+  the use case factory, as the Store's `tools/test_speller.js` has), and one car visit to see it.
+
+### Car check (what only the car can show)
+
+| # | Do | Expected |
+|---|---|---|
+| 1 | My music > Search | The keyboard on the left, Q highlighted; "Type a name to search TIDAL" on the right |
+| 2 | Type "daft" with a finger, at a normal pace | Each letter appears at once; under a second after the last one "Searching...", then tracks on the right and their number |
+| 3 | Every key once, the edge keys (1, 0, Q, P, Clear, Delete) with the thumb from the driver's seat | Each types what it shows; no key needs a second try |
+| 4 | Turn the knob, press; push up, down | The highlight walks the keys in reading order; a press types; up and down change rows; from the bottom row down is the bar |
+| 5 | Push right, turn, press | The highlight is on the first result; the pressed track plays; the page stays, the playing mark is on it |
+| 6 | Push up, turn to Albums, press; press on an album | The albums; the album's tracks open; push left returns to the albums |
+| 7 | Artists: press on one; Playlists; Videos | The artist's tracks (a playable list); a playlist's tracks; a video plays and goes to now playing |
+| 8 | The same while driving (a passenger types) | Everything works as when parked |
+| 9 | A name with no result ("qqqq"); the car offline | "No tracks found"; the "No internet" page |
