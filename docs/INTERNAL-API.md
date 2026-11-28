@@ -94,9 +94,13 @@ tidal.search(query, offset, limit, kind)  // kind 'tracks' (also when absent) | 
                                           //    that kind's objects; any other kind rejects with bad-request
 tidal.artist(artistId, offset, limit)     // the artist's top tracks -> Promise<{ items: tracks, total }>; not-found
 
-tidal.streamUrl(trackId, quality)         // quality 'HIGH' -> Promise<{ url, codec: 'aac', quality: 'HIGH' }>
+tidal.streamUrl(trackId, quality)         // quality 'HIGH' -> Promise<{ url, codec: 'aac', quality: 'HIGH',
+                                          //    gain: { trackReplayGain, trackPeakAmplitude } | null }>
                                           //    HIGH (AAC 320) only (F0: FLAC dropped); any other quality is
-                                          //    bad-request, an answer not HIGH AAC is not-available
+                                          //    bad-request, an answer not HIGH AAC is not-available. F4: asked
+                                          //    from playbackinfopostpaywall (its BTS manifest's one address, the
+                                          //    track's gain beside it); urlpostpaywall (gain null) when that is
+                                          //    refused, a 5xx or unplayable; a 429 or no uplink is passed on
 tidal.videoUrl(videoId, height)           // height 480 | 720 | 1080 -> Promise<{ url, quality: 'HIGH' | null }>
                                           //    (videos/<id>/urlpostpaywall, videoquality HIGH); url is TIDAL's HLS
                                           //    master playlist with every picture size: the service picks the
@@ -125,7 +129,7 @@ tidal.lyrics(trackId)                     // F5. -> Promise<{ lines: [{ms, text}
                                           //    a 404 resolves { lines: null, plain: null, provider: null }
 tidal.radio(trackId, limit)               // F6. -> Promise<{ items: tracks, total }>: tracks/<id>/radio (the track
                                           //    itself first, as TIDAL gives it); 404: not-available
-tidal.streamUrl(trackId, 'HIGH')          // F4: may add { gain: { trackReplayGain, trackPeakAmplitude } | null } to
+tidal.streamUrl(trackId, 'HIGH')          // F4 (built): adds { gain: { trackReplayGain, trackPeakAmplitude } | null } to
                                           //    its answer (from playbackinfopostpaywall: urlpostpaywall has no gain)
 ```
 

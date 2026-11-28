@@ -39,6 +39,7 @@ const { createPlayerProcess } = require('./player');
 const { createLog } = require('./log');
 const { startRadio } = require('./radio');
 const { createFavorite, validFavorite } = require('./favorite');
+const gain = require('./gain');
 
 const VERSION = '0.1.4';
 const MAX_LINE = 64 * 1024;
@@ -91,7 +92,8 @@ const PARAMS = {
     play: (r) => Array.isArray(r.tracks) && r.tracks.length >= 1 && r.tracks.length <= 1000 && r.tracks.every((t) => isInt(t) && t > 0) &&
         isInt(r.index) && r.index >= 0 && r.index < r.tracks.length &&
         (r.kinds === undefined || (Array.isArray(r.kinds) && r.kinds.length === r.tracks.length && r.kinds.every((k) => KINDS.indexOf(k) >= 0))),
-    prefs: (r) => (r.quality === undefined || QUALITIES.indexOf(r.quality) >= 0) && (r.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(r.videoHeight) >= 0),
+    prefs: (r) => (r.quality === undefined || QUALITIES.indexOf(r.quality) >= 0) && (r.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(r.videoHeight) >= 0) &&
+        (r.normalize === undefined || typeof r.normalize === 'boolean'),
     mode: (r) => (r.shuffle === undefined || typeof r.shuffle === 'boolean') && (r.repeat === undefined || REPEATS.indexOf(r.repeat) >= 0),
     radio: (r) => isInt(r.trackId) && r.trackId >= 1,
     seek: (r) => typeof r.position === 'number' && isFinite(r.position) && r.position >= 0,
@@ -145,7 +147,9 @@ function createService(opts) {
     let prefs = st.load('prefs', { quality: 'HIGH' });
     // the picture size asked for a video: 720 unless prefs.json says otherwise (docs/PROTOCOL.md, prefs)
     const videoHeight = () => (VIDEO_HEIGHTS.indexOf(prefs.videoHeight) >= 0 ? prefs.videoHeight : VIDEO_HEIGHT);
-    const prefsOut = () => ({ quality: prefs.quality, videoHeight: videoHeight() });
+    // even volume (contract 5, F4): off unless prefs.json says on
+    const normalize = () => prefs.normalize === true;
+    const prefsOut = () => ({ quality: prefs.quality, videoHeight: videoHeight(), normalize: normalize() });
 
     /* ---------- the client (internet uid): every request goes through it; tests may give a netx instead ---------- */
     const link = o.netx ? null : createClientLink({ fork: o.forkClient, file: o.clientPath || path.join(__dirname, 'client.js'),
@@ -249,12 +253,16 @@ function createService(opts) {
      * A track: tidal-player. A video: tidal-video, its pictures to the frame file (MGU_VIDEO), the car's hardware
      * decoder when it loads (MGU_VIDEO_DECODER=auto), the GPU's group too, and MGU_BASE_MS: where in the video its
      * input starts (a seek starts at a later segment). startMs (a seek): where it starts playing, MGU_START_MS.
+     * extra.gain: TIDAL's replay gain for it (tidal.streamUrl), given as MGU_GAIN_DB while even volume is on (F4).
      */
     function startPlayer(id, onEvent, startMs, extra) {
         const video = extra && extra.kind === 'video';
         const base = typeof o.playerEnv === 'function' ? o.playerEnv(id, video ? 'video' : 'track') : o.playerEnv;
+        const gainDb = normalize() && extra ? gain.envValue(gain.gainDb(extra.gain)) : null;
+        if (gainDb) log('even volume: ' + (video ? 'video ' : 'track ') + id + ' at ' + gainDb + ' dB');
         const env = Object.assign({}, video ? { MGU_VIDEO: 'shm:' + (o.videoName || VIDEO_NAME), MGU_VIDEO_DECODER: o.videoDecoder || 'auto' } : {},
-            base, startMs > 0 ? { MGU_START_MS: String(startMs) } : {}, video && extra.baseMs > 0 ? { MGU_BASE_MS: String(extra.baseMs) } : {});
+            base, startMs > 0 ? { MGU_START_MS: String(startMs) } : {}, video && extra.baseMs > 0 ? { MGU_BASE_MS: String(extra.baseMs) } : {},
+            gainDb ? { MGU_GAIN_DB: gainDb } : {});
         return createPlayerProcess({
             spawn: o.spawn || require('child_process').spawn,
             bin: video ? (o.videoBin || path.join(__dirname, 'tidal-video')) : (o.playerBin || path.join(__dirname, 'tidal-player')),
@@ -386,14 +394,19 @@ function createService(opts) {
         radio: (r) => { needLogin(); return startRadio({ tidal: tidal, pb: pb, remember: remember, log: log }, r.trackId); },
         // with nothing playing (idle, stopped, an error) there is nothing to move: bad-request
         seek: (r) => { if (!pb.seek(r.position)) throw codeError('bad-request'); return {}; },
-        // a new videoHeight applies from the next video; quality is HIGH only (F0), accepted so old apps keep working
+        // a new videoHeight applies from the next video, normalize (even volume) from the next track; quality is HIGH
+        // only (F0), accepted so old apps keep working. What prefs.json holds besides these is kept
         prefs: (r) => {
             const quality = r.quality || prefs.quality;
             const height = r.videoHeight || videoHeight();
-            if (quality !== prefs.quality || height !== videoHeight() || (r.videoHeight && prefs.videoHeight === undefined)) {
-                prefs = Object.assign({}, prefs, { quality: quality, videoHeight: height });
+            const norm = typeof r.normalize === 'boolean' ? r.normalize : normalize();
+            if (quality !== prefs.quality || height !== videoHeight() || (r.videoHeight && prefs.videoHeight === undefined) ||
+                norm !== normalize() || (r.normalize !== undefined && prefs.normalize === undefined)) {
+                // normalize is written once it was set (a file without it is off, docs/PROTOCOL.md prefs.json)
+                prefs = Object.assign({}, prefs, { quality: quality, videoHeight: height }, typeof r.normalize === 'boolean' ? { normalize: norm } : {});
                 try { st.write('prefs', prefs); } catch (e) { log('prefs: ' + e.message); }
                 if (r.videoHeight) log('prefs: videos at ' + height + 'p');
+                if (r.normalize !== undefined) log('prefs: even volume ' + (norm ? 'on' : 'off'));
             }
             return { prefs: prefsOut() };
         },

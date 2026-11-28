@@ -474,6 +474,12 @@ test('the mode command: answers both, status.player follows, prefs.json keeps th
         // a prefs command afterwards keeps the modes in the file
         await h.req({ cmd: 'prefs', videoHeight: 480 });
         assert.deepStrictEqual(readJson(path.join(h.stateDir, 'prefs.json')), { version: 1, quality: 'HIGH', videoHeight: 480, shuffle: true, repeat: 'one' });
+        // F4 with F2 (wave A): even volume joins them, and a mode change afterwards keeps it
+        await h.req({ cmd: 'prefs', normalize: true });
+        await h.req({ cmd: 'mode', repeat: 'all' });
+        const all = readJson(path.join(h.stateDir, 'prefs.json'));
+        assert.deepStrictEqual(all, { version: 1, quality: 'HIGH', videoHeight: 480, shuffle: true, repeat: 'all', normalize: true });
+        assert.deepStrictEqual(P.validateState('prefs', all), []);
     } finally { await h.close(); await files.close(); }
 });
 

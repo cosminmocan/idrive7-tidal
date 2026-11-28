@@ -39,6 +39,7 @@
     { "key": "videoScale", "label": "Video picture (also the button over the picture)", "type": "choice", "default": "fit",
       "options": [["fit", "Best fit (the whole picture)"], ["fill", "Fill (the screen filled, the picture's edges cut)"], ["zoom", "Zoom (half way between)"]] },
     { "key": "videoHeight", "label": "Video size (from the next video)", "type": "choice", "default": "720",
-      "options": [["480", "480p"], ["720", "720p"], ["1080", "1080p"]] }
+      "options": [["480", "480p"], ["720", "720p"], ["1080", "1080p"]] },
+    { "key": "normalize", "label": "Even volume", "type": "bool", "default": false }
   ]
 }

@@ -85,7 +85,7 @@ test('the variant follows prefs.videoHeight (480, 1080), kept in prefs.json; 720
         assert.strictEqual(s.prefs.videoHeight, 720, 'the default');
         assert.strictEqual((await h.req({ cmd: 'prefs', videoHeight: 600 })).error, 'bad-request');
         const a = await h.req({ id: 23, cmd: 'prefs', videoHeight: 480 });
-        assert.deepStrictEqual(a, { id: 23, ok: true, prefs: { quality: 'HIGH', videoHeight: 480 } });
+        assert.deepStrictEqual(a, { id: 23, ok: true, prefs: { quality: 'HIGH', videoHeight: 480, normalize: false } });
         await playVideo(h, [V]);
         let exp = hls.expected(480);
         assert.ok((await until(() => recording(h, 0, exp.length), 8000, '480p')).equals(exp));

@@ -6,7 +6,7 @@
  * player per item, a broken stream opened again for 2 minutes with growing waits. Unlike theirs, a track is a
  * file, so a break is continued from the byte it stopped at (HTTP Range), not started again.
  *
- *   const pb = createPlayback({ tidal, netx, startPlayer(id, onEvent, startMs, { kind, baseMs }) -> player.js process,
+ *   const pb = createPlayback({ tidal, netx, startPlayer(id, onEvent, startMs, { kind, baseMs, gain }) -> player.js process,
  *                               quality() -> 'HIGH', videoHeight() -> 480|720|1080,
  *                               trackInfo(id, kind) -> track | video | null (asked again by status() until known),
  *                               onQueue({ tracks, index, position, kinds? }), log, now, retryWaits, outageMs,
@@ -163,12 +163,13 @@ function createPlayback(opts) {
         const id = c.id;
         if (c.kind === 'video') return startVideo(c, f);
         const quality = f.quality || (o.quality ? o.quality() : 'HIGH');
-        // a seek plays the address the track has (one that expired meanwhile is asked for again by the download)
-        const url = f.url ? Promise.resolve({ url: f.url, quality: quality }) : Promise.resolve().then(() => tidal.streamUrl(id, quality));
+        // a seek plays the address the track has, and its gain (F4); one that expired meanwhile is asked for again by the download
+        const url = f.url ? Promise.resolve({ url: f.url, quality: quality, gain: f.gain }) : Promise.resolve().then(() => tidal.streamUrl(id, quality));
         Promise.all([url, killChain]).then((r) => {
             if (!live(c)) return;
             c.quality = r[0].quality || quality;
             c.url = r[0].url;
+            c.gain = r[0].gain || null;   // TIDAL's replay gain (tidal.streamUrl), for the player's MGU_GAIN_DB
             spawn(c);
             download(c, r[0].url);
         }, (e) => notStarted(c, e));
@@ -186,7 +187,7 @@ function createPlayback(opts) {
     }
     function spawn(c) {
         let p;
-        try { p = o.startPlayer(c.id, (ev) => onEvent(c, ev), c.startMs, { kind: c.kind, baseMs: c.baseMs }); } catch (e) { return fail(c, 'internal', e.message); }
+        try { p = o.startPlayer(c.id, (ev) => onEvent(c, ev), c.startMs, { kind: c.kind, baseMs: c.baseMs, gain: c.gain || null }); } catch (e) { return fail(c, 'internal', e.message); }
         c.player = p;
         pl.running++;
         if (c.paused) p.ctl('pause');
@@ -637,7 +638,7 @@ function createPlayback(opts) {
             return true;
         }
         // a length not known yet: the player says `end` at once when the position is past it
-        startTrack(c.index, 'seek', { position: position, paused: c.paused, url: c.url, quality: c.quality, duration: c.duration, hls: c.hls });
+        startTrack(c.index, 'seek', { position: position, paused: c.paused, url: c.url, gain: c.gain, quality: c.quality, duration: c.duration, hls: c.hls });
         return true;
     }
     function stop() {

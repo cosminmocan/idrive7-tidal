@@ -33,11 +33,14 @@
  * MGU_PREBUFFER_MS   sound queued before playing starts, and again after the input ran dry (default 1500)
  * MGU_START_MS       where playing starts, a position in ms (default 0)
  * MGU_BASE_MS        the position of the first byte on stdin, in ms (default 0)
+ * MGU_GAIN_DB        even volume (F4): a gain in dB, -30..+12 (default 0), on the decoded sound exactly as tidal-player
+ *                    applies it (so the two stay equal sample for sample); held at full scale; bad: logged, 0 dB
  * MGU_ALSA_US        the ALSA buffer in us (default 64000)
  * MGU_RUN_AS         the user to become (a name or a number); as root without it the player refuses to run
  * MGU_GROUPS         its groups (default mgu_alsa,audio,video); a group the system does not have is skipped and logged
  */
 #include <dlfcn.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -514,6 +517,54 @@ private:
     std::string err_;
     bool busy_ = false;
 };
+
+/* ---------- MGU_GAIN_DB: even volume (F4) ---------- */
+/* the decoded sound times g_gain before the resampler (so a seek's thrown-away part and the volume come after it),
+ * each sample held within full scale: a gain that would take it past is no wrap-round, it stays at +-1.0. Without
+ * MGU_GAIN_DB, or 0 dB, nothing is touched: the sound is byte for byte what it was before. */
+float g_gain = 1.0f;
+bool g_gain_on = false;
+const double kGainMinDb = -30, kGainMaxDb = 12;
+
+/* MGU_GAIN_DB's text: [+-]digits[.digits] (no exponent, hex, inf or nan, no spaces), -30..+12; false: not understood */
+bool parse_gain_db(const char *v, double *db) {
+    const char *p = v;
+    if (*p == '+' || *p == '-') p++;
+    if (!isdigit((unsigned char) *p)) return false;
+    while (isdigit((unsigned char) *p)) p++;
+    if (*p == '.') {
+        p++;
+        if (!isdigit((unsigned char) *p)) return false;
+        while (isdigit((unsigned char) *p)) p++;
+    }
+    if (*p) return false;
+    const double d = strtod(v, nullptr);   /* the C locale: the decimal point is '.' */
+    if (!(d >= kGainMinDb && d <= kGainMaxDb)) return false;
+    *db = d;
+    return true;
+}
+
+/* from the environment, before decoding starts; a bad value is logged and is 0 dB */
+void read_gain() {
+    const char *v = getenv("MGU_GAIN_DB");
+    if (!v) return;
+    double db = 0;
+    if (!parse_gain_db(v, &db)) { logf("MGU_GAIN_DB %s not understood (a number of dB, -30 to +12): 0 dB", v); return; }
+    if (db == 0) return;
+    g_gain = (float) pow(10.0, db / 20.0);
+    g_gain_on = true;
+    logf("gain: %.2f dB (x%.4f), held within full scale", db, g_gain);
+}
+
+/* the gain on one decoded frame's interleaved stereo float */
+void apply_gain(std::vector<float> *lr) {
+    if (!g_gain_on) return;
+    for (float &x : *lr) {
+        x *= g_gain;
+        if (x > 1.0f) x = 1.0f;
+        else if (x < -1.0f) x = -1.0f;
+    }
+}
 
 std::atomic<int> g_volume_milli(1000);
 std::atomic<bool> g_out_done(false);
@@ -1100,6 +1151,7 @@ void decode() {
                         logf("the sound starts at %.3f s; %.3f s of it thrown away", p0, (double) skip / kRate);
                     }
                     to_stereo(fr, &lr);
+                    apply_gain(&lr);
                     frames++;
                     if (!rs.put(lr.data(), fr->nb_samples, fr->sample_rate)) { av_frame_unref(fr); return false; }
                 }
@@ -1377,6 +1429,7 @@ int main(int argc, char **argv) {
         if (*pb && !*end && ms >= 0 && ms <= 10000) g_pre = std::min(ms / 1000.0, kQueueS - 0.5);
         else logf("MGU_PREBUFFER_MS %s not understood: %.0f ms", pb, g_pre * 1000);
     }
+    read_gain();
     g_base = parse_ms("MGU_BASE_MS");
     g_start = std::max(parse_ms("MGU_START_MS"), g_base);
     g_origin_frames = (unsigned long long) llround(g_start * kRate);

@@ -32,6 +32,11 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   `Range: bytes=<n>-`, after 1, 2, 4, 8, then every 10 s, for 2 minutes from the break; then the track ends in
   `error` / `offline`. A server that answers 200 to a Range is skipped forward. A 401/403/410 asks TIDAL for a new
   stream address once.
+- **Even volume** (`prefs {normalize}`, contract 5, F4; off by default, kept in `prefs.json`): the stream address
+  comes from `playbackinfopostpaywall` with TIDAL's replay gain for the track (`urlpostpaywall`, without one, when
+  that fails); with even volume on, the player is started with `MGU_GAIN_DB` = `trackReplayGain`, lowered so that
+  `trackPeakAmplitude` times the gain is at most 1.0, within -30..+12 dB (`gain.js`). Off, no gain known, or a video:
+  no `MGU_GAIN_DB`. It applies from the next player on (the next track, or a seek).
 - **Seek** (`seek {position}`, contract 3): the track's player is ended and a new one started for the same track
   with `MGU_START_MS=<position in ms>`; the download starts again at the file's first byte (with the stream address
   the track already has; one that expired meanwhile is asked for again, and a break continues with Range as ever)
