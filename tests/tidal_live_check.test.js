@@ -122,7 +122,9 @@ test('the whole check against the fake TIDAL: login, ten favourites, the HIGH st
             assert.strictEqual(report.favorites.length, 7, 'up to ten: all seven of the fake');
             assert.deepStrictEqual(Object.keys(report.streams), ['HIGH']);
             assert.strictEqual(report.streams.HIGH.bytes, 256 * 1024);
-            assert.deepStrictEqual(fake.log.filter((e) => /urlpostpaywall/.test(e.path)).map((e) => e.query.audioquality), ['HIGH', 'HIGH', 'HIGH'], 'the address, its recording, and L5\'s look for replay gain in it');
+            // F4: the module asks playbackinfopostpaywall for the address; urlpostpaywall: its recording and L5's look for replay gain in it
+            assert.deepStrictEqual(fake.log.filter((e) => /urlpostpaywall/.test(e.path)).map((e) => e.query.audioquality), ['HIGH', 'HIGH'], 'the recording, and L5\'s look for replay gain in it');
+            assert.deepStrictEqual(fake.log.filter((e) => /playbackinfopostpaywall/.test(e.path)).map((e) => e.query.audioquality), ['HIGH', 'HIGH'], 'the address (the module), and L5\'s replay gain');
             assert.strictEqual(report.streams.HIGH.container, 'mp4');
             assert.strictEqual(report.streams.HIGH.moovBeforeMdat, true);
             assert.ok(/moov.*before.*mdat/i.test(text), text);

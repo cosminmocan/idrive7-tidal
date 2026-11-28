@@ -673,7 +673,8 @@ test('7. the access token expires mid-session: one refresh, playback goes on', a
     await app.until(playing(C, 2, 1), 30000, 'C playing after B');
     await app.until((s) => s.player && s.player.state === 'idle', 20000, 'C played to its end');
     assert.strictEqual(X.fake.counts.refresh, refreshes + 1, 'one refresh');
-    const asked = X.fake.log.slice(kf).filter((e) => e.path === '/api/v1/tracks/' + C + '/urlpostpaywall');
+    // F4: the address comes from playbackinfopostpaywall (urlpostpaywall only when that fails)
+    const asked = X.fake.log.slice(kf).filter((e) => e.path === '/api/v1/tracks/' + C + '/playbackinfopostpaywall');
     assert.strictEqual(asked.length, 2, 'refused once (401), then asked again with the new token');
     const lists = await app.openList('pls-7', 'Playlists', 'playlists', 'playlists', {});
     assert(lists.items.length >= 1 && !lists.error, 'the API works with the new token');

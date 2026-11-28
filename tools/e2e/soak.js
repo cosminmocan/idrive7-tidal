@@ -169,7 +169,7 @@ async function main() {
             outageUntil = Date.now() + ms;
             setTimeout(() => { f.times = 0; fake.faults = fake.faults.filter((x) => x.times > 0); }, ms);
         } else if (kind === 'expire') fake.expireAccessTokens();
-        else if (kind === '429') fake.fault({ path: /urlpostpaywall$/, status: 429, headers: { 'Retry-After': '2' }, times: 1 });
+        else if (kind === '429') fake.fault({ path: /(urlpostpaywall|playbackinfopostpaywall)$/, status: 429, headers: { 'Retry-After': '2' }, times: 1 });
         else if (kind === 'kill') { if (cur && alive(cur.pid)) { cur.killed = true; try { process.kill(cur.pid, 'SIGKILL'); } catch (e) { /* gone */ } } }
         else if (kind === 'pause') { await app.request('pause'); await sleep(between(500, 3000)); await app.request('resume'); }
         else if (kind === 'seek') {
