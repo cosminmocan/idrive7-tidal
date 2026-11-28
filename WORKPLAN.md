@@ -1131,6 +1131,14 @@ K6a (waits for the car's signal list). Next: the owner's car check, then phase 5
    (after the file).
 9. **Release 2**, car check.
 
+**K6c. The cluster card: brief, and backs off** (the owner, 2026-11-29: the card kept the cluster, so a call from
+the steering wheel could not show; the owner chose "Brief + back off"): the card shows for 10 s when a new item
+starts, then gives the slot back; it lets go at once when the car wants the slot, and takes it again only at the
+next item. Until K6a (the media widget's signal) replaces it.
+
+**Handwriting: dropped** (the owner, 2026-11-29: "don't add handwriting anymore"), though the Store's speller does
+take touchpad handwriting on this car. Search keeps the on-screen keyboard.
+
 **P0. Video's picture only while parked, by default** (the owner, 2026-11-28): the setting "Picture only while
 parked" (`videoParkedOnly`) ships ticked; the owner's own choice, once made, is kept as today. The setting itself
 is not changed, only its default. To know: a car where the setting was never touched takes the new default, so
