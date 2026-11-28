@@ -268,26 +268,11 @@ function appCase(name) {
 /** the button row's six: favourite (on), shuffle (on), repeat one (the controller on it), radio, lyrics, queue */
 function npPhase5() { return appCase('now-playing-buttons'); }
 /**
- * the lyrics view (F5): the app's frame with the view open, and the view's content sketched in its box (the words are
- * made up, not the song's): timed lines scroll with the song, the current one large and white, the others dim; a tap
- * on a line seeks there. The progress line is under the lyrics as a thin line with the times
+ * the lyrics view (F5): timed lines scroll with the song, the current one large and white, the others dim; a tap on a
+ * line seeks there; the progress line under them, thin. Drawn by the app since F5 (tools/screens.js case
+ * now-playing-lyrics, made-up words), as the approved sketch had it
  */
-function npLyrics() {
-    const cv = appCase('now-playing-lyrics'), P = pageOf(cv);
-    const x = 520, w = 1020, r = x + w;
-    label(P, 'Lyrics: Musixmatch', r, 170, 20, a(T.dim, 0.8), { align: 'right' });
-    const lines = [['We drive along the open road', 0], ['the city lights behind us now', 0], ['One more time, the night is ours', 1],
-        ['hold the wheel and sing it loud', 0], ['every mile a little song', 0]];
-    lines.forEach((l, i) => {
-        const y = 170 + i * 46 + (i > 2 ? 8 : 0);
-        if (l[1]) label(P, l[0], x, y + 4, 38, T.text, { font: 'light', w: w });
-        else label(P, l[0], x, y, 27, i < 2 ? a(T.dim, 0.7) : T.dim, { w: w });
-    });
-    const by = 384, f = 98 / 320;
-    P.roundRect(x, by - 2, w, 3, 1.5, a(WHITE, 0.16));
-    P.roundRect(x, by - 2, w * f, 3, 1.5, T.text);
-    return cv;
-}
+function npLyrics() { return appCase('now-playing-lyrics'); }
 /** the queue view (F3): what comes next, from the item playing on; a press (or a tap) plays that one (jump). Drawn by
  *  the app since F3 (tools/screens.js case now-playing-queue), as the approved sketch had it */
 function npQueue() { return appCase('now-playing-queue'); }
