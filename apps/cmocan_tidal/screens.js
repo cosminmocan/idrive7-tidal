@@ -14,10 +14,11 @@
  *           mode's rect ('fit', 'fill', 'zoom': video.js) in view (a box in the page's units; none: the page), the
  *           title, the scale button and the seek bar over it while overlay (drawVideo); videoNote: without the
  *           picture, a line on now playing's cover view saying why; listShift: { key, px } a finger holds that list
- *           px further down than its top row (listtouch.js)
+ *           px further down than its top row (listtouch.js); queueShift: the same for the queue view's rows (F3)
  *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video, list, npView }  (video: the picture's rect;
  *           npView: now playing's open view (Q5), { view, box } (box: where it draws, above the button row);
- *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null)
+ *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null; queueList: the same
+ *           for the queue view's rows, queueview.js)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
  *           'choice:0', 'progress', 'np-scale'; on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
  *           there); barFocus: the controller is on now playing's progress line
@@ -494,7 +495,7 @@ const DRAW = {
 };
 
 function draw(cv, t, s, ui) {
-    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null, list: null, npView: null } };
+    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null, list: null, npView: null, queueList: null } };
     const fn = DRAW[s.screen];
     if (fn) fn(c);
     if (c.ui.volume) drawVolume(c, c.ui.volume);

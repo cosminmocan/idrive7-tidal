@@ -18,6 +18,11 @@
  *
  * Search (task S3): the page's list follows the text typed once the typing rests (search.js: 700 ms; kit.searchMs).
  *
+ * The queue view (F3, queueview.js): its rows are asked from the service (`queue`) when the model says so, scroll by
+ * the knob and by a finger (a listtouch.js of their own), and a press or a tap sends `jump`. Play next: a finger held
+ * on a track or video row of a list (listtouch.js hold) or the knob's long press sends `playNext`; the caption then
+ * says what plays next.
+ *
  *   const app = createApp(ctx, { socketPath, parked, setImage, decodeJpeg, pollMs, video, statIno, searchMs });
  *   app.state() / app.info()     the model's state, the last frame's hit areas
  *   app.input(ev) / app.act(a)   controller steps (nav.js) / acts (screens.js, nav.js)
@@ -49,6 +54,7 @@ const { createHmiBack } = require('./hmiback');
 const V = require('./video');
 const { createDebounce } = require('./search');
 const NPB = require('./npbuttons');
+const QV = require('./queueview');
 const fs = require('fs');
 
 const W = 1600, H = 520;
@@ -145,7 +151,7 @@ function createApp(ctx, kit) {
             if (pic.show && s.focus.area === 'buttons') s = M.reduce(s, { type: 'focus', area: 'progress' });
             if (kf) kf.sync();
             info = S.draw(cv, t, s, { now: now(), act: act, cover: covers.get, thumb: thumbs.get, position: tg != null ? tg : p.pos, seeking: tg != null, duration: p.dur, volume: vol, toastUntil: toastUntil,
-                video: pic.show ? videoView(cv, v, shown) : null, videoNote: pic.note, listShift: lists.shift() });
+                video: pic.show ? videoView(cv, v, shown) : null, videoNote: pic.note, listShift: lists.shift(), queueShift: queueRows.shift() });
         } catch (e) { log.warn('draw: ' + (e && e.stack || e)); }
         return ctx.ui.image('MAIN_GFX', cv);
     }
@@ -173,6 +179,9 @@ function createApp(ctx, kit) {
             const more = L.needMore(f);
             if (more) load(f, more.params.offset);
         }
+        // the queue view's rows (F3)
+        const qr = QV.request(s.npQueue);
+        if (qr) loadQueue(qr);
     }
 
     /* ---------- requests ---------- */
@@ -196,6 +205,17 @@ function createApp(ctx, kit) {
             if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, offset: offset, total: a.total, items: a.items, stale: a.stale === true });
             else if (!a.ok) dispatch({ type: 'list-failed', key: f.key, code: a.error });
             else dispatch({ type: 'list-failed', key: f.key, code: 'bad-answer' });
+        });
+    }
+    /** the queue view's rows: one request for each place at a time (queueview.js says which) */
+    function loadQueue(r) {
+        const token = 'queue|' + r.offset;
+        if (loading[token]) return;
+        loading[token] = true;
+        ask('queue', r).then((a) => {
+            delete loading[token];
+            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'queue-loaded', offset: a.offset, total: a.total, index: a.index, items: a.items });
+            else dispatch({ type: 'queue-failed', code: a.ok ? 'bad-answer' : a.error });
         });
     }
     let loggingIn = false;
@@ -229,6 +249,13 @@ function createApp(ctx, kit) {
     const lists = createListTouch({
         now: now, where: () => (info && info.list) || null, cursor: () => L.cursor(s), skip: () => L.skips(s),
         move: (c) => dispatch({ type: 'cursor', sel: c.sel, top: c.top }), changed: render, tap: (x, y) => input({ tap: { x: x, y: y } }),
+        // a finger held still on a track row: Play next (F3)
+        hold: (x, y) => { const acts = N.input(s, info, { hold: { x: x, y: y } }); acts.forEach(act); return acts.length > 0; },
+    });
+    // the queue view's rows (F3): a finger scrolls them as a list; a tap jumps there
+    const queueRows = createListTouch({
+        now: now, where: () => (info && info.queueList) || null, cursor: () => QV.cursor(s),
+        move: (c) => dispatch({ type: 'queue-cursor', sel: c.sel, top: c.top }), changed: render, tap: (x, y) => input({ tap: { x: x, y: y } }),
     });
 
     /* ---------- polling ---------- */
@@ -277,6 +304,24 @@ function createApp(ctx, kit) {
             // model events (np-view); what each button does is npbuttons.js'
             case 'np-button': NPB.press(s, a.id).forEach(act); return;
             case 'command': command(a.cmd, a.params); return;
+            // the queue view (F3): play the item at that place of the queue; a row's own target (the kit's tap)
+            case 'jump': audio.userPlay(); command('jump', { index: a.index }); return;
+            case 'queue-row': {
+                const q = s.npQueue;
+                if (!q || !(a.index < q.items.length)) return;
+                dispatch({ type: 'queue-cursor', sel: a.index, top: QV.cursor(s).top });
+                act({ type: 'jump', index: q.offset + a.index });
+                return;
+            }
+            // Play next (F3): the item right after the one playing; with nothing on it plays (and has the speakers)
+            case 'play-next': {
+                const idle = !M.trackOn(s);
+                if (idle) audio.userPlay();
+                command('playNext', { itemId: a.itemId, kind: a.kind }).then((r) => {
+                    if (r.ok && !idle) dispatch({ type: 'notice', text: 'Plays next: ' + a.title });
+                });
+                return;
+            }
             case 'control':
                 if (a.cmd !== 'pause' && a.cmd !== 'stop') audio.userPlay();
                 command(a.cmd);
@@ -367,7 +412,7 @@ function createApp(ctx, kit) {
         if (!ctx.ui.isVisible || ctx.ui.isVisible('MAIN')) ctx.controller.grab(true);
     }
     if (ctx.onTap) ctx.onTap((x, y) => input({ tap: { x: x, y: y } }));
-    if (ctx.onTouch) ctx.onTouch(firstTaker(barTouch(seeker, onBar), lists.touch));
+    if (ctx.onTouch) ctx.onTouch(firstTaker(barTouch(seeker, onBar), lists.touch, queueRows.touch));
     // where the kit runs the screen: the controller to the app's rule, the kit's focus where the app's is (kitfocus.js)
     kf = hookDisplay(disp, { input: input, place: () => P.kitPlace(s) });
     // a video's picture alone on the screen: the kit's header and bar out of the frame, the first touch only wakes (kitvideo.js)
@@ -409,7 +454,7 @@ function createApp(ctx, kit) {
 
     return {
         state: () => s, info: () => info, input: input, act: act, draw: draw,
-        stop() { stopped = true; typing.cancel(); timers.forEach(clearInterval); lists.stop(); client.close(); audio.stop(); },
+        stop() { stopped = true; typing.cancel(); timers.forEach(clearInterval); lists.stop(); queueRows.stop(); client.close(); audio.stop(); },
     };
 }
 
