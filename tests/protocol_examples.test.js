@@ -276,6 +276,142 @@ test('state files: prefs.json\'s videoHeight and queue.json\'s kinds as the serv
     ok('queue', { version: 1, tracks: [], index: -1, position: 0, kinds: [] });
 });
 
+/* ---------- Q5, phase 5 (2026-11-29): favourite, shuffle / repeat, the queue, track radio, lyrics, even volume, cache ---------- */
+const Q5_COMMANDS = ['favorite', 'mode', 'queue', 'jump', 'playNext', 'radio', 'lyrics'];
+const req = (cmd, o) => P.validateRequest(Object.assign({ id: 1, cmd: cmd }, o || {}));
+const okAns = (cmd, o) => P.validateAnswer(cmd, Object.assign({ id: 1, ok: true }, o || {}));
+const Q5_VIDEO = Object.assign({}, S3_TRACK, { kind: 'video', id: 143792065 });
+
+test('Q5: the seven new commands are in the contract, each with a valid sample request', () => {
+    Q5_COMMANDS.forEach((c) => {
+        assert.ok(P.COMMANDS.indexOf(c) >= 0, c);
+        assert.deepStrictEqual(req(c, P.sampleParams(c)), [], 'sample ' + c);
+    });
+    assert.deepStrictEqual(P.REPEAT_MODES, ['off', 'all', 'one']);
+});
+
+test('Q5 favorite: {kind track|video, itemId, on}; the answer says what it is now; anything else is refused', () => {
+    assert.deepStrictEqual(req('favorite', { kind: 'track', itemId: 17927864, on: true }), []);
+    assert.deepStrictEqual(req('favorite', { kind: 'video', itemId: 143792065, on: false }), []);
+    [{ itemId: 5, on: true }, { kind: 'album', itemId: 5, on: true }, { kind: 'track', on: true }, { kind: 'track', itemId: 0, on: true },
+        { kind: 'track', itemId: '5', on: true }, { kind: 'track', itemId: 5 }, { kind: 'track', itemId: 5, on: 'yes' }]
+        .forEach((p) => assert.ok(req('favorite', p).length > 0, JSON.stringify(p)));
+    assert.deepStrictEqual(okAns('favorite', { favorite: true }), []);
+    assert.ok(okAns('favorite', {}).length > 0, 'favorite is required in the answer');
+    assert.ok(okAns('favorite', { favorite: null }).length > 0, 'the answer knows: true or false');
+});
+
+test('Q5 status.player.favorite: true, false, null (not known) or absent (a service before contract 5)', () => {
+    [true, false, null].forEach((v) => assert.deepStrictEqual(P.validateAnswer('status', statusWith((s) => { s.player.favorite = v; })), [], String(v)));
+    assert.deepStrictEqual(P.validateAnswer('status', statusWith(() => {})), [], 'absent');
+    assert.ok(P.validateAnswer('status', statusWith((s) => { s.player.favorite = 'yes'; })).length > 0);
+});
+
+test('Q5 mode: shuffle (true, false) and repeat (off, all, one), each optional (none: only read); status.player has both or neither', () => {
+    assert.deepStrictEqual(req('mode', {}), [], 'reads');
+    assert.deepStrictEqual(req('mode', { shuffle: true }), []);
+    assert.deepStrictEqual(req('mode', { repeat: 'one' }), []);
+    assert.deepStrictEqual(req('mode', { shuffle: false, repeat: 'all' }), []);
+    [{ shuffle: 1 }, { repeat: 'track' }, { repeat: true }, { repeat: null }].forEach((p) => assert.ok(req('mode', p).length > 0, JSON.stringify(p)));
+    assert.deepStrictEqual(okAns('mode', { shuffle: true, repeat: 'off' }), []);
+    assert.ok(okAns('mode', { shuffle: true }).length > 0, 'the answer has both');
+    assert.ok(okAns('mode', { shuffle: 'no', repeat: 'off' }).length > 0);
+    assert.deepStrictEqual(P.validateAnswer('status', statusWith((s) => { s.player.shuffle = true; s.player.repeat = 'all'; })), []);
+    assert.ok(P.validateAnswer('status', statusWith((s) => { s.player.shuffle = true; })).length > 0, 'shuffle without repeat');
+    assert.ok(P.validateAnswer('status', statusWith((s) => { s.player.repeat = 'one'; })).length > 0, 'repeat without shuffle');
+    assert.ok(P.validateAnswer('status', statusWith((s) => { s.player.shuffle = false; s.player.repeat = 'twice'; })).length > 0);
+});
+
+test('Q5 queue: paged as the lists; the answer has the items in play order, total and the playing index (-1: none)', () => {
+    assert.deepStrictEqual(req('queue', {}), []);
+    assert.deepStrictEqual(req('queue', { offset: 50, limit: 50 }), []);
+    assert.ok(req('queue', { limit: 101 }).length > 0);
+    assert.deepStrictEqual(okAns('queue', { total: 2, index: 0, offset: 0, items: [S3_TRACK, Q5_VIDEO] }), []);
+    assert.deepStrictEqual(okAns('queue', { total: 0, index: -1, offset: 0, items: [] }), [], 'an empty queue');
+    assert.ok(okAns('queue', { total: 2, offset: 0, items: [S3_TRACK] }).length > 0, 'index is required');
+    assert.ok(okAns('queue', { index: 0, offset: 0, items: [S3_TRACK] }).length > 0, 'total is required');
+    assert.ok(okAns('queue', { total: 1, index: 1, offset: 0, items: [S3_TRACK] }).length > 0, 'index past the end');
+    assert.ok(okAns('queue', { total: 1, index: 0, offset: 0, items: [{ id: 5 }] }).length > 0, 'items are track objects');
+    assert.ok(okAns('queue', { total: 1, index: 0, items: [S3_TRACK] }).length > 0, 'offset is required (where items start)');
+});
+
+test('Q5 jump {index} and playNext {itemId, kind}: positions and ids checked', () => {
+    assert.deepStrictEqual(req('jump', { index: 0 }), []);
+    assert.deepStrictEqual(req('jump', { index: 999 }), []);
+    [{}, { index: -1 }, { index: 1000 }, { index: 1.5 }].forEach((p) => assert.ok(req('jump', p).length > 0, JSON.stringify(p)));
+    assert.deepStrictEqual(req('playNext', { itemId: 17927864 }), [], 'kind absent: a track');
+    assert.deepStrictEqual(req('playNext', { itemId: 143792065, kind: 'video' }), []);
+    [{}, { itemId: 0 }, { itemId: 5, kind: 'album' }].forEach((p) => assert.ok(req('playNext', p).length > 0, JSON.stringify(p)));
+    assert.deepStrictEqual(okAns('jump'), []);
+    assert.deepStrictEqual(okAns('playNext', { queueLength: 15 }), []);
+    assert.ok(okAns('playNext', {}).length > 0, 'playNext answers the queue\'s new length');
+});
+
+test('Q5 radio {trackId}: the answer says how long the new queue is', () => {
+    assert.deepStrictEqual(req('radio', { trackId: 17927864 }), []);
+    [{}, { trackId: 0 }, { trackId: 'x' }].forEach((p) => assert.ok(req('radio', p).length > 0, JSON.stringify(p)));
+    assert.deepStrictEqual(okAns('radio', { queueLength: 101 }), []);
+    assert.ok(okAns('radio', {}).length > 0);
+    assert.deepStrictEqual(P.validateAnswer('radio', { id: 1, ok: false, error: 'not-available' }), [], 'TIDAL has no radio for it');
+});
+
+test('Q5 lyrics {trackId}: timed lines {ms, text} in order, plain text, both, or neither (no lyrics, not an error)', () => {
+    assert.deepStrictEqual(req('lyrics', { trackId: 17927864 }), []);
+    assert.ok(req('lyrics', {}).length > 0);
+    const lines = [{ ms: 0, text: '' }, { ms: 12340, text: 'One more time' }, { ms: 12340, text: 'twice at once' }];
+    assert.deepStrictEqual(okAns('lyrics', { lines: lines, plain: 'One more time', provider: 'X' }), []);
+    assert.deepStrictEqual(okAns('lyrics', { lines: null, plain: 'One more time' }), [], 'plain only');
+    assert.deepStrictEqual(okAns('lyrics', { lines: lines, plain: null }), [], 'timed only');
+    assert.deepStrictEqual(okAns('lyrics', { lines: null, plain: null }), [], 'none');
+    assert.deepStrictEqual(okAns('lyrics', { lines: null, plain: null, provider: null }), [], 'provider null');
+    assert.ok(okAns('lyrics', { plain: null }).length > 0, 'lines is required (null when none)');
+    assert.ok(okAns('lyrics', { lines: null }).length > 0, 'plain is required (null when none)');
+    assert.ok(okAns('lyrics', { lines: [], plain: null }).length > 0, 'no lines is null, not []');
+    assert.ok(okAns('lyrics', { lines: [{ ms: 5, text: 'b' }, { ms: 4, text: 'a' }], plain: null }).length > 0, 'out of order');
+    assert.ok(okAns('lyrics', { lines: [{ ms: -1, text: 'a' }], plain: null }).length > 0);
+    assert.ok(okAns('lyrics', { lines: [{ ms: 1.5, text: 'a' }], plain: null }).length > 0, 'whole ms');
+    assert.ok(okAns('lyrics', { lines: [{ ms: 1, text: 5 }], plain: null }).length > 0);
+    assert.ok(okAns('lyrics', { lines: null, plain: '' }).length > 0, 'empty plain is null');
+    const many = []; for (let i = 0; i <= P.MAX_LYRICS_LINES; i++) many.push({ ms: i, text: 'x' });
+    assert.ok(okAns('lyrics', { lines: many, plain: null }).length > 0, 'at most ' + P.MAX_LYRICS_LINES + ' lines');
+});
+
+test('Q5 prefs.normalize: a boolean in the prefs command, its answer, status.prefs and prefs.json; absent on an older service', () => {
+    assert.deepStrictEqual(req('prefs', { normalize: true }), []);
+    assert.ok(req('prefs', { normalize: 'on' }).length > 0);
+    assert.deepStrictEqual(okAns('prefs', { prefs: { quality: 'HIGH', videoHeight: 720, normalize: false } }), []);
+    assert.ok(okAns('prefs', { prefs: { quality: 'HIGH', normalize: 1 } }).length > 0);
+    assert.deepStrictEqual(P.validateAnswer('status', statusWith((s) => { s.prefs.normalize = true; })), []);
+    assert.ok(P.validateAnswer('status', statusWith((s) => { s.prefs.normalize = 'yes'; })).length > 0);
+    assert.deepStrictEqual(P.validateState('prefs', { version: 1, quality: 'HIGH', videoHeight: 720, normalize: true, shuffle: true, repeat: 'all' }), []);
+    assert.ok(P.validateState('prefs', { version: 1, quality: 'HIGH', normalize: 'no' }).length > 0);
+    assert.ok(P.validateState('prefs', { version: 1, quality: 'HIGH', repeat: 'twice' }).length > 0);
+    assert.ok(P.validateState('prefs', { version: 1, quality: 'HIGH', shuffle: 0 }).length > 0);
+    ['`MGU_GAIN_DB`'].forEach((w) => assert.ok(DOC.indexOf(w) >= 0, w + ' is documented'));
+});
+
+test('Q5 status.cache: absent (not yet filled), or {ahead: [{id, kind, bytes, complete}], keptBytes, keptLimit}', () => {
+    assert.deepStrictEqual(P.validateAnswer('status', statusWith((s) => { s.cache = { ahead: [{ id: 5, kind: 'track', bytes: 1000, complete: false }], keptBytes: 0, keptLimit: null }; })), []);
+    assert.deepStrictEqual(P.validateAnswer('status', statusWith((s) => { s.cache = { ahead: [], keptBytes: 5, keptLimit: 2147483648 }; })), []);
+    assert.ok(P.validateAnswer('status', statusWith((s) => { s.cache = { ahead: [{ id: 5 }], keptBytes: 0, keptLimit: null }; })).length > 0);
+    assert.ok(P.validateAnswer('status', statusWith((s) => { s.cache = 'full'; })).length > 0);
+    assert.ok(/status\.cache[\s\S]{0,400}not yet filled/i.test(DOC), 'the document says it is not filled yet');
+});
+
+test('Q5 compatibility: the status of a service before contract 5 is still valid, and every contract-5 field is optional in it', () => {
+    assert.deepStrictEqual(P.validateAnswer('status', statusWith(() => {})), []);
+    const full = statusWith((s) => { s.player.favorite = true; s.player.shuffle = false; s.player.repeat = 'off'; s.prefs.normalize = false; s.cache = { ahead: [], keptBytes: 0, keptLimit: null }; });
+    assert.deepStrictEqual(P.validateAnswer('status', full), []);
+});
+
+test('Q5 the document has a request and an ok answer example of each new command, and an error example of each that can fail on TIDAL', () => {
+    const ex = examples();
+    ['favorite', 'radio', 'lyrics', 'playNext'].forEach((cmd) =>
+        assert.ok(ex.some((e) => e.tag[0] === 'answer' && e.tag[1] === cmd && JSON.parse(e.text).ok === false), 'no error example for ' + cmd));
+    assert.ok(ex.some((e) => e.tag[0] === 'answer' && e.tag[1] === 'lyrics' && JSON.parse(e.text).lines === null && JSON.parse(e.text).plain === null), 'a "no lyrics" example');
+    assert.ok(ex.some((e) => e.tag[0] === 'state' && e.tag[1] === 'prefs' && JSON.parse(e.text).repeat !== undefined), 'a prefs.json with the modes');
+});
+
 test('section 3 has an example of each: a prefs.json with videoHeight, a queue.json with kinds', () => {
     const ex = examples().filter((e) => e.tag[0] === 'state');
     assert.ok(ex.some((e) => e.tag[1] === 'prefs' && JSON.parse(e.text).videoHeight !== undefined), 'no prefs example with videoHeight');

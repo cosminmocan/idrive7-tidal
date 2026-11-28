@@ -58,8 +58,8 @@ test('each control sends the right command (U1: the bar\'s PREVIOUS, PLAY / PAUS
     assert.strictEqual(NP.playPause(null), null, 'nothing to play');
     ['pause', 'resume', 'next', 'prev'].forEach((c) => assert.ok(P.COMMANDS.indexOf(c) >= 0, c));
     assert.deepStrictEqual(N.input(s, null, { tilt: 'W' }), [{ type: 'back' }]);
-    // phase 2 (S2): the progress line is above, pushed up goes onto it (tests/app_seek.test.js)
-    assert.deepStrictEqual(N.input(s, null, { tilt: 'N' }), [{ type: 'focus', area: 'progress' }]);
+    // phase 5 (Q5): the button row is above the bar, the progress line above it (tests/app_npbuttons.test.js)
+    assert.deepStrictEqual(N.input(s, null, { tilt: 'N' }), [{ type: 'focus', area: 'buttons' }]);
 });
 
 test('progress follows status and moves on between answers while playing, not while paused', () => {

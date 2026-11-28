@@ -20,9 +20,13 @@
  *             left: the keys. Its kinds (tracks, albums, ...): turn along them, press searches that kind, down: the
  *             results, left: the keys
  *   bar       PREVIOUS, PLAY / PAUSE, NEXT: turn along them, press presses; up: back to the page (now playing: its
- *             progress line, when there is one to seek in)
+ *             button row, Q5; over a video's picture, which has no row: the progress line, when there is one)
+ *   buttons   now playing's button row (Q5, npbuttons.js): favourite, shuffle, repeat, radio, lyrics, queue. Turn along
+ *             them (stops at the ends, steps over one not enabled), press presses; up: the progress line (none: the
+ *             tabs); down: the bar
  *   tabs      LIBRARY, NOW PLAYING, SETTINGS: turn along them, press opens; down: back to the page
- *   progress  now playing's progress line (phase 2, S2): turn and left / right wind 10 s a step; press or down: done;
+ *   progress  now playing's progress line (phase 2, S2): turn and left / right wind 10 s a step; press: done (the bar);
+ *             down: the button row (over a video's picture: the bar);
  *             up: the tabs, or over a video's picture its scale button
  *   scale     a video's scale button over its picture (V2): press steps Best fit / Fill / Zoom; down: the progress
  *             line; up: the tabs
@@ -35,6 +39,7 @@ const L = require('./listview');
 const P = require('./pages');
 const KB = require('./keyboard');
 const { barPosition } = require('./seek');
+const NPB = require('./npbuttons');
 
 const TILTS = ['N', 'S', 'E', 'W'];
 
@@ -110,24 +115,28 @@ function messagePage(s, knob, tilt, press) {
     return sideways(s, tilt);
 }
 
-function barPlace(s, knob, tilt, press) {
+/** now playing draws its button row: a track on, and not a video's picture (the frame drawn says: info.video) */
+const hasRow = (s, info) => s.screen === 'NOW_PLAYING' && M.trackOn(s) && !P.message(s) && !(info && info.video);
+const toRow = [{ type: 'focus', area: 'buttons' }];
+
+function barPlace(s, knob, tilt, press, info) {
     const b = clamp(s.focus.bar, 0, P.BAR.length - 1);
     if (knob) { const n = clamp(b + knob, 0, P.BAR.length - 1); return n === s.focus.bar ? [] : [{ type: 'focus', area: 'bar', bar: n }]; }
     if (press) return [{ type: 'bar', id: P.BAR[b] }];
     if (tilt === 'N') {
-        if (s.screen === 'NOW_PLAYING') return M.seekable(s) ? [{ type: 'focus', area: 'progress' }] : P.message(s) ? [{ type: 'focus', area: 'page' }] : toTabs(s);
+        if (s.screen === 'NOW_PLAYING') return hasRow(s, info) ? toRow : M.seekable(s) ? [{ type: 'focus', area: 'progress' }] : P.message(s) ? [{ type: 'focus', area: 'page' }] : toTabs(s);
         return [{ type: 'focus', area: 'page' }];
     }
     if (tilt === 'S') return [];
     return sideways(s, tilt);
 }
 
-function tabPlace(s, knob, tilt, press) {
+function tabPlace(s, knob, tilt, press, info) {
     const n = P.tabCount(s), t = clamp(s.focus.tab, 0, n - 1);
     if (knob) { const to = clamp(t + knob, 0, n - 1); return to === s.focus.tab ? [] : [{ type: 'focus', area: 'tabs', tab: to }]; }
     if (press) return [{ type: 'tab', index: t }];
     if (tilt === 'S') {
-        if (s.screen === 'NOW_PLAYING' && !P.message(s)) return M.seekable(s) ? [{ type: 'focus', area: 'progress' }] : toBar;
+        if (s.screen === 'NOW_PLAYING' && !P.message(s)) return M.seekable(s) ? [{ type: 'focus', area: 'progress' }] : hasRow(s, info) ? toRow : toBar;
         return [{ type: 'focus', area: 'page' }];
     }
     if (tilt === 'N') return [];
@@ -138,10 +147,21 @@ function progressPlace(s, knob, tilt, press, info) {
     if (knob) return [{ type: 'seek-step', steps: knob }];
     if (tilt === 'E') return [{ type: 'seek-step', steps: 1 }];
     if (tilt === 'W') return [{ type: 'seek-step', steps: -1 }];
-    if (tilt === 'S' || press) return toBar;
+    if (press) return toBar;
+    if (tilt === 'S') return hasRow(s, info) ? toRow : toBar;
     // over a video's picture (the frame drew it: info.video) the scale button is above the line
     if (tilt === 'N') return info && info.video ? [{ type: 'focus', area: 'scale' }] : toTabs(s);
     return [];
+}
+
+/** now playing's button row (Q5) */
+function buttonsPlace(s, knob, tilt, press) {
+    const b = Math.max(0, Math.min(NPB.IDS.length - 1, s.focus.btn || 0));
+    if (knob) { const n = NPB.step(s, b, knob); return n === b ? [] : [{ type: 'focus', area: 'buttons', btn: n }]; }
+    if (press) return [{ type: 'np-button', id: NPB.IDS[b] }];
+    if (tilt === 'N') return M.seekable(s) ? [{ type: 'focus', area: 'progress' }] : toTabs(s);
+    if (tilt === 'S') return toBar;
+    return sideways(s, tilt);
 }
 
 /** a video's scale button over its picture (V2) */
@@ -172,8 +192,9 @@ function input(s, info, ev) {
     const tilt = TILTS.indexOf(ev.tilt) >= 0 ? ev.tilt : null, press = ev.press === true;
     if (!knob && !tilt && !press) return [];
     switch (P.area(s)) {
-        case 'bar': return barPlace(s, knob, tilt, press);
-        case 'tabs': return tabPlace(s, knob, tilt, press);
+        case 'bar': return barPlace(s, knob, tilt, press, info);
+        case 'tabs': return tabPlace(s, knob, tilt, press, info);
+        case 'buttons': return buttonsPlace(s, knob, tilt, press);
         case 'progress': return progressPlace(s, knob, tilt, press, info);
         case 'scale': return scalePlace(s, knob, tilt, press);
         default:

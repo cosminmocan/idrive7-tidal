@@ -27,7 +27,7 @@ A change to the contract changes this document, the validator and the test toget
 ### Requests
 
 `{"id": <integer ≥ 1>, "cmd": "<command>", ...parameters}`. Paged commands take `offset` (≥ 0, default 0) and
-`limit` (1 to 100, default 50): `favorites`, `playlists`, `playlist`, `album`, `mixes`, `mix`, `search`, `artist`. Their answers
+`limit` (1 to 100, default 50): `favorites`, `playlists`, `playlist`, `album`, `mixes`, `mix`, `search`, `artist`, `queue`. Their answers
 carry `total` when it is known.
 
 ### Answers
@@ -42,7 +42,7 @@ at all gets `{"id": null, "ok": false, "error": "bad-request"}`.
 | `not-logged-in` | no session | the login screen |
 | `login-expired` | TIDAL refused the saved login; the session was removed | the login screen, "Please log in again" |
 | `not-found` | the album, playlist, mix or track does not exist | "Not found" |
-| `not-available` | the track cannot be streamed in any allowed quality | the track greyed out; skipped when playing |
+| `not-available` | the track cannot be streamed in any allowed quality; for `favorite` and `radio` (contract 5): TIDAL refuses it for this item or this login | the track greyed out; skipped when playing. `favorite`: "Cannot change favourites"; `radio`: "No radio for this track" |
 | `rate-limited` | TIDAL asked us to wait; `retryAfter` says how long | "Busy, try again shortly" |
 | `tidal-error` | any other TIDAL failure | "TIDAL error" |
 | `bad-request` | the request does not follow this contract | nothing (a bug: logged) |
@@ -97,7 +97,11 @@ Text is as TIDAL sends it (UTF-8). Converting it for the car's fonts is the app'
 | `player.video` | while a video plays and its picture is there: `{file, width, height}`, the frame file the app gives to the renderer (`/dev/shm/mgu-video-cmocan-tidal`) and the picture's size; else null or absent. The sound of a video plays whether or not the app shows the picture |
 | `prefs.videoHeight` | `480`, `720` or `1080` (absent on a service without video) |
 | `player.skipped` | the tracks of this queue passed over, newest last, each `{id, error}` (`not-available`, ...); `[]` when none. The app tells the user and greys them out |
-| `queueIndex` | -1 with an empty queue |
+| `queueIndex` | -1 with an empty queue; with shuffle on, the place in the play order (the order `queue` gives) |
+| `player.favorite` | contract 5, optional: `true` / `false` whether the item playing (track or video) is one of the account's favourites; `null` while not known (nothing playing, not looked up yet, no internet); absent from a service before contract 5. The app draws the heart from it |
+| `player.shuffle`, `player.repeat` | contract 5, optional, both or neither: the play modes the `mode` command set (`false` / `off` on a fresh install); absent from a service before contract 5 |
+| `prefs.normalize` | contract 5, optional: even volume (TIDAL's replay gain, section 2 `MGU_GAIN_DB`) on or off; absent from a service before contract 5 |
+| `cache` | contract 5, optional: status.cache is **not yet filled**, no service sends it before task C1 (look-ahead and cache). `{ahead: [{id, kind, bytes, complete}], keptBytes, keptLimit}`: the items fetched ahead of play (in RAM, the next ones of the queue: bytes so far, complete when whole), and the kept cache on flash (bytes in it; its limit, null when there is none). The app shows it on the Status page only |
 | `position`, `duration` | seconds; `duration` is null while not known |
 | `children` | optional, for the log and the Status page only: the service's child processes |
 
@@ -404,7 +408,8 @@ paused track's next one starts paused. With nothing playing it is `bad-request`.
 
 #### `prefs`
 
-Without parameters it only reads. `videoHeight` is the picture's size asked from TIDAL: `480`, `720` (the default)
+Without parameters it only reads. `normalize` (contract 5): even volume on (`true`) or off (`false`, the default):
+TIDAL's replay gain is given to the music player (section 2, `MGU_GAIN_DB`) from the next track on. `videoHeight` is the picture's size asked from TIDAL: `480`, `720` (the default)
 or `1080`; it applies from the next video. `quality` is `HIGH` only (AAC 320; FLAC was dropped, WORKPLAN.md F0):
 it stays accepted so an app that sends it keeps working, and any other value is `bad-request`.
 
@@ -414,6 +419,14 @@ it stays accepted so an app that sends it keeps working, and any other value is 
 
 ```json answer prefs
 {"id": 23, "ok": true, "prefs": {"quality": "HIGH", "videoHeight": 720}}
+```
+
+```json request
+{"id": 53, "cmd": "prefs", "normalize": true}
+```
+
+```json answer prefs
+{"id": 53, "ok": true, "prefs": {"quality": "HIGH", "videoHeight": 720, "normalize": true}}
 ```
 
 #### `log`
@@ -429,6 +442,158 @@ address with a token in it.
 
 ```json answer log
 {"id": 26, "ok": true, "lines": ["17:05:07 playing track 17927864 (HIGH, aac)", "17:08:41 track 17927870: not available, skipped"]}
+```
+
+### Contract 5 (phase 5, Q5, 2026-11-29): favourite, shuffle and repeat, the queue, track radio, lyrics
+
+Seven commands and the optional status fields above (`player.favorite`, `player.shuffle`, `player.repeat`,
+`prefs.normalize`, `cache`). **Compatibility:** every new status field is optional, so an app from before contract 5
+reads a new service's status as before (it ignores what it does not know), and a new app reads an old service's
+status (no favourite known, shuffle and repeat off, no even volume). An old service answers the new commands with
+`bad-request` (an unknown command); the app shows nothing for it. No new error code. A request's `id` is the
+request's, so the item a command is about is `itemId` (a track's or a video's id, with `kind`) or `trackId` (tracks
+only).
+
+#### `favorite`
+
+Adds the item to the account's favourites (`on: true`) or takes it out (`on: false`). `kind` is `track` or `video`
+(their ids are separate at TIDAL), `itemId` its id. The answer says what it is now; `status.player.favorite`
+follows when the item is the one playing, and the favourites lists (`favorites`) are asked from TIDAL again (not
+from the service's cache). Doing what is already so is fine (ok, nothing changes). `not-found`: TIDAL has no such
+item; `not-available`: TIDAL refuses the change (the device login may not be allowed to write: checked in the car,
+task F1); `offline`, `rate-limited`, `tidal-error` as everywhere.
+
+```json request
+{"id": 40, "cmd": "favorite", "kind": "track", "itemId": 17927864, "on": true}
+```
+
+```json answer favorite
+{"id": 40, "ok": true, "favorite": true}
+```
+
+```json answer favorite
+{"id": 41, "ok": false, "error": "not-available", "message": "403 from users/<id>/favorites/tracks"}
+```
+
+#### `mode`
+
+Sets shuffle (`true` / `false`) and repeat (`off`, `all`, `one`), each optional; without either it only reads. Kept
+in `prefs.json` (section 3), so they survive a restart; shown in `status.player`. The answer has both.
+
+- **Shuffle on** keeps the item playing where it is (it plays on) and shuffles the rest of the queue after it; the
+  play order is what `queue`, `queueIndex`, `next` and `jump` mean from then on. **Previous** goes back through what
+  was played. **Shuffle off** brings back the order the queue was made in, the item playing kept (playing on, at its
+  place in that order). A new `play` or `radio` with shuffle on is shuffled the same way: the chosen item first.
+- **Repeat `all`**: after the last item the first; **`one`**: the item playing starts again at its end (`next` and
+  `prev` still move, and the new one repeats); **`off`**: after the last item playback stops (`idle`), as before.
+
+```json request
+{"id": 42, "cmd": "mode", "shuffle": true}
+```
+
+```json answer mode
+{"id": 42, "ok": true, "shuffle": true, "repeat": "off"}
+```
+
+```json request
+{"id": 43, "cmd": "mode", "repeat": "one"}
+```
+
+#### `queue`
+
+The queue the service plays, paged (`offset`, `limit` as every list), in **play order**: `items` are track and video
+objects (section "Objects"), `offset` where they start, `total` the queue's length, `index` the item playing (or
+paused, or the one the queue stopped at) in the whole queue, -1 with an empty queue. An item the service cannot
+describe (no internet, TIDAL has it no more) still has its place: `title` `"Track <id>"` (`"Video <id>"`),
+`artists` `[]`, `album` and `coverId` null, `duration` 0. It never asks TIDAL for more than one page.
+
+```json request
+{"id": 44, "cmd": "queue", "offset": 0, "limit": 50}
+```
+
+```json answer queue
+{"id": 44, "ok": true, "total": 2, "index": 0, "offset": 0, "items": [
+  {"id": 17927864, "title": "One More Time", "artists": ["Daft Punk"], "album": {"id": 17927863, "title": "Discovery"},
+   "coverId": "24f52ab0-e7d6-414d-a650-20a4c686aa57", "duration": 320, "streamReady": true, "explicit": false},
+  {"kind": "video", "id": 143792065, "title": "Around the World", "artists": ["Daft Punk"], "album": null,
+   "coverId": "a1b2c3d4-0000-4000-8000-000000000001", "duration": 175, "streamReady": true, "explicit": false}]}
+```
+
+#### `jump`
+
+Plays the queue's item at `index` (play order, as `queue` gives it), from its start; the queue stays. Past the
+queue's end, or with an empty queue: `bad-request`. Answers at once; the effect shows in `status`.
+
+```json request
+{"id": 45, "cmd": "jump", "index": 1}
+```
+
+```json answer jump
+{"id": 45, "ok": true}
+```
+
+#### `playNext`
+
+Puts one item (`itemId`; `kind` `track` or `video`, absent: a track) into the queue right after the item playing:
+the newest "play next" plays first, as TIDAL's own app does. With an empty queue (or one played to its end) it
+becomes the queue and plays. The answer is the queue's new length. A queue of 1000 already: `bad-request`; TIDAL
+has no such item: `not-found`.
+
+```json request
+{"id": 46, "cmd": "playNext", "itemId": 143792065, "kind": "video"}
+```
+
+```json answer playNext
+{"id": 46, "ok": true, "queueLength": 15}
+```
+
+```json answer playNext
+{"id": 47, "ok": false, "error": "not-found"}
+```
+
+#### `radio`
+
+Replaces the queue with TIDAL's track radio for `trackId` (`tracks/<id>/radio`, up to 100 tracks, the track itself
+first: docs/live-check-results.md, L5) and plays its first item, as `play` would. The answer is the new queue's
+length; the app asks `queue` for the items. `not-found`: no such track; `not-available`: TIDAL has no radio for it
+(the queue is left as it was).
+
+```json request
+{"id": 48, "cmd": "radio", "trackId": 17927864}
+```
+
+```json answer radio
+{"id": 48, "ok": true, "queueLength": 98}
+```
+
+```json answer radio
+{"id": 49, "ok": false, "error": "not-available", "message": "404 from tracks/17927864/radio"}
+```
+
+#### `lyrics`
+
+A track's lyrics (`tracks/<id>/lyrics`, L5). `lines`: the timed lines, `[{ms, text}]` in time order (`ms` whole, from
+the track's start; `text` may be empty: a pause), from TIDAL's LRC `subtitles`, at most 1000 lines of at most 500
+characters; null when TIDAL has no timed lyrics. `plain`: the words as text, lines separated by `\n`, at most
+50 000 characters; null when none. Both null: **no lyrics for this track** (TIDAL's 404), an ok answer, not an
+error. `provider`: optional, TIDAL's `lyricsProvider` (to credit it), or null. A video has no lyrics: the app asks
+only for tracks. `not-found` is not used for "no lyrics".
+
+```json request
+{"id": 50, "cmd": "lyrics", "trackId": 17927864}
+```
+
+```json answer lyrics
+{"id": 50, "ok": true, "provider": "MUSIXMATCH", "plain": "One more time\nWe're gonna celebrate",
+ "lines": [{"ms": 0, "text": ""}, {"ms": 23730, "text": "One more time"}, {"ms": 26100, "text": "We're gonna celebrate"}]}
+```
+
+```json answer lyrics
+{"id": 51, "ok": true, "lines": null, "plain": null}
+```
+
+```json answer lyrics
+{"id": 52, "ok": false, "error": "offline"}
 ```
 
 #### `exit`
@@ -467,6 +632,7 @@ bmw-test-apps; gapless playback is not a goal of version 1).
 | `MGU_RUN_AS` | none | user to become; started as root without it, the player refuses to run (exit 3). Started as another user, it is ignored (and logged) |
 | `MGU_GROUPS` | `mgu_alsa,audio` | extra groups to take; a group the unit does not have is skipped and logged |
 | `MGU_START_MS` | `0` | where playing starts, in ms from the track's start (a seek): the sound before it is decoded and thrown away, not played and not paced (as fast as the input arrives); the first `tick`'s `pos` is this position. Past the end: `end` at once. Not a whole number of ms, or negative: logged, plays from 0; over 24 h: capped. The service sends whole ms, capped at 24 h, and leaves it out for position 0 |
+| `MGU_GAIN_DB` | `0` | contract 5 (even volume, task F4): a gain in dB applied to every sample before the volume, a decimal number from `-30` to `+12`. The service sends it only with `prefs.normalize` on and a track whose gain TIDAL gives (`playbackinfopostpaywall`: `trackReplayGain`, docs/live-check-results.md L5), else leaves it out. It is `trackReplayGain` (TIDAL's gain to its reference level), lowered so that `trackPeakAmplitude` times the gain is at most 1.0 (never above full scale). The player does not clip either way: a sample the gain would take past full scale is held at full scale. Not a number, or outside the range: logged, 0 dB. The video player takes it too (TIDAL gives no gain for videos: the service leaves it out) |
 | `MGU_PREBUFFER_MS` | `1500` | sound queued before playing starts, and again after the input ran dry |
 | `MGU_ALSA_US` | `64000` | ALSA buffer in µs |
 
@@ -579,7 +745,8 @@ rename) and has `"version": 1`; a file that does not parse or has another versio
 
 ### `prefs.json`
 
-What the `prefs` command set: `quality` (`HIGH`) and `videoHeight` (`480`, `720` or `1080`, the
+What the `prefs` and `mode` commands set: `quality` (`HIGH`), `normalize` (contract 5: `true` / `false`; absent:
+`false`), `shuffle` (`true` / `false`; absent: `false`), `repeat` (`off`, `all`, `one`; absent: `off`) and `videoHeight` (`480`, `720` or `1080`, the
 picture size asked for a video). `videoHeight` may be missing (a file written before videos, or none yet): `720`
 then. Once a `prefs` command changes anything, both are written. A `videoHeight` that is not one of the three
 makes the file invalid (it is replaced by the default: `HIGH`, no `videoHeight`). A file from before F0 may say
@@ -592,6 +759,14 @@ makes the file invalid (it is replaced by the default: `HIGH`, no `videoHeight`)
 ```json state prefs
 {"version": 1, "quality": "HIGH", "videoHeight": 720}
 ```
+
+```json state prefs
+{"version": 1, "quality": "HIGH", "videoHeight": 720, "normalize": true, "shuffle": true, "repeat": "all"}
+```
+
+A `normalize`, `shuffle` or `repeat` of another type or word makes the file invalid, as `videoHeight` does. With
+shuffle on, `queue.json` keeps the queue in play order (what `queue` answers); the order before shuffling is the
+service's own matter (it may be lost at a restart: then shuffle off keeps the play order).
 
 ### `queue.json`
 

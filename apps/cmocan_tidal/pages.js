@@ -6,11 +6,12 @@
  *
  *   tabs(state)        { tabs: ['Library', 'Now playing'] (none before the login: the kit adds Settings), sel }
  *   tabCount(state)    the tabs the controller goes along: the app's and the kit's SETTINGS
- *   area(state)        where the controller is: 'page', 'bar', 'tabs', 'progress' or 'scale' (a video's scale button
+ *   area(state)        where the controller is: 'page', 'bar', 'tabs', 'progress', 'buttons' (now playing's button row,
+ *                      Q5: npbuttons.js) or 'scale' (a video's scale button
  *                      over its picture) (model.js area; a page with nothing on it: 'bar')
  *   bar(state)         the bar's words: ['Previous', 'Pause' | 'Play', 'Next'] (the word says what a press does)
  *   BAR                the bar's buttons (app.json ids), in that order
- *   pageKey(state)     the page's place the controller is on ('row:3', 'choice:0', 'progress', 'np-scale'; on the
+ *   pageKey(state)     the page's place the controller is on ('row:3', 'choice:0', 'progress', 'np-scale', 'np-btn:shuffle'; on the
  *                      search page a key 'key:19', a kind 'kind:1' or a result 'row:3') or null
  *   searchZone(state)  on the search page, where the controller is: 'keys', 'results' or 'kinds'; else null
  *   kitPlace(state)    where the kit's focus goes: { k: 'bar:BTN_PLAY', bar } / { k: 'tab:0', tab } / { k: 'tgt:row:3' } / null
@@ -22,6 +23,7 @@ const NP = require('./nowplaying');
 const M = require('./model');
 const L = require('./listview');
 const KB = require('./keyboard');
+const NPB = require('./npbuttons');
 
 const BAR = ['BTN_PREVIOUS', 'BTN_PLAY', 'BTN_NEXT'];
 const TABS = ['Library', 'Now playing'];
@@ -92,6 +94,7 @@ function pageKey(s) {
     const a = area(s);
     if (a === 'progress') return 'progress';
     if (a === 'scale') return 'np-scale';
+    if (a === 'buttons') return 'np-btn:' + NPB.IDS[Math.max(0, Math.min(NPB.IDS.length - 1, s.focus.btn || 0))];
     if (a !== 'page') return null;
     if (s.screen === 'LIST' || s.screen === 'LIBRARY') {
         const z = searchZone(s);

@@ -32,6 +32,10 @@
  *                             index (keyboard.js)
  *   show-library              the LIBRARY tab: where the library was left (the list open, its row)
  *   show-queue                the list that plays (played's queue), on the playing track
+ *   np-view {view}            now playing's view (Q5): 'lyrics' or 'queue' in place of the title and progress line,
+ *                             null: the track's page again. Only on now playing with a track on; push left (back)
+ *                             closes it first; leaving now playing closes it
+ *   focus {area: 'buttons', btn}   now playing's button row (Q5, npbuttons.js): btn 0 to 5
  * A new screen or another list puts the controller on the page (now playing: on PLAY / PAUSE in the bar).
  * played {queue: {key, title, tracks}}: a track was started from a list; the screen stays (the owner's decision);
  * a video (contract 4) goes to now playing (open-now-playing, sent by tidal.js): videos are watched.
@@ -50,7 +54,9 @@ const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const SEARCH_ZONES = ['keys', 'results', 'kinds'];
 const KEY_START = 10;       // Q (keyboard.js START)
 const MAX_KEYS = 64;
-const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale'];
+const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons'];
+const NP_VIEWS = ['lyrics', 'queue'];
+const NP_BUTTONS = 6;       // npbuttons.js IDS
 const BAR_BUTTONS = 3;
 
 /** what each error code does: the screen it leads to (null: the screen stays) and the message shown */
@@ -86,7 +92,8 @@ function initial() {
         moving: false,
         offlineBrowse: false,
         unavailable: {},
-        focus: { area: 'page', bar: 1, tab: 0, row: 0 },
+        focus: { area: 'page', bar: 1, tab: 0, row: 0, btn: 0 },
+        npView: null,
         queue: null,
         errorCode: null,
     };
@@ -134,6 +141,10 @@ function cleanPlayer(p) {
         quality: typeof p.quality === 'string' ? p.quality : null,
         error: typeof p.error === 'string' ? p.error : null,
         video: cleanVideo(p.video),
+        // contract 5 (optional: a service before it sends none): the heart (null: not known), the play modes
+        favorite: typeof p.favorite === 'boolean' ? p.favorite : null,
+        shuffle: p.shuffle === true,
+        repeat: ['off', 'all', 'one'].indexOf(p.repeat) >= 0 ? p.repeat : 'off',
         skipped: Array.isArray(p.skipped) ? p.skipped.filter((k) => isObj(k) && isNum(k.id) && k.id > 0).map((k) => ({ id: k.id, error: typeof k.error === 'string' ? k.error : '' })) : [],
     };
 }
@@ -246,6 +257,7 @@ function onBack(s) {
             return assign(s, { screen: to === 'LIST' && !s.stack.length ? 'LIBRARY' : to, message: null, back: null });
         }
         case 'NOW_PLAYING': {
+            if (s.npView) return assign(s, { npView: null });
             const to = s.back === 'LIST' && s.stack.length ? 'LIST' : 'LIBRARY';
             return assign(s, { screen: to, back: null });
         }
@@ -292,11 +304,13 @@ function frameIndex(s, key) { for (let i = s.stack.length - 1; i >= 0; i--) if (
 /** where the controller goes on a screen it comes to: the page (now playing with a track: PLAY / PAUSE in the bar) */
 function arrive(n, s) {
     const np = n.screen === 'NOW_PLAYING';
-    return { area: np && trackOn(n) ? 'bar' : 'page', bar: np ? 1 : s.focus.bar, tab: np ? 1 : 0, row: 0 };
+    return { area: np && trackOn(n) ? 'bar' : 'page', bar: np ? 1 : s.focus.bar, tab: np ? 1 : 0, row: 0, btn: s.focus.btn || 0 };
 }
 function reduce(s, ev) {
-    const n = step(s, ev);
+    let n = step(s, ev);
     if (n === s) return n;
+    // now playing's view (lyrics, queue) ends with the screen, or when nothing is on any more
+    if (n.npView && (n.screen !== 'NOW_PLAYING' || !trackOn(n))) n = assign(n, { npView: null });
     const a = top(s), b = top(n);
     // (the search page's list changes with the text typed: the same page, the controller stays where it is)
     const typed = a && b && a.kind === 'search' && b.kind === 'search';
@@ -310,6 +324,7 @@ function onFocus(s, ev) {
     if (ev.bar !== undefined) { if (!isIndex(ev.bar) || ev.bar >= BAR_BUTTONS) return s; o.bar = ev.bar; }
     if (ev.tab !== undefined) { if (!isIndex(ev.tab) || ev.tab > 9) return s; o.tab = ev.tab; }
     if (ev.row !== undefined) { if (!isIndex(ev.row) || ev.row > 9) return s; o.row = ev.row; }
+    if (ev.btn !== undefined) { if (!isIndex(ev.btn) || ev.btn >= NP_BUTTONS) return s; o.btn = ev.btn; }
     let n = s;
     if (ev.key !== undefined) {
         if (!isIndex(ev.key) || ev.key >= MAX_KEYS) return s;
@@ -404,6 +419,11 @@ function step(s, ev) {
             return assign(s, { screen: to, message: null, back: null });
         }
         case 'show-queue': return showQueue(s);
+        case 'np-view': {
+            const v = ev.view === null ? null : NP_VIEWS.indexOf(ev.view) >= 0 ? ev.view : undefined;
+            if (v === undefined || s.screen !== 'NOW_PLAYING' || !trackOn(s) || v === s.npView) return s;
+            return assign(s, { npView: v });
+        }
         case 'back': return onBack(s);
         case 'dismiss':
             if (s.screen === 'ERROR') return onBack(s);
@@ -485,11 +505,13 @@ function area(s) {
         if (a === 'progress') return seekable(s) ? 'progress' : 'bar';
         // a video's scale button over its picture (V2): only while the status has a picture
         if (a === 'scale') return trackOn(s) && s.player.video ? 'scale' : 'bar';
+        // the button row (Q5): only while a track is on
+        if (a === 'buttons') return trackOn(s) ? 'buttons' : 'bar';
         if (a === 'page' && trackOn(s)) return 'bar';
         return a;
     }
-    return a === 'progress' || a === 'scale' ? 'bar' : a;
+    return a === 'progress' || a === 'scale' || a === 'buttons' ? 'bar' : a;
 }
 
 module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, playable: playable, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
+    area: area, playable: playable, NP_VIEWS: NP_VIEWS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
