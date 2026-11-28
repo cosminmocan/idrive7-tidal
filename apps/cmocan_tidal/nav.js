@@ -26,7 +26,8 @@
  *             tabs); down: the bar
  *   tabs      LIBRARY, NOW PLAYING, SETTINGS: turn along them, press opens; down: back to the page
  *   progress  now playing's progress line (phase 2, S2): turn and left / right wind 10 s a step; press: done (the bar);
- *             down: the button row (over a video's picture: the bar);
+ *             down: the button row (over a video's picture: the bar); the lyrics view's plain words take its place
+             (F5): turn and left / right scroll them;
  *             up: the tabs, or over a video's picture its scale button
  *   scale     a video's scale button over its picture (V2): press steps Best fit / Fill / Zoom; down: the progress
  *             line; up: the tabs
@@ -144,6 +145,8 @@ function tabPlace(s, knob, tilt, press, info) {
 }
 
 function progressPlace(s, knob, tilt, press, info) {
+    // the lyrics view's plain words (F5, lyricsview.js) are in the progress line's place: the knob scrolls them
+    if (info && info.npView && info.npView.scroll && (knob || tilt === 'E' || tilt === 'W')) return [{ type: 'lyrics-scroll', steps: knob || (tilt === 'E' ? 1 : -1) }];
     if (knob) return [{ type: 'seek-step', steps: knob }];
     if (tilt === 'E') return [{ type: 'seek-step', steps: 1 }];
     if (tilt === 'W') return [{ type: 'seek-step', steps: -1 }];

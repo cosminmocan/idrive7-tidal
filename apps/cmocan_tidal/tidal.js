@@ -49,6 +49,7 @@ const { createHmiBack } = require('./hmiback');
 const V = require('./video');
 const { createDebounce } = require('./search');
 const NPB = require('./npbuttons');
+const LV = require('./lyricsview');
 const fs = require('fs');
 
 const W = 1600, H = 520;
@@ -145,7 +146,7 @@ function createApp(ctx, kit) {
             if (pic.show && s.focus.area === 'buttons') s = M.reduce(s, { type: 'focus', area: 'progress' });
             if (kf) kf.sync();
             info = S.draw(cv, t, s, { now: now(), act: act, cover: covers.get, thumb: thumbs.get, position: tg != null ? tg : p.pos, seeking: tg != null, duration: p.dur, volume: vol, toastUntil: toastUntil,
-                video: pic.show ? videoView(cv, v, shown) : null, videoNote: pic.note, listShift: lists.shift() });
+                video: pic.show ? videoView(cv, v, shown) : null, videoNote: pic.note, listShift: lists.shift(), lyrics: lyrics.view() });
         } catch (e) { log.warn('draw: ' + (e && e.stack || e)); }
         return ctx.ui.image('MAIN_GFX', cv);
     }
@@ -166,6 +167,7 @@ function createApp(ctx, kit) {
     function after() {
         if (M.wantsLoginCode(s)) login();
         typing.update(s);
+        lyrics.update(s);
         const f = M.top(s);
         if (s.screen === 'LIST' && f) {
             // (total null: not loaded yet; the search page keeps the last results on the screen meanwhile)
@@ -230,6 +232,8 @@ function createApp(ctx, kit) {
         now: now, where: () => (info && info.list) || null, cursor: () => L.cursor(s), skip: () => L.skips(s),
         move: (c) => dispatch({ type: 'cursor', sel: c.sel, top: c.top }), changed: render, tap: (x, y) => input({ tap: { x: x, y: y } }),
     });
+    // now playing's lyrics (F5, lyricsview.js): asked when the view opens and for each track while it is open
+    const lyrics = LV.createLyrics({ ask: (cmd, p) => ask(cmd, p, SLOW_MS), changed: render, where: () => (info && info.npView) || null });
 
     /* ---------- polling ---------- */
     let polling = false, heightSent = false;
@@ -291,6 +295,7 @@ function createApp(ctx, kit) {
             case 'retry': poll(); return;
             case 'seek-step': if (seeker.nudge(a.steps)) seeker.commit(500); return;
             case 'seek-to': if (seeker.set(a.position)) seeker.commit(0); return;
+            case 'lyrics-scroll': lyrics.scroll(a.steps); return;
             // (the row first, then what it does: a row that opens a list must not move that list's row)
             case 'row': { const acts = L.rowActs(s, a.index); dispatch({ type: 'cursor', sel: a.index, top: L.cursor(s).top }); acts.forEach(act); return; }
             case 'leave': if (ctx.ui.close) Promise.resolve(ctx.ui.close('MAIN')).catch(() => {}); return;
@@ -367,7 +372,7 @@ function createApp(ctx, kit) {
         if (!ctx.ui.isVisible || ctx.ui.isVisible('MAIN')) ctx.controller.grab(true);
     }
     if (ctx.onTap) ctx.onTap((x, y) => input({ tap: { x: x, y: y } }));
-    if (ctx.onTouch) ctx.onTouch(firstTaker(barTouch(seeker, onBar), lists.touch));
+    if (ctx.onTouch) ctx.onTouch(firstTaker(barTouch(seeker, onBar), lists.touch, lyrics.touch));
     // where the kit runs the screen: the controller to the app's rule, the kit's focus where the app's is (kitfocus.js)
     kf = hookDisplay(disp, { input: input, place: () => P.kitPlace(s) });
     // a video's picture alone on the screen: the kit's header and bar out of the frame, the first touch only wakes (kitvideo.js)

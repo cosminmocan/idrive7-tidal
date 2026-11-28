@@ -115,7 +115,7 @@ test('drawn: the provider\'s credit ("Lyrics: Musixmatch") at the right, none wh
 
 /* ---------- a tap on a line seeks there ---------- */
 test('tap: each line shown is a target (as wide as the box, a line high) whose act is seek-to its time; a finger on it gives that act', () => {
-    const s = open(), d = drawn(s, { position: 27, lyrics: TIMED });
+    const s = open(), d = drawn(s, { position: 27, lyrics: TIMED, act() {} });
     const hits = lyricHits(d);
     assert.ok(hits.length >= 3, 'targets: ' + hits.length);
     hits.forEach((h) => { assert.ok(h.h >= 40 && h.w >= 600, JSON.stringify(h)); assert.strictEqual(h.act.type, 'seek-to'); });

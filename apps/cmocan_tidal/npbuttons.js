@@ -9,7 +9,7 @@
  *   shuffle   F2   status.player.shuffle; a press sends mode {shuffle: not what it is}
  *   repeat    F2   status.player.repeat; a press steps off -> all -> one -> off with mode {repeat}
  *   radio     F6   a press sends radio {trackId} (tracks only)
- *   lyrics    F5   a press opens (again: closes) the lyrics view on now playing (tracks only)
+ *   lyrics    F5   a press opens (again: closes) the lyrics view on now playing (tracks only; an open one closes on a video too)
  *   queue     F3   a press opens (again: closes) the queue view on now playing
  *
  *   IDS                    the six ids in the row's order (left to right, the controller's order)
@@ -50,7 +50,8 @@ const BUTTONS = {
         press: (s, p) => command('radio', { trackId: p.track.id }),
     },
     lyrics: {
-        show: (s, p) => ({ label: 'Lyrics', icon: 'lyrics', on: s.npView === 'lyrics', enabled: !isVideo(p.track) }),
+        // F5: not for a video; with the view open (a video came on) it still closes it
+        show: (s, p) => ({ label: 'Lyrics', icon: 'lyrics', on: s.npView === 'lyrics', enabled: !isVideo(p.track) || s.npView === 'lyrics' }),
         press: (s) => view(s, 'lyrics'),
     },
     queue: {
