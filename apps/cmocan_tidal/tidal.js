@@ -1,7 +1,7 @@
 'use strict';
 /**
  * tidal.js - the app, wired: the service client (client.js), the state machine (model.js), the screens
- * (screens.js), the controller and touch (nav.js, ccu.js), covers, the speakers and the volume (audio.js,
+ * (screens.js), the controller and touch (nav.js, ccu.js; a finger on a list: listtouch.js), covers, the speakers and the volume (audio.js,
  * car_volume.js), the steering wheel (wheel.js), seek (seek.js), the service's log for the QR log (svclog.js) and
  * the car's speed (the kit's parked.js). main.js hands it the kit's ctx; the tests hand it a stand-in.
  * Where the kit runs the screen (mgu-render/1, full-screen layout), kitfocus.js gives the controller to the app's rule
@@ -9,11 +9,15 @@
  * PLAY / PAUSE word follows the player (ctx.ui.text).
  * A music video (contract 4) shows its picture on now playing where the GPU renderer speaks mgu-render/1 with video:
  * status.player.video's frame file is named to the renderer and drawn with op 19 (kit.video: the kit's renderd.js
- * setVideo, videoOp; video.js decides), also while driving unless the setting "Picture only while parked" is on; a
- * tap or a controller step shows title and seek bar over it for 4 s. "Video size" goes to the service as
- * prefs {videoHeight}.
+ * setVideo, videoOp; video.js decides), also while driving unless the setting "Picture only while parked" is on.
+ * While it plays the picture has the whole screen (V2): header, bar, title and seek bar go after 4 s (video.js
+ * createControls; kitvideo.js takes the kit's header and bar out of the frame) and come back on a touch or a
+ * controller step, which then does nothing else. The overlay's scale button steps Best fit / Fill / Zoom (video.js
+ * rect), kept as the setting "videoScale". "Video size" goes to the service as prefs {videoHeight}.
  *
- *   const app = createApp(ctx, { socketPath, parked, setImage, decodeJpeg, pollMs, video, statIno });
+ * Search (task S3): the page's list follows the text typed once the typing rests (search.js: 700 ms; kit.searchMs).
+ *
+ *   const app = createApp(ctx, { socketPath, parked, setImage, decodeJpeg, pollMs, video, statIno, searchMs });
  *   app.state() / app.info()     the model's state, the last frame's hit areas
  *   app.input(ev) / app.act(a)   controller steps (nav.js) / acts (screens.js, nav.js)
  *   app.stop()
@@ -34,12 +38,15 @@ const { createAudio, WANT } = require('./audio');
 const { createCarVolume } = require('./car_volume');
 const { createWheel, IFACE: WHEEL_IFACE } = require('./wheel');
 const { createSeeker, barTouch } = require('./seek');
+const { createListTouch, firstTaker } = require('./listtouch');
 const { createSvcLog } = require('./svclog');
 const { createCcu } = require('./ccu');
 const P = require('./pages');
 const { hookDisplay } = require('./kitfocus');
+const { hookVideoView } = require('./kitvideo');
 const { createHmiBack } = require('./hmiback');
 const V = require('./video');
+const { createDebounce } = require('./search');
 const fs = require('fs');
 
 const W = 1600, H = 520;
@@ -61,7 +68,11 @@ function createApp(ctx, kit) {
     const timers = [];
 
     /* ---------- a video's picture (video.js) ---------- */
-    let picShown = false, named = null, overlayUntil = 0, ino = null;
+    let picShown = false, named = null, ino = null;
+    const controls = V.createControls(now);     // over a playing picture: shown for 4 s after a touch or a step
+    let kv = null;                              // kitvideo.js, where the kit runs the screen
+    let scaleKept = null;                       // (a kit whose settings cannot be set: the choice until the app ends)
+    const scaleMode = () => V.mode(scaleKept || ctx.settings.get('videoScale'));
     /** what draws here: 'video' (mgu-render/1 with video, on screen), 'old' (mgu-render/1 without), 'none' (software) */
     function renderer() {
         const g = disp && disp.gpu;
@@ -87,8 +98,18 @@ function createApp(ctx, kit) {
         picShown = d.show;
         return d;
     }
-    const overlayOn = () => now() < overlayUntil || !!(s.player && s.player.state === 'paused');
-    function showOverlay() { overlayUntil = now() + V.OVERLAY_MS; render(); }
+    /** the picture for screens.js: its scale mode, the controls shown or not, and where the kit runs the screen the
+     *  whole surface as its view (with the controls: but for the HMI's back column, which the kit keeps see-through) */
+    function videoView(cv, v, shown) {
+        const whole = !!(kv && kv.can() && cv.place);
+        return { w: v.width, h: v.height, mode: scaleMode(), overlay: shown, draw: drawPicture, view: whole ? V.viewBox(cv.place) : null, clip: whole ? kv.clip() : null };
+    }
+    function nextScale() {
+        const m = V.nextMode(scaleMode());
+        if (typeof ctx.settings.set === 'function') { try { ctx.settings.set('videoScale', m, 'user'); } catch (e) { log.warn('video scale: ' + e); scaleKept = m; } } else scaleKept = m;
+        controls.wake();
+        render();
+    }
     /** the player made the frame file anew (a seek: a new player): named again at the next frame */
     const statIno = kit.statIno || ((f) => { try { return fs.statSync(f).ino; } catch (e) { return null; } });
     function checkFile() {
@@ -111,10 +132,14 @@ function createApp(ctx, kit) {
         try {
             const tb = P.tabs(s);
             if (cv.chrome) cv.chrome.tabs = { tabs: tb.tabs, sel: tb.sel, badges: [] };
-            if (kf) kf.sync();
             const pic = picture(), v = s.player && s.player.video;
+            // the controls over the picture: they go while it plays untouched (never under one of the kit's sheets)
+            const shown = controls.update({ picture: pic.show && !(kv && kv.sheet()), playing: !!(s.player && s.player.state === 'playing'), seeking: tg != null });
+            // the controller was on the picture's scale button and the picture went: the progress line under it
+            if (!pic.show && s.focus.area === 'scale') s = M.reduce(s, { type: 'focus', area: 'progress' });
+            if (kf) kf.sync();
             info = S.draw(cv, t, s, { now: now(), act: act, cover: covers.get, thumb: thumbs.get, position: tg != null ? tg : p.pos, seeking: tg != null, duration: p.dur, volume: vol, toastUntil: toastUntil,
-                video: pic.show ? { w: v.width, h: v.height, overlay: overlayOn(), draw: drawPicture } : null, videoNote: pic.note });
+                video: pic.show ? videoView(cv, v, shown) : null, videoNote: pic.note, listShift: lists.shift() });
         } catch (e) { log.warn('draw: ' + (e && e.stack || e)); }
         return ctx.ui.image('MAIN_GFX', cv);
     }
@@ -130,11 +155,15 @@ function createApp(ctx, kit) {
         after();
         render();
     }
+    // search: the text typed becomes the page's list once the typing rests (search.js)
+    const typing = createDebounce({ delayMs: kit.searchMs, submit: () => dispatch({ type: 'search-submit' }) });
     function after() {
         if (M.wantsLoginCode(s)) login();
+        typing.update(s);
         const f = M.top(s);
         if (s.screen === 'LIST' && f) {
-            if (f.loading && !f.items.length) load(f, 0);
+            // (total null: not loaded yet; the search page keeps the last results on the screen meanwhile)
+            if (f.loading && (!f.items.length || f.total === null)) load(f, 0);
             const more = L.needMore(f);
             if (more) load(f, more.params.offset);
         }
@@ -190,6 +219,11 @@ function createApp(ctx, kit) {
         onDone: (position, a) => progress.jump(position, now(), a.id),
     });
     const onBar = (x, y) => { const h = s.screen === 'NOW_PLAYING' ? N.hitAt(info, { x: x, y: y }) : null; return h && h.bar ? h.bar : null; };
+    // a finger on a list: it follows, a tap acts on the row (listtouch.js, task U2)
+    const lists = createListTouch({
+        now: now, where: () => (info && info.list) || null, cursor: () => L.cursor(s), skip: () => L.skips(s),
+        move: (c) => dispatch({ type: 'cursor', sel: c.sel, top: c.top }), changed: render, tap: (x, y) => input({ tap: { x: x, y: y } }),
+    });
 
     /* ---------- polling ---------- */
     let polling = false, heightSent = false;
@@ -231,7 +265,8 @@ function createApp(ctx, kit) {
                 });
                 return;
             }
-            case 'video-overlay': showOverlay(); return;
+            case 'video-overlay': controls.wake(); render(); return;
+            case 'video-scale': nextScale(); return;
             case 'control':
                 if (a.cmd !== 'pause' && a.cmd !== 'stop') audio.userPlay();
                 command(a.cmd);
@@ -246,15 +281,18 @@ function createApp(ctx, kit) {
             case 'retry': poll(); return;
             case 'seek-step': if (seeker.nudge(a.steps)) seeker.commit(500); return;
             case 'seek-to': if (seeker.set(a.position)) seeker.commit(0); return;
-            case 'row': L.rowActs(s, a.index).forEach(act); dispatch({ type: 'cursor', sel: a.index, top: L.cursor(s).top }); return;
+            // (the row first, then what it does: a row that opens a list must not move that list's row)
+            case 'row': { const acts = L.rowActs(s, a.index); dispatch({ type: 'cursor', sel: a.index, top: L.cursor(s).top }); acts.forEach(act); return; }
             case 'leave': if (ctx.ui.close) Promise.resolve(ctx.ui.close('MAIN')).catch(() => {}); return;
             default: dispatch(a);
         }
     }
     function input(ev) {
-        // over a video's picture any step of the controller or a tap also brings up title and seek bar
-        if (picShown) showOverlay();
+        // over a video's picture a step of the controller or a tap brings the controls back for 4 s; with none on the
+        // screen it does only that (it must not press what nobody saw)
+        if (picShown && controls.input()) { render(); return; }
         N.input(s, info, ev).forEach(act);
+        if (picShown) render();
     }
     function playPause() { const cmd = NP.playPause(s.player); if (cmd) act({ type: 'control', cmd: cmd }); }
     function barPress(id) {
@@ -319,9 +357,11 @@ function createApp(ctx, kit) {
         if (!ctx.ui.isVisible || ctx.ui.isVisible('MAIN')) ctx.controller.grab(true);
     }
     if (ctx.onTap) ctx.onTap((x, y) => input({ tap: { x: x, y: y } }));
-    if (ctx.onTouch) ctx.onTouch(barTouch(seeker, onBar));
+    if (ctx.onTouch) ctx.onTouch(firstTaker(barTouch(seeker, onBar), lists.touch));
     // where the kit runs the screen: the controller to the app's rule, the kit's focus where the app's is (kitfocus.js)
     kf = hookDisplay(disp, { input: input, place: () => P.kitPlace(s) });
+    // a video's picture alone on the screen: the kit's header and bar out of the frame, the first touch only wakes (kitvideo.js)
+    kv = hookVideoView(disp, { hidden: () => picShown && !controls.shown(), wake: () => { controls.wake(); render(); }, left: kit.video && kit.video.left });
     if (ctx.onTab) ctx.onTab((i) => { dispatch({ type: 'focus', area: 'page' }); openTab(i); });
     // the HMI's back as "up one level" (a trial, the setting off by default: hmiback.js)
     if (ctx.ui.onVisible && ctx.ui.open) {
@@ -359,7 +399,7 @@ function createApp(ctx, kit) {
 
     return {
         state: () => s, info: () => info, input: input, act: act, draw: draw,
-        stop() { stopped = true; timers.forEach(clearInterval); client.close(); audio.stop(); },
+        stop() { stopped = true; typing.cancel(); timers.forEach(clearInterval); lists.stop(); client.close(); audio.stop(); },
     };
 }
 

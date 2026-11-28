@@ -212,12 +212,28 @@ function createFakeTidal(o) {
         }
         if (p === 'search') {
             if (!q.query) return apiError(res, 400, 1002, 'query is missing');
-            const list = tracks(d.searchTracks);
+            // every section is there; the ones asked for (types, as tidalapi session.py search sends them) are filled
+            const all = {
+                artists: (d.searchArtists || []).map((id) => (d.artists || []).filter((a) => a.id === id)[0]).filter(Boolean),
+                albums: (d.searchAlbums || []).map(albumById).filter(Boolean),
+                playlists: (d.searchPlaylists || []).map((u) => d.playlists.filter((pl) => pl.uuid === u)[0]).filter(Boolean),
+                tracks: tracks(d.searchTracks),
+                videos: (d.searchVideos || []).map(videoById).filter(Boolean),
+            };
+            const want = String(q.types || 'ARTISTS,ALBUMS,PLAYLISTS,TRACKS,VIDEOS').toLowerCase().split(',');
             const offset = Number(q.offset) || 0;
             const limit = Math.min(fake.pageMax, Number(q.limit) || 10);
-            const empty = { limit: limit, offset: offset, totalNumberOfItems: 0, items: [] };
-            return send(res, 200, { artists: empty, albums: empty, playlists: empty, videos: empty, topHit: null,
-                tracks: { limit: limit, offset: offset, totalNumberOfItems: list.length, items: list.slice(offset, offset + limit) } });
+            const out = { topHit: null };
+            Object.keys(all).forEach((k) => {
+                const list = want.indexOf(k) >= 0 ? all[k] : [];
+                out[k] = { limit: limit, offset: offset, totalNumberOfItems: list.length, items: list.slice(offset, offset + limit) };
+            });
+            return send(res, 200, out);
+        }
+        if ((mm = /^artists\/(\d+)\/toptracks$/.exec(p))) {
+            const top = (d.artistTopTracks || {})[mm[1]];
+            if (!top) return apiError(res, 404, 2001, 'Artist not found');
+            return paged(res, q, tracks(top));
         }
         if ((mm = /^tracks\/(\d+)$/.exec(p))) {
             // one track (tidalapi media.py Track._get): the same object as in the lists; 404 when TIDAL has none

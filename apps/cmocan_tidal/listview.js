@@ -7,18 +7,22 @@
  *                          coverId, video }] (off: a track that cannot be played, greyed and skipped by the knob;
  *                          playing: the track that is on; video: a music video, contract 4, drawn with a film mark)
  *   cursor(state)          { sel, top } of the screen shown
- *   visible(state)         how many rows the screen shows (6; search's results under its letters: 4)
+ *   visible(state)         how many rows the screen shows (6; search's results beside its keyboard: 5)
+ *   kindOf(frame)          what a list's items are: its kind, or for search's results the kind searched for ('tracks',
+ *                          'videos' (rows as tracks), 'albums', 'playlists', 'artists')
  *   move(cur, d, count, visible, skip)   one row per knob step, over the rows skip(i) says no to, stopping at both
  *                          ends; the selected row kept in view
- *   needMore(frame)        the next page to ask for ({ key, cmd, params }) when the selection nears the end of what
- *                          is loaded (every list command is paged: favorites, playlists, playlist, album, mixes, mix, search), else null
- * Rows are 70 high from y 92 (docs/ui-redesign.md, section 3: six on a screen); search's results start at 196.
+ *   needMore(frame)        the next page to ask for ({ key, cmd, params }) when the selection, or the last row shown,
+ *                          nears the end of what is loaded (every list command is paged: favorites, playlists, playlist,
+ *                          album, mixes, mix, search, artist), else null
+ * Rows are 70 high from y 92 (docs/ui-redesign.md, section 3: six on a screen); search's results: 78 high from y 114
+ * (its keyboard's rows, keyboard.js).
  * Node 8.9.4 syntax.
  */
 
 const Y0 = 92, ROW_H = 70, VISIBLE = 6;
-const SEARCH_Y0 = 196, SEARCH_VISIBLE = 4;
-const PAGED = { favorites: true, playlists: true, playlist: true, album: true, mixes: true, mix: true, search: true };
+const SEARCH_Y0 = 114, SEARCH_ROW_H = 78, SEARCH_VISIBLE = 5;
+const PAGED = { favorites: true, playlists: true, playlist: true, album: true, mixes: true, mix: true, search: true, artist: true };
 const PAGE = 50, MAX_PLAY = 1000;
 const ON = ['playing', 'paused', 'buffering', 'loading'];
 
@@ -41,7 +45,12 @@ const LIBRARY = [
 ];
 
 function frameOf(s) { return s.stack.length ? s.stack[s.stack.length - 1] : null; }
-const isTracks = (f) => f.kind === 'tracks' || f.kind === 'search';
+/** what the list's items are: search's results are of the kind searched for (videos are rows as tracks are) */
+function kindOf(f) {
+    if (f.kind !== 'search') return f.kind;
+    return f.of === 'albums' || f.of === 'playlists' || f.of === 'artists' ? f.of : 'tracks';
+}
+const isTracks = (f) => kindOf(f) === 'tracks';
 const isVideo = (it) => isObj(it) && it.kind === 'video';
 /** a track of frame f the service cannot play */
 function offItem(s, f, it) { return isTracks(f) && isObj(it) && (it.streamReady === false || !!(s.unavailable && s.unavailable[it.id])); }
@@ -67,8 +76,11 @@ function itemActs(s, f, i) {
         if (isVideo(it)) a.watch = true;
         return [a];
     }
-    if (f.kind === 'albums') return [{ type: 'open-list', key: 'album:' + it.id, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'album', params: { albumId: it.id } } }];
-    if (f.kind === 'playlists') return [{ type: 'open-list', key: 'playlist:' + it.uuid, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'playlist', params: { uuid: it.uuid } } }];
+    const k = kindOf(f);
+    if (k === 'albums') return [{ type: 'open-list', key: 'album:' + it.id, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'album', params: { albumId: it.id } } }];
+    if (k === 'playlists') return [{ type: 'open-list', key: 'playlist:' + it.uuid, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'playlist', params: { uuid: it.uuid } } }];
+    // an artist found by search: the artist's tracks (the contract's `artist`), a track list as any other
+    if (k === 'artists') return [{ type: 'open-list', key: 'artist:' + it.id, title: String(it.name || ''), kind: 'tracks', source: { cmd: 'artist', params: { artistId: it.id } } }];
     if (f.kind === 'mixes') return [{ type: 'open-list', key: 'mix:' + it.id, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'mix', params: { mixId: it.id } } }];
     return [];
 }
@@ -90,10 +102,10 @@ function rows(s) {
     if (s.screen === 'LIBRARY') return libraryRows(s).map((r, i) => ({ label: r.label, sub: '', right: r.value || '', icon: r.icon, kind: 'menu', index: i, acts: [r.act] }));
     const f = frameOf(s);
     if (s.screen !== 'LIST' || !f) return [];
-    const on = playingId(s);
+    const on = playingId(s), k = kindOf(f);
     return f.items.map((it, i) => {
         const o = isObj(it) ? it : {};
-        const base = { label: String(o.title || ''), sub: '', right: '', kind: f.kind, item: o, index: i, coverId: typeof o.coverId === 'string' ? o.coverId : null };
+        const base = { label: String((k === 'artists' ? o.name : o.title) || ''), sub: '', right: '', kind: f.kind, item: o, index: i, coverId: typeof o.coverId === 'string' ? o.coverId : null };
         if (isTracks(f)) {
             const album = isObj(o.album) && typeof o.album.title === 'string' ? o.album.title : '';
             base.sub = [joinArtists(o.artists), album].filter(Boolean).join('  ·  ');
@@ -102,10 +114,11 @@ function rows(s) {
             base.video = isVideo(o);
             // (videos and tracks have separate ids at TIDAL: the kind must match too)
             base.playing = on != null && o.id === on && base.video === (s.player.track.kind === 'video');
-        } else if (f.kind === 'albums') {
+        } else if (k === 'albums') {
             base.sub = joinArtists(o.artists);
             base.right = count(o.numberOfTracks, 'track', 'tracks');
-        } else if (f.kind === 'playlists') base.right = count(o.numberOfTracks, 'track', 'tracks');
+        } else if (k === 'playlists') base.right = count(o.numberOfTracks, 'track', 'tracks');
+        else if (k === 'artists') base.sub = 'Artist';
         else if (f.kind === 'mixes') base.sub = typeof o.subTitle === 'string' ? o.subTitle : '';
         return base;
     });
@@ -161,7 +174,8 @@ function range(cur, count, vis) {
 
 function needMore(f) {
     if (!f || !PAGED[f.source.cmd] || f.loading || f.error || typeof f.total !== 'number' || f.items.length >= f.total) return null;
-    if (f.sel + VISIBLE < f.items.length) return null;
+    // the selection (the knob) or the last row shown (a finger moved the list: listtouch.js) near the end
+    if (f.sel + VISIBLE < f.items.length && (f.top || 0) + 2 * VISIBLE < f.items.length) return null;
     const params = {};
     Object.keys(f.source.params || {}).forEach((k) => { params[k] = f.source.params[k]; });
     params.offset = f.items.length;
@@ -170,4 +184,5 @@ function needMore(f) {
 }
 
 module.exports = { rows: rows, rowActs: rowActs, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
-    playingId: playingId, joinArtists: joinArtists, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, PAGED: PAGED };
+    playingId: playingId, joinArtists: joinArtists, kindOf: kindOf, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_ROW_H: SEARCH_ROW_H,
+    SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, PAGED: PAGED };

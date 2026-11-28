@@ -90,7 +90,9 @@ tidal.track(trackId)                      // -> Promise<track>: one track by id 
 tidal.video(videoId)                      // -> Promise<video>: one video by id (GET videos/<id>; kind: 'video',
                                           //    album null, coverId its picture), as track() for a video in the
                                           //    queue; rejects with not-found
-tidal.search(query, offset, limit)        // tracks only
+tidal.search(query, offset, limit, kind)  // kind 'tracks' (also when absent) | 'albums' | 'artists' | 'playlists' | 'videos':
+                                          //    that kind's objects; any other kind rejects with bad-request
+tidal.artist(artistId, offset, limit)     // the artist's top tracks -> Promise<{ items: tracks, total }>; not-found
 
 tidal.streamUrl(trackId, quality)         // quality 'HIGH' -> Promise<{ url, codec: 'aac', quality: 'HIGH' }>
                                           //    HIGH (AAC 320) only (F0: FLAC dropped); any other quality is

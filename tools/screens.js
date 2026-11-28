@@ -70,6 +70,11 @@ const VIDEOS = [
     { kind: 'video', id: 143792068, title: 'Instant Crush', artists: ['Daft Punk', 'Julian Casablancas'], album: null, coverId: null, duration: 337, streamReady: true, explicit: false },
 ];
 const PICTURE = { file: '/dev/shm/mgu-video-cmocan-tidal', width: 1280, height: 720 };
+const ARTISTS = [
+    { id: 8847, name: 'Daft Punk', coverId: COVER_ID },
+    { id: 8848, name: 'Daft Punk Tribute Band', coverId: null },
+    { id: 8849, name: 'Dafttown', coverId: null },
+];
 const MIXES = [
     { id: 'm1', title: 'My Mix 1', subTitle: 'Daft Punk, Justice, Air', coverId: null },
     { id: 'm2', title: 'My Mix 2', subTitle: 'Massive Attack, Portishead', coverId: null },
@@ -88,6 +93,12 @@ function from(events) { return events.reduce((s, e) => M.reduce(s, e), M.initial
 function list(kind, items, extra) {
     return [status(), { type: 'open-list', key: 'k', title: extra && extra.title || 'Favourite tracks', kind: kind, source: { cmd: extra && extra.cmd || 'favorites', params: { kind: 'tracks' } } },
         { type: 'list-loaded', key: 'k', offset: 0, total: extra && extra.total != null ? extra.total : items.length, items: items, stale: !!(extra && extra.stale) }];
+}
+/** search: the text typed key by key (the controller left on key `at`), and its results of a kind loaded */
+const keys = (text, at) => text.split('').map((ch) => ({ type: 'key', key: ch })).concat([{ type: 'focus', key: at }]);
+function found(text, at, kind, items, total) {
+    return [status(), { type: 'open-search' }].concat(keys(text, at), [kind === 'tracks' ? { type: 'search-submit' } : { type: 'search-kind', kind: kind },
+        { type: 'list-loaded', key: 'search:' + kind + ':' + text, offset: 0, total: total == null ? items.length : total, items: items }]);
 }
 const knob = (n) => { const out = []; for (let i = 0; i < n; i++) out.push({ type: 'cursor', sel: i + 1, top: Math.max(0, i + 1 - 5) }); return out; };
 const played = (items, title) => ({ type: 'played', queue: { key: 'k', title: title || 'Favourite tracks', tracks: items } });
@@ -128,12 +139,17 @@ function cases() {
         // V1c: My music > Videos, the first one playing
         ['list-videos', list('tracks', VIDEOS, { title: 'Videos' }).concat([status({ player: player('playing', { track: VIDEOS[0], duration: 175, queueIndex: 0, queueLength: 4 }) }), played(VIDEOS, 'Videos')], knob(1)), { thumb: true }],
         ['list-500-scrolled', list('tracks', big).concat([{ type: 'cursor', sel: 300, top: 297 }]), {}],
-        ['search-keyboard', [status(), { type: 'open-search' }, { type: 'key', key: 'D' }, { type: 'key', key: 'A' }, { type: 'key', key: 'F' }, { type: 'key', key: 'T' }, { type: 'focus', key: 19 }], {}],
-        ['search-keyboard-results', [status(), { type: 'open-search' }, { type: 'key', key: 'D' }, { type: 'key', key: 'A' }, { type: 'key', key: 'F' }, { type: 'key', key: 'T' }, { type: 'key', key: 'SEARCH' },
-            { type: 'list-loaded', key: 'search:DAFT', offset: 0, total: 4, items: [TRACKS[0], TRACKS[5], TRACKS[6], TRACKS[7]] }, { type: 'open-keyboard' }, { type: 'focus', key: 19 }], { thumb: true }],
-        ['search-results', [status(), { type: 'open-search' }, { type: 'key', key: 'A' }, { type: 'key', key: 'SEARCH' },
-            { type: 'list-loaded', key: 'search:A', offset: 0, total: 3, items: TRACKS.slice(0, 3) }, { type: 'cursor', sel: 1, top: 0 }], {}],
-        ['search-blocked-moving', [status(), { type: 'open-search' }, { type: 'key', key: 'A' }, { type: 'driving', moving: true }], { now: NOW }],
+        // S3: the search page: the keyboard, the kinds, the results (the controller on a key, a result, a kind)
+        ['search-keyboard', [status(), { type: 'open-search' }], {}],
+        ['search-keyboard-typing', [status(), { type: 'open-search' }].concat(keys('daft', 14), [{ type: 'search-submit' }]), {}],
+        ['search-keyboard-results', found('daft', 14, 'tracks', [TRACKS[0], TRACKS[5], TRACKS[6], TRACKS[7], TRACKS[1], TRACKS[2]], 37), { thumb: true }],
+        ['search-results', found('da', 11, 'tracks', TRACKS, 8).concat([status({ player: player('playing', { track: TRACKS[5] }) }), { type: 'cursor', sel: 4, top: 2 }]), { thumb: true }],
+        ['search-albums', found('daft', 14, 'albums', ALBUMS).concat([{ type: 'search-zone', zone: 'kinds' }]), { thumb: true }],
+        ['search-artists', found('daft', 14, 'artists', ARTISTS).concat([{ type: 'cursor', sel: 0, top: 0 }]), { thumb: true }],
+        ['search-playlists', found('road', 23, 'playlists', PLAYLISTS).concat([{ type: 'cursor', sel: 1, top: 0 }]), {}],
+        ['search-videos', found('daft', 14, 'videos', VIDEOS).concat([{ type: 'cursor', sel: 1, top: 0 }]), { thumb: true }],
+        ['search-nothing', found('qqq', 10, 'tracks', []), {}],
+        ['search-failed', [status(), { type: 'open-search' }].concat(keys('daft', 14), [{ type: 'search-submit' }, { type: 'list-failed', key: 'search:tracks:daft', code: 'rate-limited' }]), {}],
         ['now-playing', [status({ player: player('playing') }), { type: 'open-now-playing' }], { cover: true, position: 98.4 }],
         ['now-playing-from-list', list('tracks', TRACKS, { total: 8 }).concat([status({ player: player('playing', { queueIndex: 0, queueLength: 8 }) }), played(TRACKS), { type: 'open-now-playing' }]), { cover: true, position: 98.4 }],
         ['now-playing-no-cover', [status({ player: player('playing', { track: TRACKS[1], duration: 241, position: 12 }) }), { type: 'open-now-playing' }], { position: 12 }],

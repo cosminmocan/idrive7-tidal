@@ -12,6 +12,7 @@ const { setImage } = require('./kit/record');
 const { Canvas } = require('./kit/canvas');
 const parked = require('./kit/parked');
 const renderd = require('./kit/renderd');
+const { HMI7, HMI8 } = require('./kit/display');
 const decodeJpeg = require('./jpeg');
 const { createApp } = require('./tidal');
 
@@ -23,7 +24,9 @@ mgu.run({
             setImage: setImage,
             decodeJpeg: decodeJpeg,
             Canvas: Canvas,                 // pixels, for the card on the instrument cluster (cluster.js)
-            video: { setVideo: renderd.setVideo, videoOp: renderd.videoOp },    // a video's picture (mgu-render/1)
+            // a video's picture (mgu-render/1); left: the HMI's back column on that screen, px (the kit keeps it see-through)
+            video: { setVideo: renderd.setVideo, videoOp: renderd.videoOp,
+                left: (scr) => (scr && scr.w === HMI8.screen.w && scr.h === HMI8.screen.h ? HMI8.left : HMI7.left) },
         });
         return Promise.resolve();
     },

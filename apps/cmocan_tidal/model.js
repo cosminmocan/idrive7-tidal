@@ -16,12 +16,20 @@
  *   tick {now}                the clock: a login code's expiry
  *   open-library, open-list {key, title, kind, source: {cmd, params}}, list-loaded {key, offset, total, items, stale},
  *   list-failed {key, code}, open-now-playing, played {queue}, back, dismiss, cursor {sel, top}
- *   open-search, open-keyboard, close-keyboard, key {key}, search-submit, driving {moving}   (search, the rules while
- *                             driving: D7)
+ *   open-search               the search page (task S3): what was typed, a keyboard, the kinds, the results
+ *   key {key, at}             a key of its keyboard: a character, 'DEL' or 'CLEAR' (at: the key's index, where the
+ *                             controller then is)
+ *   search-submit             the typing rested (search.js): the page's list becomes the text's (from MIN_QUERY
+ *                             letters on it loads; the last results stay on the screen meanwhile)
+ *   search-kind {kind}        tracks, albums, artists, playlists or videos: searched at once
+ *   search-zone {zone, chip}  where the controller is on the search page: 'keys', 'results' (when there are any) or
+ *                             'kinds' (chip: which one)
+ *   driving {moving}          the car's speed (kept; search works while moving too: the owner, 2026-11-28)
  *   focus {area, bar, tab, row, key}   where the controller is (U1): area 'page' (a list's row, a message's choice,
- *                             search's letters), 'bar' (bar: 0 PREVIOUS, 1 PLAY / PAUSE, 2 NEXT), 'tabs' (tab: 0 LIBRARY,
- *                             1 NOW PLAYING, then SETTINGS), 'progress' (now playing's progress line); row: a message
- *                             page's choice; key: the search letter
+ *                             search's keys), 'bar' (bar: 0 PREVIOUS, 1 PLAY / PAUSE, 2 NEXT), 'tabs' (tab: 0 LIBRARY,
+ *                             1 NOW PLAYING, then SETTINGS), 'progress' (now playing's progress line), 'scale' (a video's
+ *                             scale button over its picture, V2); row: a message page's choice; key: the search key's
+ *                             index (keyboard.js)
  *   show-library              the LIBRARY tab: where the library was left (the list open, its row)
  *   show-queue                the list that plays (played's queue), on the playing track
  * A new screen or another list puts the controller on the page (now playing: on PLAY / PAUSE in the bar).
@@ -36,13 +44,14 @@ const LOGINS = ['logged-out', 'login-pending', 'logged-in'];
 const LOGIN_ERRORS = ['login-expired', 'login-denied'];
 const PLAYER_STATES = ['idle', 'loading', 'playing', 'paused', 'buffering', 'error'];
 const NO_SERVICE_TEXT = 'The TIDAL service is not installed or not running';
-const MOVING_TEXT = 'Search can be typed only while the car is parked';
-const MAX_QUERY = 200;
-const AREAS = ['page', 'bar', 'tabs', 'progress'];
+const MAX_QUERY = 32;       // what the page's text line shows (the contract allows 200)
+const MIN_QUERY = 2;        // a single letter is not searched
+const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
+const SEARCH_ZONES = ['keys', 'results', 'kinds'];
+const KEY_START = 10;       // Q (keyboard.js START)
+const MAX_KEYS = 64;
+const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale'];
 const BAR_BUTTONS = 3;
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), DIGITS = '0123456789'.split('');
-/** search's one row of characters: letters (or digits), the switch between them, space, delete, OK */
-function speller(digits) { return (digits ? DIGITS : LETTERS).concat([digits ? 'ABC' : '123', 'SPACE', 'DEL', 'OK']); }
 
 /** what each error code does: the screen it leads to (null: the screen stays) and the message shown */
 const ERRORS = {
@@ -73,7 +82,7 @@ function initial() {
         login: null,
         stack: [],
         library: { sel: 0, top: 0 },
-        search: { query: '', keyboard: false, key: 0, digits: false },
+        search: { query: '', zone: 'keys', key: KEY_START, kind: 'tracks', chip: 0 },
         moving: false,
         offlineBrowse: false,
         unavailable: {},
@@ -242,7 +251,7 @@ function onBack(s) {
         }
         case 'LIST': {
             const st = s.stack.slice(0, -1);
-            return assign(s, { stack: st, screen: st.length ? 'LIST' : 'LIBRARY', search: assign(s.search, { keyboard: false }) });
+            return assign(s, { stack: st, screen: st.length ? 'LIST' : 'LIBRARY' });
         }
         default: return s;
     }
@@ -255,22 +264,28 @@ function newFrame(ev) {
         items: [], total: null, loading: true, error: null, stale: false, sel: 0, top: 0,
     };
 }
-/** the search page: results of `query` (none before the first search) */
-function searchFrame(query) {
+/**
+ * the search page's list: the results of `query` for `kind` (kind 'search', of: the kind its items are). It loads from
+ * MIN_QUERY letters on; while it does, the results on the screen before (prev, of the same kind) stay
+ */
+function searchFrame(query, kind, prev) {
+    const loads = query.length >= MIN_QUERY;
+    const keep = loads && prev && prev.kind === 'search' && prev.of === kind ? prev.items : [];
     return {
-        key: 'search', title: query ? 'Search: ' + query : 'Search', kind: 'search',
-        source: { cmd: 'search', params: { query: query } },
-        items: [], total: null, loading: !!query, error: null, stale: false, sel: 0, top: 0,
+        key: 'search:' + kind + ':' + query, title: query ? 'Search: ' + query : 'Search', kind: 'search', of: kind,
+        source: { cmd: 'search', params: { query: query, kind: kind } },
+        items: keep, total: null, loading: loads, error: null, stale: false, sel: 0, top: 0,
     };
 }
+const onSearch = (s) => { const f = top(s); return s.screen === 'LIST' && !!f && f.kind === 'search'; };
+/** the search page's list made the one of the text typed and the kind chosen (nothing changes when it is that already) */
 function submitSearch(s) {
-    const q = s.search.query.trim();
-    if (!s.search.keyboard || s.moving || !q || q.length > MAX_QUERY) return s;
-    const f = top(s);
-    if (!f || f.kind !== 'search') return s;
-    const nf = searchFrame(q);
-    nf.key = 'search:' + q;
-    return withTop(assign(s, { search: assign(s.search, { keyboard: false }) }), nf);
+    if (!onSearch(s)) return s;
+    const f = top(s), q = s.search.query.trim();
+    if (f.source.params.query === q && f.source.params.kind === s.search.kind) return s;
+    const n = withTop(s, searchFrame(q, s.search.kind, f));
+    // the controller was on results that are gone: back to the keys
+    return s.search.zone === 'results' && !top(n).items.length ? assign(n, { search: assign(n.search, { zone: 'keys' }) }) : n;
 }
 function frameIndex(s, key) { for (let i = s.stack.length - 1; i >= 0; i--) if (s.stack[i].key === key) return i; return -1; }
 
@@ -283,7 +298,9 @@ function reduce(s, ev) {
     const n = step(s, ev);
     if (n === s) return n;
     const a = top(s), b = top(n);
-    if (n.screen !== s.screen || n.stack.length !== s.stack.length || (a && b && a.key !== b.key)) return assign(n, { focus: arrive(n, s) });
+    // (the search page's list changes with the text typed: the same page, the controller stays where it is)
+    const typed = a && b && a.kind === 'search' && b.kind === 'search';
+    if (n.screen !== s.screen || n.stack.length !== s.stack.length || (a && b && a.key !== b.key && !typed)) return assign(n, { focus: arrive(n, s) });
     return n;
 }
 
@@ -295,7 +312,7 @@ function onFocus(s, ev) {
     if (ev.row !== undefined) { if (!isIndex(ev.row) || ev.row > 9) return s; o.row = ev.row; }
     let n = s;
     if (ev.key !== undefined) {
-        if (!isIndex(ev.key) || ev.key >= speller(s.search.digits).length) return s;
+        if (!isIndex(ev.key) || ev.key >= MAX_KEYS) return s;
         if (ev.key !== s.search.key) n = assign(n, { search: assign(s.search, { key: ev.key }) });
     }
     const changed = Object.keys(o).filter((k) => o[k] !== s.focus[k]);
@@ -343,7 +360,7 @@ function step(s, ev) {
         }
         case 'open-library':
             if (s.service.login !== 'logged-in') return s;
-            return assign(s, { screen: 'LIBRARY', stack: [], message: null, offlineBrowse: s.service.online === false, search: assign(s.search, { keyboard: false }) });
+            return assign(s, { screen: 'LIBRARY', stack: [], message: null, offlineBrowse: s.service.online === false });
         case 'open-list':
             if (typeof ev.key !== 'string' || !isObj(ev.source) || typeof ev.source.cmd !== 'string') return s;
             return assign(s, { screen: 'LIST', stack: s.stack.concat([newFrame(ev)]), message: null });
@@ -365,7 +382,11 @@ function step(s, ev) {
             if (i < 0) return s;
             const st = s.stack.slice();
             st[i] = assign(s.stack[i], { loading: false, error: typeof ev.code === 'string' ? ev.code : 'error' });
-            return onError(assign(s, { stack: st }), st[i].error, ev);
+            const n = assign(s, { stack: st });
+            // a search that failed while typing says so on its page (the keyboard stays); what leads elsewhere
+            // everywhere (no internet, the login) still does
+            if (st[i].kind === 'search' && (ERRORS[st[i].error] || UNKNOWN_ERROR).screen === 'ERROR') return n;
+            return onError(n, st[i].error, ev);
         }
         case 'open-now-playing':
             if (s.screen === 'NOW_PLAYING') return s;
@@ -388,52 +409,57 @@ function step(s, ev) {
             if (s.screen === 'ERROR') return onBack(s);
             return s.message == null ? s : assign(s, { message: null });
         case 'driving': {
+            // kept for whoever asks; search and its keyboard work while the car moves too (the owner, 2026-11-28)
             const moving = ev.moving === true;
-            if (moving === s.moving) return s;
-            if (moving && s.search.keyboard) return assign(s, { moving: true, search: assign(s.search, { keyboard: false }), message: MOVING_TEXT });
-            return assign(s, { moving: moving });
+            return moving === s.moving ? s : assign(s, { moving: moving });
         }
         case 'open-search': {
             if (s.service.login !== 'logged-in') return s;
-            if (s.moving) return assign(s, { message: MOVING_TEXT });
             const f = top(s);
-            const stack = f && f.kind === 'search' ? s.stack : s.stack.concat([searchFrame('')]);
-            return assign(s, { screen: 'LIST', stack: stack, message: null, search: assign(s.search, { keyboard: true }) });
-        }
-        case 'open-keyboard': {
-            const f = top(s);
-            if (!f || f.kind !== 'search' || s.screen !== 'LIST') return s;
-            if (s.moving) return assign(s, { message: MOVING_TEXT });
-            return assign(s, { search: assign(s.search, { keyboard: true }), message: null, focus: assign(s.focus, { area: 'page' }) });
-        }
-        case 'close-keyboard': {
-            const f = top(s);
-            if (!s.search.keyboard || !f || f.kind !== 'search' || !f.items.length) return s;
-            return assign(s, { search: assign(s.search, { keyboard: false }) });
+            // the text typed before is kept, and its results are asked for again
+            const stack = f && f.kind === 'search' ? s.stack : s.stack.concat([searchFrame(s.search.query.trim(), s.search.kind, null)]);
+            return assign(s, { screen: 'LIST', stack: stack, message: null, search: assign(s.search, { zone: 'keys' }) });
         }
         case 'key': {
-            if (s.moving || typeof ev.key !== 'string') return s;
-            let b = s;
-            if (!s.search.keyboard) {
-                // a letter tapped while the controller is on the results: typing again
-                const f = top(s);
-                if (s.screen !== 'LIST' || !f || f.kind !== 'search') return s;
-                b = assign(s, { search: assign(s.search, { keyboard: true }) });
-            }
-            const q = b.search.query;
-            if (ev.key === 'SEARCH') return submitSearch(b);
-            if (ev.key === 'DIGITS') {
-                const d = !b.search.digits;
-                return assign(b, { search: assign(b.search, { digits: d, key: speller(d).indexOf(d ? 'ABC' : '123') }) });
-            }
-            const next = ev.key === 'DEL' ? q.slice(0, -1) : ev.key === 'CLEAR' ? '' : (q + ev.key).slice(0, MAX_QUERY);
-            return next === q ? b : assign(b, { search: assign(b.search, { query: next }) });
+            if (typeof ev.key !== 'string' || !onSearch(s)) return s;
+            const q = s.search.query;
+            let next;
+            if (ev.key === 'DEL') next = q.slice(0, -1);
+            else if (ev.key === 'CLEAR') next = '';
+            else if (ev.key.length !== 1) return s;
+            else next = ev.key === ' ' && !q ? q : (q + ev.key).slice(0, MAX_QUERY);
+            // the controller is where the finger typed
+            const at = isIndex(ev.at) && ev.at < MAX_KEYS ? ev.at : s.search.key;
+            if (next === q && at === s.search.key && s.search.zone === 'keys') return s;
+            return assign(s, { search: assign(s.search, { query: next, key: at, zone: 'keys' }) });
         }
         case 'search-submit': return submitSearch(s);
+        case 'search-kind': {
+            const i = SEARCH_KINDS.indexOf(ev.kind);
+            if (i < 0 || !onSearch(s)) return s;
+            if (ev.kind === s.search.kind && i === s.search.chip) return s;
+            return submitSearch(assign(s, { search: assign(s.search, { kind: ev.kind, chip: i }) }));
+        }
+        case 'search-zone': {
+            if (SEARCH_ZONES.indexOf(ev.zone) < 0 || !onSearch(s)) return s;
+            if (ev.zone === 'results' && !top(s).items.length) return s;
+            let chip = s.search.chip;
+            if (ev.zone === 'kinds') {
+                // coming to the kinds: on the one chosen; there: where the knob says
+                chip = ev.chip === undefined ? (s.search.zone === 'kinds' ? chip : Math.max(0, SEARCH_KINDS.indexOf(s.search.kind))) : ev.chip;
+                if (!isIndex(chip) || chip >= SEARCH_KINDS.length) return s;
+            }
+            if (ev.zone === s.search.zone && chip === s.search.chip && s.focus.area === 'page') return s;
+            return assign(s, { search: assign(s.search, { zone: ev.zone, chip: chip }), focus: assign(s.focus, { area: 'page' }) });
+        }
         case 'focus': return onFocus(s, ev);
         case 'cursor': {
             if (!isNum(ev.sel) || !isNum(ev.top)) return s;
-            if (s.screen === 'LIST' && s.stack.length) return withTop(s, assign(top(s), { sel: ev.sel, top: ev.top }));
+            if (s.screen === 'LIST' && s.stack.length) {
+                const n = withTop(s, assign(top(s), { sel: ev.sel, top: ev.top }));
+                // on the search page a row chosen (the knob, a finger) is where the controller is
+                return top(s).kind === 'search' && s.search.zone !== 'results' ? assign(n, { search: assign(s.search, { zone: 'results' }) }) : n;
+            }
             if (s.screen === 'LIBRARY') return assign(s, { library: { sel: ev.sel, top: ev.top } });
             return s;
         }
@@ -457,11 +483,13 @@ function area(s) {
     const a = s.focus.area;
     if (s.screen === 'NOW_PLAYING') {
         if (a === 'progress') return seekable(s) ? 'progress' : 'bar';
+        // a video's scale button over its picture (V2): only while the status has a picture
+        if (a === 'scale') return trackOn(s) && s.player.video ? 'scale' : 'bar';
         if (a === 'page' && trackOn(s)) return 'bar';
         return a;
     }
-    return a === 'progress' ? 'bar' : a;
+    return a === 'progress' || a === 'scale' ? 'bar' : a;
 }
 
 module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, speller: speller, playable: playable, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, MOVING_TEXT: MOVING_TEXT };
+    area: area, playable: playable, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

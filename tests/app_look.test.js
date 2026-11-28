@@ -168,24 +168,22 @@ test('now playing: cover, the list and its position, title, artist, album, the p
     assert.strictEqual(onLine.info.barFocus, true);
 });
 
-test('search: what was typed, one row of letters, the results under it; while driving the letters are grey and take no press', () => {
+test('search: what was typed over a keyboard on the left; the kinds and the results on the right, rows of 78 from y 114 (the whole page: tests/app_search.test.js)', () => {
     let s = M.reduce(loggedIn(), { type: 'open-search' });
-    ['D', 'A', 'F', 'T'].forEach((k) => { s = M.reduce(s, { type: 'key', key: k }); });
+    ['d', 'a', 'f', 't'].forEach((k) => { s = M.reduce(s, { type: 'key', key: k }); });
     let d = drawn(s);
-    assert.ok(textAt(d.cv, 'DAFT'), d.cv.all());
+    assert.ok(textAt(d.cv, 'daft'), d.cv.all());
     const keys = d.info.hits.filter((h) => h.act && h.act.type === 'key');
-    assert.strictEqual(keys.length, 30, 'A to Z, 123, space, delete, OK');
-    assert.ok(keys.every((h) => h.y >= 110 && h.y + h.h <= 190), 'one row');
-    assert.deepStrictEqual(keys.map((h) => h.act.key).slice(-4), ['DIGITS', ' ', 'DEL', 'SEARCH']);
-    s = M.reduce(s, { type: 'key', key: 'SEARCH' });
+    assert.strictEqual(keys.length, 39, '1 to 0, Q to M, clear, space, delete');
+    assert.ok(keys.every((h) => h.x >= 40 && h.x + h.w <= 940 && h.y >= 114 && h.y + h.h <= 504), 'the keyboard: the left of the page, under the text');
+    assert.strictEqual(textAt(d.cv, 'Q').color, theme.text);
+    s = M.reduce(s, { type: 'search-submit' });
     s = M.reduce(s, { type: 'list-loaded', key: M.top(s).key, offset: 0, total: 2, items: [track(0), track(1)] });
     d = drawn(s);
     assert.ok(textAt(d.cv, '2 tracks') && textAt(d.cv, 'Track 1'), d.cv.all());
-    assert.deepStrictEqual(d.info.hits.filter((h) => typeof h.row === 'number').map((h) => h.y), [196, 266], 'the results under the letters');
-    const m = drawn(M.reduce(s, { type: 'driving', moving: true }), { now: 0, toastUntil: 5000 });
-    assert.strictEqual(m.info.hits.filter((h) => h.act && h.act.type === 'key').length, 0, 'no letters to press while moving');
-    assert.ok(m.cv.has(/parked/), m.cv.all());
-    assert.ok(textAt(m.cv, 'Track 1'), 'the results stay');
+    assert.deepStrictEqual(d.info.hits.filter((h) => typeof h.row === 'number').map((h) => [h.y, h.x >= 940]), [[114, true], [192, true]], 'the results beside the keyboard');
+    assert.strictEqual(plates(d.cv).length, 1, 'one highlight: the key the controller is on');
+    assert.ok(/^key:/.test(d.info.focus.key));
 });
 
 test('message pages: a headline, a sentence, the choices as rows with the first highlighted (no internet, an error, no service)', () => {

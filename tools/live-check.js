@@ -269,6 +269,15 @@ function main(o) {
                 return mixId ? tryRecord('page_mix', 'pages/mix', { mixId: mixId, deviceType: 'BROWSER' }) : undefined;
             }, (e) => print('  could not record mixes: ' + e.code)))
             .then(() => tryRecord('search', 'search', { query: 'daft punk', types: 'TRACKS', offset: 0, limit: 5 }))
+            // task S3: the other kinds the app searches for, and an artist's top tracks (lib/tidal/library.js)
+            .then(() => tryRecord('search_albums', 'search', { query: 'daft punk', types: 'ALBUMS', offset: 0, limit: 5 }))
+            .then(() => tryRecord('search_playlists', 'search', { query: 'daft punk', types: 'PLAYLISTS', offset: 0, limit: 5 }))
+            .then(() => tryRecord('search_videos', 'search', { query: 'daft punk', types: 'VIDEOS', offset: 0, limit: 5 }))
+            .then(() => tidal._get('search', { query: 'daft punk', types: 'ARTISTS', offset: 0, limit: 5 }).then((j) => {
+                record('search_artists', j);
+                const a = j && j.artists && j.artists.items && j.artists.items[0];
+                return a && a.id ? tryRecord('artist_toptracks', 'artists/' + a.id + '/toptracks', { offset: 0, limit: 5 }) : undefined;
+            }, (e) => print('  could not record the artists search: ' + e.code)))
             .then(() => print('Recorded (scrubbed) in ' + path.join(state, 'fixtures') + ': ' + report.fixtures.join(', ')));
     }).then(() => { netx.close(); return report; }, (e) => { netx.close(); throw e; });
 }

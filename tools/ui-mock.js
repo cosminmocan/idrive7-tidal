@@ -3,7 +3,8 @@
  * ui-mock.js - the pictures of the interface proposal (docs/ui-redesign.md, task U1 step 1), drawn with the kit's
  * own canvas, fonts and colour themes (kit/runtime/canvas.js, fonts, themes.js, gauges.js), so they show only what
  * the kit can draw. No app code is used for the proposal itself; the app's QR code (qr.js) and, for the one
- * picture of today's interface, its screens (screens.js) are read as they are.
+ * picture of today's interface, its screens (screens.js) are read as they are. a-search.png (task S3) is the search
+ * page as the app draws it (tools/screens.js).
  *
  *   node tools/ui-mock.js [outDir]      every picture as <outDir>/<name>.png, 1920 x 720 (default docs/ui-mock)
  *   THEME=m_red node tools/ui-mock.js   in another of the kit's themes (default m_tricolour, the car's today)
@@ -31,7 +32,9 @@ const SW = 1920, SH = 720, HEAD = 80, BAR = 48, LEFT = 84, STATUS_X = 1340;
 const SRC = { x: 12, y: 38, w: 1576, h: 482 };
 const K = Math.floor(Math.min((SW - LEFT) / SRC.w, (SH - HEAD - BAR) / SRC.h) * 1000) / 1000;
 const OX = LEFT + Math.round((SW - LEFT - SRC.w * K) / 2 - SRC.x * K);
-const OY = Math.round(HEAD + (SH - HEAD - BAR - SRC.h * K) / 2 - SRC.y * K);
+// display.js _place: with a bar, the page right under the header and the bar down from the page's bottom
+const OY = Math.round(HEAD - SRC.y * K);
+const BAR_TOP = Math.min(SH - BAR, Math.round(OY + (SRC.y + SRC.h) * K));
 
 const T = themes.theme(process.env.THEME || 'm_tricolour');
 const FOCUS = T.sel || T.accent;
@@ -109,9 +112,9 @@ const ICON = {
 
 /* ---------- the frame: BMW's strip and column (sketched), the kit's header and bar ---------- */
 function barButtons(labels) {
-    const m = new Canvas(1, 1);
-    let x = 132;                                       // display.js HMI7.btn: from x 132, each its label + 180 px
-    return labels.map((l) => { const w = Math.round(m.textWidth(l, 40, { font: 'label', literal: true }) * 1.465) + 180; const r = { label: l, x: x, w: w }; x += w; return r; });
+    // display.js buttons(): where the kit runs the screen, equal shares of the width right of the back column
+    const n = labels.length, span = SW - LEFT;
+    return labels.map((l, i) => { const x = LEFT + Math.round(span * i / n); return { label: l, x: x, w: LEFT + Math.round(span * (i + 1) / n) - x }; });
 }
 function hmiStrip(cv) {
     cv.fillRect(0, 0, SW, HEAD, '#000000');
@@ -140,7 +143,7 @@ function chrome(cv, opt) {
         const ft = opt.tabFocus != null && (cv.tabRects || []).filter((q) => q.i === opt.tabFocus)[0];
         if (ft) { cv.strokeRoundRect(ft.x + 1, ft.y + 7, ft.w - 2, ft.h - 14, 12, 5, a(FOCUS, 0.28)); cv.strokeRoundRect(ft.x + 4, ft.y + 10, ft.w - 8, ft.h - 20, 10, 2.5, FOCUS); }
     }
-    if (opt.bar && opt.bar.length) G.menuBar(cv, T, 0, SH - BAR, SW, BAR, barButtons(opt.bar), opt.barFocus == null ? -1 : opt.barFocus, 'slim', -1);
+    if (opt.bar && opt.bar.length) G.menuBar(cv, T, 0, BAR_TOP, SW, SH - BAR_TOP, barButtons(opt.bar), opt.barFocus == null ? -1 : opt.barFocus, 'slim', -1);
 }
 const TABS = ['Library', 'Now playing', 'Settings'];
 const TRANSPORT = (playing) => ['Previous', playing === false ? 'Play' : 'Pause', 'Next'];
@@ -252,36 +255,10 @@ function aNowPlaying() {
     chrome(cv, { tabs: TABS, tab: 1, bar: TRANSPORT(true), barFocus: 1 });
     return cv;
 }
+/** search (task S3): the page as the app draws it (tools/screens.js' case), not a sketch: a keyboard, the kinds, the results */
 function aSearch() {
-    const cv = newScreen(), P = pageOf(cv);
-    // what was typed
-    P.roundRect(M.x, 50, M.w, 58, 8, a(WHITE, 0.08));
-    ICON.search(P, M.x + 34, 80, 28, T.dim);
-    const tw = label(P, 'DAFT', M.x + 70, 91, 32, T.text);
-    P.fillRect(M.x + 70 + tw + 5, 62, 2.5, 36, FOCUS);
-    label(P, '4 tracks', M.x + M.w - 20, 89, 22, T.dim, { align: 'right' });
-    // one row of characters: the knob goes along it
-    const cells = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').concat(['123', 'space', 'del', 'OK']);
-    const cw = M.w / cells.length, y = 118, h = 62, fi = cells.indexOf('T');
-    P.roundRect(M.x, y, M.w, h, 8, a(WHITE, 0.04));
-    cells.forEach((ch, i) => {
-        const x = M.x + i * cw, mid = x + cw / 2, on = i === fi;
-        if (on) focusPlate(P, x - 4, y - 5, cw + 8, h + 10, 10);
-        const c = on ? WHITE : a(T.text, 0.85);
-        if (ch === 'space') ICON.space(P, mid, y + h / 2 + 2, 30, c);
-        else if (ch === 'del') ICON.back(P, mid, y + h / 2, 30, c);
-        else label(P, ch, mid, y + h / 2 + (on ? 13 : 10), ch.length > 1 ? 21 : on ? 36 : 28, c, { align: 'center', font: ch.length > 1 || on ? 'bold' : 'label' });
-        if (i === 25 || i === 26) P.fillRect(x + cw, y + 14, 1, h - 28, a(WHITE, 0.16));
-    });
-    // the results
-    const y0 = 196;
-    [TRACKS[0], TRACKS[4], TRACKS[5], { title: 'Aerodynamic', sub: 'Daft Punk  ·  Discovery', right: '3:32', cover: 0 }].forEach((r, i) => {
-        const ry = y0 + i * M.rowH;
-        P.fillRect(M.x + 8, ry + M.rowH - 1, M.w - 16, 1, a(WHITE, 0.07));
-        mediaRow(P, i, Object.assign({ num: i + 1 }, r), false, ry);
-    });
-    chrome(cv, { tabs: TABS, tab: 0, bar: TRANSPORT(true) });
-    return cv;
+    const SC = require(path.join(ROOT, 'tools', 'screens'));
+    return SC.render(SC.cases().filter((c) => c.name === 'search-keyboard-results')[0]);
 }
 function aLogin() {
     const cv = newScreen(), P = pageOf(cv);
@@ -410,6 +387,9 @@ const PICTURES = {
     'a-error': aError, 'a-notice': aNotice, 'b-home': bHome, 'b-tracks': bTracks, 'b-tracks-end': bTracksEnd, 'today-playlists': today,
 };
 
+// (tools/screens.js draws the app's own screens in the same frame for the golden pictures)
+module.exports = { PICTURES: PICTURES, K: K, OX: OX, OY: OY, SW: SW, SH: SH, chrome: chrome, newScreen: newScreen };
+
 if (require.main === module) {
     const out = path.resolve(process.argv[2] || path.join(ROOT, 'docs', 'ui-mock'));
     try { fs.mkdirSync(out); } catch (e) { if (e.code !== 'EEXIST') throw e; }
@@ -419,5 +399,3 @@ if (require.main === module) {
     });
 }
 
-// (tools/screens.js draws the app's own screens in the same frame for the golden pictures)
-module.exports = { PICTURES: PICTURES, K: K, OX: OX, OY: OY, SW: SW, SH: SH, chrome: chrome, newScreen: newScreen };

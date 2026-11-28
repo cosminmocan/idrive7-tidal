@@ -292,7 +292,54 @@ test('a page with an unexpected shape is an empty list or not-found, never a cra
 
 /* ---------- search ---------- */
 
-test('search: tracks only, with tidalapi\'s parameters', () => withEnv({}, (env) =>
+const DISCOVERY = { id: 17927863, title: 'Discovery', artists: ['Daft Punk'], coverId: COVER, numberOfTracks: 14 };
+test('search by kind (S3): albums, artists, playlists and videos each ask TIDAL for that type only and give the contract\'s objects', () => withEnv({}, (env) =>
+    Promise.all(['albums', 'artists', 'playlists', 'videos', 'tracks'].map((k) => env.tidal.search('daft punk', 0, 10, k))).then((r) => {
+        r.forEach((x) => valid('search', x));
+        const types = calls(env, 'search').map((c) => c.query.types).sort();
+        assert.deepStrictEqual(types, ['ALBUMS', 'ARTISTS', 'PLAYLISTS', 'TRACKS', 'VIDEOS'], 'one type a request');
+        assert.deepStrictEqual(r[0].items[0], DISCOVERY);
+        assert.deepStrictEqual([r[0].items.map((a) => a.id), r[0].total], [[17927863, 58990485], 2]);
+        assert.deepStrictEqual(r[1], { items: [{ id: 8847, name: 'Daft Punk', coverId: '3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10' }, { id: 5555001, name: 'Guest', coverId: null }], total: 2 });
+        assert.deepStrictEqual(r[2], { items: [{ uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', title: 'Road trip', numberOfTracks: 3, coverId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' }], total: 1 });
+        assert.deepStrictEqual(r[3].items[0], { kind: 'video', id: 143792065, title: 'Around the World', artists: ['Daft Punk'], album: null,
+            coverId: 'a1b2c3d4-0000-4000-8000-000000000001', duration: 175, streamReady: true, explicit: false });
+        assert.deepStrictEqual([r[3].items.map((v) => [v.id, v.kind, v.streamReady]), r[3].total], [[[143792065, 'video', true], [143792066, 'video', false]], 2]);
+        assert.deepStrictEqual(r[4].items.map((t) => t.id), [17927864, 17927865, 17927866, 58990486]);
+    })));
+
+test('search by kind: an unknown kind is bad-request and sends nothing; an item that is not of the kind is dropped', () => withEnv({}, (env) => {
+    const n = env.fake.log.length;
+    return Promise.all(['mixes', 'ALBUMS', '', 5, null].map((k) => rejects(env.tidal.search('daft punk', 0, 10, k), 'bad-request'))).then(() => {
+        assert.strictEqual(env.fake.log.length, n, 'nothing sent');
+        env.fake.fault({ path: '/api/v1/search', status: 200, body: { artists: { limit: 10, offset: 0, totalNumberOfItems: 4,
+            items: [{ id: 1, name: 'Real' }, { id: 2 }, null, { name: 'No id' }] } } });
+        return env.tidal.search('x', 0, 10, 'artists');
+    }).then((r) => {
+        assert.deepStrictEqual(r, { items: [{ id: 1, name: 'Real', coverId: null }], total: 4 });
+        env.fake.fault({ path: '/api/v1/search', status: 200, body: { nothing: true } });
+        return env.tidal.search('y', 0, 10, 'albums');
+    }).then((r) => assert.deepStrictEqual(r.items, [], 'an answer without the section: an empty list, never a crash'));
+}));
+
+test('artist (S3): the artist\'s top tracks (GET artists/<id>/toptracks, tidalapi artist.py), paged, as the contract\'s tracks', () => withEnv({ tidal: { pageSize: 3 } }, (env) =>
+    env.tidal.artist(8847, 0, 4).then((r) => {
+        valid('artist', r);
+        const c = calls(env, 'artists/8847/toptracks');
+        assert.deepStrictEqual(c.map((x) => x.query), [{ countryCode: 'RO', offset: '0', limit: '3' }, { countryCode: 'RO', offset: '3', limit: '1' }]);
+        assert.deepStrictEqual([r.items.map((t) => t.id), r.total], [[17927864, 17927865, 17927866, 58990486], 4]);
+        assert.deepStrictEqual(r.items[0], ONE_MORE_TIME);
+    })));
+
+test('artist: an unknown id is not-found; a bad id or paging is bad-request and sends nothing; not logged in is not-logged-in', () => withEnv({}, (env) =>
+    rejects(env.tidal.artist(1, 0, 10), 'not-found').then(() => {
+        const n = env.fake.log.length;
+        return Promise.all([rejects(env.tidal.artist('8847', 0, 10), 'bad-request'), rejects(env.tidal.artist(0, 0, 10), 'bad-request'),
+            rejects(env.tidal.artist(8847, 0, 101), 'bad-request'), rejects(env.tidal.artist(8847, -1, 10), 'bad-request')])
+            .then(() => assert.strictEqual(env.fake.log.length, n));
+    }).then(() => withEnv({ loggedIn: false }, (e2) => rejects(e2.tidal.artist(8847, 0, 10), 'not-logged-in')))));
+
+test('search: tracks when no kind is given, with tidalapi\'s parameters', () => withEnv({}, (env) =>
     env.tidal.search('daft punk', 0, 3).then((r) => {
         valid('search', r);
         const c = calls(env, 'search');

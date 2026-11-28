@@ -6,11 +6,12 @@
  */
 
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
-    'mixes', 'mix', 'search', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit'];
+    'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
 const ITEM_KINDS = ['track', 'video'];
+const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const DEFAULT_VIDEO_HEIGHT = 720;
 const PLAYER_ERROR_CODES = ['input', 'decode', 'audio', 'internal'];
@@ -65,6 +66,14 @@ function playlist(errs, p) {
     nestr(errs, p, 'uuid'); nestr(errs, p, 'title'); int(errs, p, 'numberOfTracks', 0);
     nullable(errs, p, 'coverId', () => str(errs, p, 'coverId'));
 }
+function artist(errs, a) { int(errs, a, 'id', 1); nestr(errs, a, 'name'); if (need(errs, a.coverId !== undefined, 'coverId is required (null when none)')) nullable(errs, a, 'coverId', () => str(errs, a, 'coverId')); }
+/** an item of a search answer: the kind is told by its fields (uuid: a playlist; name: an artist; numberOfTracks: an album; else a track or video) */
+function searchItem(errs, it) {
+    if (it.uuid !== undefined) return playlist(errs, it);
+    if (it.name !== undefined) return artist(errs, it);
+    if (it.numberOfTracks !== undefined) return album(errs, it);
+    return track(errs, it);
+}
 function mix(errs, m) { nestr(errs, m, 'id'); nestr(errs, m, 'title'); str(errs, m, 'subTitle', true); nullable(errs, m, 'coverId', () => str(errs, m, 'coverId')); }
 
 /* ---------- control socket: requests ---------- */
@@ -75,7 +84,8 @@ const REQUEST_PARAMS = {
     album: (e, r) => { int(e, r, 'albumId', 1); paging(e, r); },
     mixes: (e, r) => paging(e, r),
     mix: (e, r) => { nestr(e, r, 'mixId'); paging(e, r); },
-    search: (e, r) => { if (nestr(e, r, 'query')) need(e, r.query.length <= 200, 'query is at most 200 characters'); paging(e, r); },
+    search: (e, r) => { if (nestr(e, r, 'query')) need(e, r.query.length <= 200, 'query is at most 200 characters'); oneOf(e, r, 'kind', SEARCH_KINDS, true); paging(e, r); },
+    artist: (e, r) => { int(e, r, 'artistId', 1); paging(e, r); },
     cover: (e, r) => { nestr(e, r, 'coverId'); },
     play: (e, r) => {
         if (need(e, Array.isArray(r.tracks) && r.tracks.length > 0 && r.tracks.length <= 1000 && r.tracks.every((t) => isInt(t) && t > 0), 'tracks must be 1 to 1000 track ids')) {
@@ -144,7 +154,8 @@ const ANSWER_FIELDS = {
     album: listAnswer(track),
     mixes: listAnswer(mix),
     mix: listAnswer(track),
-    search: listAnswer(track),
+    search: listAnswer(searchItem),
+    artist: listAnswer(track),
     cover: (e, a) => { oneOf(e, a, 'mime', ['image/jpeg']); if (nestr(e, a, 'data')) need(e, /^[A-Za-z0-9+/]+=*$/.test(a.data), 'data must be base64'); },
     prefs: (e, a) => { if (need(e, isObj(a.prefs), 'prefs must be an object')) { oneOf(e, a.prefs, 'quality', QUALITIES); oneOf(e, a.prefs, 'videoHeight', VIDEO_HEIGHTS, true); } },
     log: (e, a) => { need(e, Array.isArray(a.lines) && a.lines.length <= MAX_LOG_LINES && a.lines.every((l) => typeof l === 'string'), 'lines must be at most ' + MAX_LOG_LINES + ' strings'); },
@@ -221,7 +232,7 @@ function sampleParams(cmd) {
     return ({
         favorites: { kind: 'tracks', offset: 0, limit: 50 }, playlists: { offset: 0, limit: 50 },
         playlist: { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d' }, album: { albumId: 17927863 }, mix: { mixId: '0123456789abcdef0123456789abcd' },
-        search: { query: 'daft punk' }, cover: { coverId: '24f52ab0-e7d6-414d-a650-20a4c686aa57' },
+        search: { query: 'daft punk' }, artist: { artistId: 8847 }, cover: { coverId: '24f52ab0-e7d6-414d-a650-20a4c686aa57' },
         play: { tracks: [17927864, 17927865], index: 0 }, prefs: { quality: 'HIGH' }, seek: { position: 42 }, log: { lines: 50 },
     })[cmd] || {};
 }
@@ -229,7 +240,7 @@ function sampleParams(cmd) {
 module.exports = {
     COMMANDS: COMMANDS, ERROR_CODES: ERROR_CODES, PLAYER_EVENTS: PLAYER_EVENTS, PLAYER_ERROR_CODES: PLAYER_ERROR_CODES,
     STATE_FILES: STATE_FILES, PLAYER_STATES: PLAYER_STATES, QUALITIES: QUALITIES, MAX_LIMIT: MAX_LIMIT,
-    ITEM_KINDS: ITEM_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES,
+    ITEM_KINDS: ITEM_KINDS, SEARCH_KINDS: SEARCH_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES,
     validateRequest: validateRequest, validateAnswer: validateAnswer, validatePlayerEvent: validatePlayerEvent,
     validateState: validateState, parsePlayerLine: parsePlayerLine, sampleParams: sampleParams,
 };

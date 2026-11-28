@@ -9,19 +9,22 @@
  *           act: called by the canvas's touch targets (cv.target); cover / thumb: a decoded cover for now playing
  *           (400 px) / a list row (small), or null; position, duration: the progress line's (seconds); seeking: the
  *           position is a target the user is choosing (seek.js); volume: the car's volume popup; toastUntil: a
- *           message shows until then; video: a music video's picture on now playing, { w, h, overlay, draw(cv, x, y, w,
- *           h) } (tidal.js: the GPU renderer draws its frames there, op 19), drawn over the page's full width with
- *           the aspect kept and black bars, the title and the seek bar over it while overlay; videoNote: without the
- *           picture, a line on now playing's cover view saying why
- *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video }  (video: the picture's rect)
+ *           message shows until then; video: a music video's picture on now playing, { w, h, mode, view, clip, overlay,
+ *           draw(cv, x, y, w, h) } (tidal.js: the GPU renderer draws its frames there, op 19): drawn in its scale
+ *           mode's rect ('fit', 'fill', 'zoom': video.js) in view (a box in the page's units; none: the page), the
+ *           title, the scale button and the seek bar over it while overlay (drawVideo); videoNote: without the
+ *           picture, a line on now playing's cover view saying why; listShift: { key, px } a finger holds that list
+ *           px further down than its top row (listtouch.js)
+ *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video, list }  (video: the picture's rect;
+ *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
- *           'choice:0', 'key:19', 'progress'), or null when the controller is on the bar or the tabs (the kit draws it
+ *           'choice:0', 'progress', 'np-scale'; on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
  *           there); barFocus: the controller is on now playing's progress line
  *   defaultAct(state, info)      what a press on the page's focused choice does
  *   palette(theme)               the colours drawn, all from the theme: text, dim, focus (theme.sel), plate, warn, off
  *
  * Layout in the app's 1600 x 520 units (the kit scales them onto the screen): margins 40, the caption line at y 72,
- * rows of 70 from y 92 (six), track rows of two lines with a 52 px cover. The theme's focus colour marks only where
+ * rows of 70 from y 92 (six), track rows of two lines with a 52 px cover; the search page: searchview.js. The theme's focus colour marks only where
  * the controller is. Every text from the service goes through text.js (the kit's fonts). Node 8.9.4 syntax.
  */
 const QR = require('./qr');
@@ -31,6 +34,7 @@ const L = require('./listview');
 const NP = require('./nowplaying');
 const M = require('./model');
 const P = require('./pages');
+const SV = require('./searchview');
 
 const W = 1600, H = 520;
 const LAY = { x: 40, w: 1500, capY: 72, y0: L.Y0, rowH: L.ROW_H };
@@ -166,18 +170,30 @@ function mediaRow(c, y, row) {
     if (row.right) txt(c, row.right, x + LAY.w - 24, mid + 8, 22, c2, { align: 'right' });
     if (row.video) ICON.film(c.cv, x + LAY.w - 24 - timeW - (row.right ? 34 : 14), mid, 26, c2);
 }
-/** the rows on screen (only those: a list of 500 draws six), the highlight on the selected one, a scroll bar */
+/** the list shown: 'LIBRARY' or its frame's key (a finger's shift, ui.listShift, is for one list: listtouch.js) */
+function listKey(s) { if (s.screen === 'LIBRARY') return 'LIBRARY'; const f = M.top(s); return f ? f.key : null; }
+/**
+ * the rows on screen (only those: a list of 500 draws six), the highlight on the selected one, a scroll bar. While a
+ * finger moves the list (ui.listShift: { key, px }) the rows are drawn px higher and the one under them shows too,
+ * all clipped to the rows' place; info.list says where the list is (listtouch.js takes the finger there)
+ */
 function drawRows(c, rows, cur, y0, vis, focusOn) {
-    const r = L.range(cur, rows.length, vis);
-    for (let i = r.first; i < r.last; i++) {
-        const row = rows[i], y = y0 + (i - r.first) * LAY.rowH, focused = focusOn && i === cur.sel;
-        if (focused) focusPlate(c, 'row:' + i, LAY.x, y + 3, LAY.w, LAY.rowH - 6, 10);
-        else c.cv.fillRect(LAY.x + 8, y + LAY.rowH - 1, LAY.w - 16, 1, c.p.hair);
+    const r = L.range(cur, rows.length, vis), rh = LAY.rowH, h = vis * rh, key = listKey(c.s), sh = c.ui.listShift;
+    const px = sh && sh.key === key && r.last < rows.length && sh.px > 0 ? Math.min(rh - 1, sh.px) : 0;
+    const clip = px > 0 && typeof c.cv.clip === 'function';
+    if (clip) c.cv.clip(0, y0, W, h);
+    for (let i = r.first; i < r.last + (px > 0 ? 1 : 0); i++) {
+        const row = rows[i], y = y0 + (i - r.first) * rh - px, focused = focusOn && i === cur.sel;
+        if (focused) focusPlate(c, 'row:' + i, LAY.x, y + 3, LAY.w, rh - 6, 10);
+        else c.cv.fillRect(LAY.x + 8, y + rh - 1, LAY.w - 16, 1, c.p.hair);
         if (row.kind === 'menu') menuRow(c, y, row, focused);
         else mediaRow(c, y, row);
-        target(c, { x: LAY.x, y: y, w: LAY.w, h: LAY.rowH, key: 'row:' + i, row: i, act: { type: 'row', index: i } }, 10);
+        const ty = Math.max(y, y0), th = Math.min(y + rh, y0 + h) - ty;
+        if (th > 0) target(c, { x: LAY.x, y: ty, w: LAY.w, h: th, key: 'row:' + i, row: i, act: { type: 'row', index: i } }, 10);
     }
-    scrollBar(c, r.first, vis, rows.length, y0, vis * LAY.rowH);
+    if (clip) c.cv.noclip();
+    scrollBar(c, r.first + px / rh, vis, rows.length, y0, h);
+    c.info.list = { key: key, x: LAY.x, y: y0, w: LAY.w, h: h, rowH: rh, vis: vis, count: rows.length, top: r.first, shift: px };
 }
 function centredNote(c, text, y) { txt(c, text, W / 2, y, 26, c.p.dim, { align: 'center', w: LAY.w - 80 }); }
 
@@ -202,42 +218,9 @@ function drawList(c) {
     drawRows(c, L.rows(s), L.cursor(s), LAY.y0, L.VISIBLE, onPage(c));
 }
 
-/** search: what was typed, one row of characters the knob goes along, the results under it */
+/** search (task S3): what was typed and a keyboard, the kinds and the results: searchview.js, with this file's pieces */
 function drawSearch(c, f) {
-    const s = c.s, cv = c.cv, x = LAY.x, w = LAY.w, typing = s.search.keyboard && !s.moving;
-    const lettersOn = typing && onPage(c);
-    cv.roundRect(x, 50, w, 58, 8, c.p.tile);
-    ICON.search(cv, x + 34, 80, 28, c.p.dim);
-    const q = s.search.query;
-    const tw = q ? txt(c, q, x + 70, 91, 32, c.p.text, { w: w - 520 }) : 0;
-    if (typing) cv.fillRect(x + 70 + tw + (q ? 5 : 0), 62, 2.5, 36, lettersOn ? c.p.focus : c.p.dim);
-    let right = '', rc = c.p.dim;
-    if (messageOn(c)) { right = s.message; rc = c.p.warn; } else if (s.moving) right = 'Typing only while parked';
-    else if (f.source.params.query) right = f.loading ? 'Searching...' : f.error ? 'The search failed (' + f.error + ')' : (f.total != null ? f.total : f.items.length) + ' track' + ((f.total != null ? f.total : f.items.length) === 1 ? '' : 's');
-    if (right) txt(c, right, x + w - 20, 89, 22, rc, { align: 'right', w: 440 });
-    // one row of characters
-    const cells = M.speller(s.search.digits), cw = w / cells.length, y = 118, h = 62, fi = s.search.key;
-    cv.roundRect(x, y, w, h, 8, alpha(c.p.text, 0.04));
-    cells.forEach((ch, i) => {
-        const cx = x + i * cw, mid = cx + cw / 2, on = lettersOn && i === fi;
-        if (on) focusPlate(c, 'key:' + i, cx - 4, y - 5, cw + 8, h + 10, 10);
-        const col = s.moving ? c.p.off : on ? c.p.text : c.p.soft;
-        if (ch === 'SPACE') ICON.space(cv, mid, y + h / 2 + 2, 30, col);
-        else if (ch === 'DEL') ICON.back(cv, mid, y + h / 2, 30, col);
-        else txt(c, ch, mid, y + h / 2 + (on ? 13 : 10), ch.length > 1 ? 21 : on ? 36 : 28, col, { align: 'center', font: ch.length > 1 || on ? 'bold' : 'label' });
-        if (ch === 'Z' || ch === '9' || ch === '123' || ch === 'ABC') cv.fillRect(cx + cw, y + 14, 1, h - 28, c.p.line);
-        if (!s.moving) {
-            const key = ch === '123' || ch === 'ABC' ? 'DIGITS' : ch === 'SPACE' ? ' ' : ch === 'OK' ? 'SEARCH' : ch;
-            target(c, { x: cx, y: y, w: cw, h: h, key: 'key:' + i, act: { type: 'key', key: key } }, 8);
-        }
-    });
-    // the results
-    if (!f.items.length) {
-        const note = f.loading ? 'Searching...' : f.error ? 'The search failed (' + f.error + ').' : f.source.params.query ? 'No tracks found.' : typing ? 'Type a name, then OK.' : '';
-        if (note) centredNote(c, note, L.SEARCH_Y0 + 100);
-        return;
-    }
-    drawRows(c, L.rows(s), L.cursor(s), L.SEARCH_Y0, L.SEARCH_VISIBLE, onPage(c) && !typing);
+    SV.draw(c, f, { txt: txt, target: target, focusPlate: focusPlate, cover: cover, scrollBar: scrollBar, icons: ICON, alpha: alpha, messageOn: messageOn, onPage: onPage });
 }
 
 /** a message page: a headline (with the warning sign), a sentence or two, the choices as rows */
@@ -325,30 +308,51 @@ function progressLine(c, x, by, w) {
 }
 
 /**
- * now playing a music video with its picture: black over the page, the picture fitted in (aspect kept), a tap on it
- * asks for the controls (tidal.js: 4 s); with them (or the controller on the progress line, or a seek under way) the
- * title, the artists and the progress line on a band over its bottom. The bar's PREVIOUS / PAUSE / NEXT stay the kit's.
+ * now playing a music video with its picture (V2). The picture's rect is its scale mode's (video.js rect: Best fit,
+ * Fill, Zoom) in the view (v.view: the renderer's whole surface in the page's units where the kit runs the screen,
+ * else the page), black around it; what of it lies outside the view the renderer cuts. The rect is the same with
+ * and without the controls: the picture never jumps.
+ * Controls hidden (tidal.js: 4 s of playing without a touch): nothing but the picture, and the whole view is one
+ * target that asks for them. Controls shown (v.overlay, or a seek under way): the title, the artists, the scale
+ * button and the progress line on a band over the picture's bottom; black and picture are then drawn inside v.clip
+ * (the kit leaves the HMI's back column see-through). The header and the bar's PREVIOUS / PAUSE / NEXT are the kit's.
  */
 function drawVideo(c) {
     const s = c.s, cv = c.cv, p = s.player, tr = p.track, v = c.ui.video;
-    cv.fillRect(0, 0, W, H, '#000000');
-    const r = V.fit(v.w, v.h, { x: 0, y: 0, w: W, h: H });
+    const view = v.view || { x: 0, y: 0, w: W, h: H };
+    const shown = v.overlay === true || c.ui.seeking === true;
+    const edge = shown && v.clip ? v.clip : view;
+    cv.clip(edge.x, edge.y, edge.w, edge.h);
+    cv.fillRect(edge.x, edge.y, edge.w, edge.h, '#000000');
+    const r = V.rect(v.w, v.h, view, v.mode);
     v.draw(cv, r.x, r.y, r.w, r.h);
+    cv.noclip();
     c.info.video = r;
-    target(c, { x: 0, y: 0, w: W, h: H, key: 'np-video', act: { type: 'video-overlay' } }, 0);
+    // (the app takes the last hit under a finger, nav.js hitAt; the kit the first target, display.js _touch: so the
+    // picture is the first hit here and the last target below)
+    const tap = { x: edge.x, y: edge.y, w: edge.w, h: edge.h, key: 'np-video', act: { type: 'video-overlay' } };
+    c.info.hits.push(tap);
     if (messageOn(c)) {
-        cv.fillRect(0, 0, W, 60, alpha(c.p.bg, 0.8));
+        cv.fillRect(edge.x, 0, edge.w, 60, alpha(c.p.bg, 0.8));
         ICON.warn(cv, 70, 27, 24, c.p.warn);
         txt(c, s.message, 94, 38, 23, c.p.warn, { w: W - 160 });
     }
-    if (!(v.overlay || P.area(s) === 'progress' || c.ui.seeking === true)) return;
-    const x = 96, w = W - 2 * x, top = H - 176;
-    cv.fillRect(0, top, W, H - top, alpha(c.p.bg, 0.8));
-    const state = NP_STATE[p.state] || '';
-    txt(c, tr.title, x, top + 50, 38, c.p.text, { font: 'light', w: w - 200 });
-    if (state) txt(c, state, x + w, top + 48, 23, c.p.dim, { align: 'right' });
-    txt(c, L.joinArtists(tr.artists), x, top + 84, 24, c.p.dim, { w: w });
-    progressLine(c, x, top + 108, w);
+    if (shown) {
+        const x = 96, w = W - 2 * x, top = H - 176;
+        cv.fillRect(edge.x, top, edge.w, edge.y + edge.h - top, alpha(c.p.bg, 0.8));
+        // the scale button, right on the title's line: its word is the mode the picture is in
+        const bw = 176, bh = 50, bx = x + w - bw, by = top + 14;
+        if (P.area(s) === 'scale') focusPlate(c, 'np-scale', bx, by, bw, bh, bh / 2);
+        else { cv.roundRect(bx, by, bw, bh, bh / 2, c.p.tile); cv.strokeRoundRect(bx, by, bw, bh, bh / 2, 1.5, c.p.line); }
+        txt(c, V.MODE_LABELS[V.mode(v.mode)], bx + bw / 2, by + 33, 23, c.p.text, { align: 'center' });
+        target(c, { x: bx, y: by, w: bw, h: bh, key: 'np-scale', act: { type: 'video-scale' } }, bh / 2);
+        const state = NP_STATE[p.state] || '', tw = w - bw - 40;
+        const used = txt(c, tr.title, x, top + 50, 38, c.p.text, { font: 'light', w: state ? tw - 160 : tw });
+        if (state) txt(c, state, x + used + 28, top + 48, 23, c.p.dim);
+        txt(c, L.joinArtists(tr.artists), x, top + 84, 24, c.p.dim, { w: tw });
+        progressLine(c, x, top + 108, w);
+    }
+    if (typeof cv.target === 'function' && c.ui.act) cv.target(tap.x, tap.y, tap.w, tap.h, () => c.ui.act(tap.act), tap.key, 0);
 }
 
 function drawNowPlaying(c) {
@@ -406,7 +410,7 @@ const DRAW = {
 };
 
 function draw(cv, t, s, ui) {
-    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null } };
+    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null, list: null } };
     const fn = DRAW[s.screen];
     if (fn) fn(c);
     if (c.ui.volume) drawVolume(c, c.ui.volume);

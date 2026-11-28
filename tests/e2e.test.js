@@ -20,6 +20,11 @@
  * (E2E_VIDEO, the software decoder) writes its pictures into a frame file in /dev/shm and its sound into a WAV. The
  * pictures are checked against the ffmpeg command line's decode of the clip, the sound against the music player's
  * decode of the clip's own AAC (copied out), sample for sample.
+ * Scenario 14 (V2, the video view): the app itself on the kit's display as in the car (tests/lib/kit_display.js), a
+ * second client of the service, while the real video plays: what it sends the renderer (the picture's rect, the
+ * header and bar or their absence, the touch claims) with the controls shown, hidden after 4 s, and in Fill.
+ * Scenario 15 (S3, search): a text typed on the search page's keyboard, one search through the service when the
+ * typing rests, a result played, another kind, an artist's tracks.
  *
  * The scenarios run in order, one session: each starts from where the one before left the service.
  * Needs E2E_PLAYER (the player binary) and E2E_FIXTURES (make-fixtures.sh's folder); without them (as in `make
@@ -913,6 +918,136 @@ test('13. a mixed queue, track -> video -> track: tidal-player, then tidal-video
     await checkVideoWav(ps[1], vv[720].ref, { whole: true });
     await checkWav(ps[2], { whole: true });
 }, { timeout: 150000 });
+
+/**
+ * The car's screen for scenario 14: the app itself (tidal.js) on the kit's own display as in the car (mgu-render/1,
+ * the full-screen layout; tests/lib/kit_display.js), a second client of the real service. What it sends the renderer
+ * is read back from the stream: the VIDEO naming, the last frame's op 19 in screen pixels, whether the kit's header
+ * and bar are in it (they follow an XF op), and the last touch claims.
+ */
+function screenSent(h) {
+    const G = require('./lib/staged_gpu');
+    const msgs = G.messages(fs.readFileSync(h.stream));
+    const pl = msgs.filter((m) => m.type === 2).pop().p, sc = pl.readFloatLE(16), ox = pl.readFloatLE(20), oy = pl.readFloatLE(24);
+    const dev = (r) => ({ x: Math.round(r.x * sc + ox) + 0, y: Math.round(r.y * sc + oy) + 0, w: Math.round(r.w * sc), h: Math.round(r.h * sc) });
+    const frame = msgs.filter((m) => m.type === 7).pop().p;
+    const cl = msgs.filter((m) => m.type === 9).pop().p, claims = [];
+    for (let i = 0; i < cl.readUInt32LE(0); i++) claims.push(dev({ x: cl.readFloatLE(4 + i * 16), y: cl.readFloatLE(8 + i * 16), w: cl.readFloatLE(12 + i * 16), h: cl.readFloatLE(16 + i * 16) }));
+    return { named: msgs.filter((m) => m.type === 13).map((m) => m.p.slice(4).toString('utf8').replace(/\0+$/, '')),
+        video: G.videoOps(frame).map(dev), chrome: G.ops(frame).some((o) => o.op === 17), claims: claims };
+}
+
+test('14. the video view (V2) on the car\'s screen, the real service and video player: the picture at its real size on the whole 1920 x 720; after 4 s header, tabs, bar and title are gone; the first touch only brings them back; Fill draws 1920 x 1080 at 0, -180; paused they stay', async () => {
+    const app = X.app;
+    videoSetup();
+    await app.openList('fav-videos-14', 'Videos', 'tracks', 'favorites', { kind: 'videos' });
+    await app.play(0);
+    await app.until((s) => isVideoPlaying(0.5)(s) && s.player.video, 30000, 'the video playing');
+    let now = 5000000;
+    const h = await require('./lib/kit_display').kitApp({ socketPath: X.sock, video: true, kit: { now: () => now } });
+    const touch = (sx, sy) => { const pl = h.disp.place, x = (sx - pl.ox) / pl.scale, y = (sy - pl.oy) / pl.scale; h.disp.gpu.emit('touch', 1, x, y); h.disp.gpu.emit('touch', 3, x, y); };
+    const stateOf = () => app.poll().then((s) => s.player.state);
+    try {
+        await waitFor(() => h.app.state().player && h.app.state().player.video, 5000, 'the screen knows the video');
+        h.app.act({ type: 'open-now-playing' });
+        await h.frame();
+        // with the controls: the picture already where it stays, sized from what the player found (status.player.video)
+        const hd = readFrameFile(FRAME_FILE);
+        assert.deepStrictEqual([hd.w, hd.h], [1280, 720], 'the frame file');
+        let s = screenSent(h);
+        assert.deepStrictEqual(s.named, [FRAME_FILE], 'the frame file named to the renderer');
+        assert.strictEqual(s.chrome, true, 'header and bar at first');
+        assert.deepStrictEqual(s.video, [{ x: 320, y: 0, w: 1280, h: 720 }], 'Best fit: the 16:9 picture as high as the screen');
+        // 4 s of playing, nothing touched: the picture alone, every touch the app's
+        now += 4100;
+        await h.frame();
+        s = screenSent(h);
+        assert.strictEqual(s.chrome, false, 'no header, no tabs, no bar');
+        assert.deepStrictEqual(s.video, [{ x: 320, y: 0, w: 1280, h: 720 }]);
+        assert.deepStrictEqual(s.claims, [{ x: 0, y: 0, w: 1920, h: 720 }]);
+        assert.deepStrictEqual(h.app.info().hits.map((x) => x.key), ['np-video'], 'no title, no seek bar');
+        // a finger where PAUSE is: the controls come back, the video plays on
+        const b = h.disp.buttons().filter((x) => x.id === 'BTN_PLAY')[0];
+        touch(b.x + b.w / 2, 700);
+        await sleep(700);
+        assert.strictEqual(await stateOf(), 'playing', 'the first touch pressed nothing');
+        await h.frame();
+        assert.strictEqual(screenSent(h).chrome, true, 'the controls are back');
+        // the scale button: Fill
+        const sb = h.app.info().hits.filter((x) => x.key === 'np-scale')[0];
+        assert(sb, 'the scale button on the overlay');
+        h.disp.gpu.emit('touch', 1, sb.x + sb.w / 2, sb.y + sb.h / 2);
+        h.disp.gpu.emit('touch', 3, sb.x + sb.w / 2, sb.y + sb.h / 2);
+        await sleep(100);
+        assert.strictEqual(h.ctx.settings.get('videoScale'), 'fill', 'the choice is the setting');
+        await h.frame();
+        assert.deepStrictEqual(screenSent(h).video, [{ x: 0, y: -180, w: 1920, h: 1080 }], 'Fill: a third of the height is outside the screen');
+        // the second touch on PAUSE pauses the real player; paused, the controls stay
+        touch(b.x + b.w / 2, 700);
+        await app.until((st) => st.player && st.player.state === 'paused', 5000, 'paused by the touch');
+        await waitFor(() => h.app.state().player.state === 'paused', 5000, 'the screen knows');
+        now += 60000;
+        await h.frame();
+        s = screenSent(h);
+        assert.strictEqual(s.chrome, true, 'paused: the controls stay');
+        assert.deepStrictEqual(s.video, [{ x: 0, y: -180, w: 1920, h: 1080 }]);
+        assert.deepStrictEqual(h.logs.filter((l) => /^error|^warn (draw|display)/.test(l)), [], 'the screen logged no error');
+    } finally { h.close(); }
+    await app.request('stop');
+    await app.until((st) => st.player && st.player.state === 'idle', 10000, 'stopped');
+}, { timeout: 90000 });
+
+test('15. search (S3): a text typed on the keyboard, key by key; one search through the service to TIDAL when the typing rests; the results on the page; one of them played, its WAV whole; another kind, and an artist\'s tracks', async () => {
+    const app = X.app, LV = require('../apps/cmocan_tidal/listview');
+    await app.request('stop');
+    await app.until((s) => s.player && s.player.state === 'idle', 10000, 'nothing playing');
+    X.fake.data.searchTracks = [C, B, A];
+    const kf = X.fake.log.length, ks = app.sent.length, k = X.players.length;
+    const tidalSearches = () => X.fake.log.slice(kf).filter((e) => e.path === '/api/v1/search');
+    const sentSearches = () => app.sent.slice(ks).filter((x) => x.cmd === 'search');
+    app.openSearch();
+    assert.strictEqual(app.state().screen, 'LIST');
+    assert.strictEqual(app.top().kind, 'search');
+    // four taps, each on its key of the keyboard as it lies on the page (keyboard.js), one after the other
+    app.type('tone');
+    assert.strictEqual(app.state().search.query, 'tone', 'the text typed');
+    assert.strictEqual(sentSearches().length, 0, 'nothing asked while the keys are being typed');
+    await app.until((s) => { const f = s.stack[s.stack.length - 1]; return f.key === 'search:tracks:tone' && !f.loading && f.items.length === 3; }, 15000, 'the results of "tone"');
+    assert.deepStrictEqual(sentSearches().map((x) => x.params), [{ query: 'tone', kind: 'tracks', offset: 0, limit: 50 }], 'one request to the service, for the whole text');
+    assert.deepStrictEqual(tidalSearches().map((e) => [e.query.query, e.query.types]), [['tone', 'TRACKS']], 'one request to TIDAL (through client.js)');
+    // the results as the page lists them
+    assert.deepStrictEqual(app.top().items.map((t) => t.id), [C, B, A]);
+    const rows = LV.rows(app.state());
+    assert.deepStrictEqual(rows.map((r) => r.label), app.top().items.map((t) => t.title));
+    assert(rows.every((r) => r.label && !r.off), 'every result can be played: ' + JSON.stringify(rows.map((r) => [r.label, r.off])));
+    // the second result pressed: it plays, with the results as the queue; the search page stays
+    const a = await app.play(1);
+    assert.strictEqual(a.ok, true, JSON.stringify(a));
+    assert.strictEqual(app.state().screen, 'LIST');
+    assert.strictEqual(app.top().kind, 'search', 'the search page stays after play');
+    await app.until(playing(B, 1, 1), 20000, 'B playing, the second of the results');
+    assert.strictEqual(app.state().queue.key, 'search:tracks:tone');
+    assert.strictEqual(app.state().player.queueLength, 3);
+    await app.until((s) => s.player && s.player.queueIndex === 2, 30000, 'B played to its end, the third result next');
+    await app.request('stop');
+    await app.until((s) => s.player && s.player.state === 'idle', 10000, 'stopped');
+    const ps = playersSince(k);
+    assert.strictEqual(ps[0].id, B);
+    await checkWav(ps[0], { whole: true });
+    // another kind: the artists, at once (no typing to wait for); an artist opens its tracks
+    app.dispatch({ type: 'search-kind', kind: 'artists' });
+    await app.until((s) => { const f = s.stack[s.stack.length - 1]; return f.key === 'search:artists:tone' && !f.loading && f.items.length > 0; }, 15000, 'the artists');
+    assert.deepStrictEqual(tidalSearches().map((e) => e.query.types), ['TRACKS', 'ARTISTS']);
+    assert.deepStrictEqual(app.top().items[0], { id: 8847, name: 'Daft Punk', coverId: '3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10' });
+    const open = LV.rowActs(app.state(), 0)[0];
+    assert.deepStrictEqual([open.type, open.source.cmd, open.source.params], ['open-list', 'artist', { artistId: 8847 }]);
+    const f = await app.openList(open.key, open.title, open.kind, open.source.cmd, open.source.params);
+    assert.deepStrictEqual([f.title, f.items.slice(0, 3).map((t) => t.id)], ['Daft Punk', [A, B, C]], 'the artist\'s tracks, from TIDAL\'s artists/<id>/toptracks');
+    assert(X.fake.log.slice(kf).some((e) => e.path === '/api/v1/artists/8847/toptracks'));
+    // back: the results again, the text kept
+    app.dispatch({ type: 'back' });
+    assert.deepStrictEqual([app.top().kind, app.state().search.query], ['search', 'tone']);
+}, { timeout: 120000 });
 
 test('9. log out removes the session file; the app is back on the login screen', async () => {
     const app = X.app;
