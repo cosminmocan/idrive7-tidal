@@ -1,0 +1,28 @@
+{
+    "_about": "Hand-made answers of GET tracks/<id>/lyrics in TIDAL's shape (docs/live-check-results.md, L5; tidalapi media.py Lyrics). The words are made up for the tests; nothing here comes from TIDAL or reference/.",
+    "timed": {
+        "trackId": 17927864,
+        "lyricsProvider": "MUSIXMATCH",
+        "providerCommontrackId": "1000001",
+        "providerLyricsId": "2000002",
+        "lyrics": "We drive along the open road\nthe city lights behind us now\n\nOne more time, the night is ours\nhold the wheel and sing it loud\nevery mile a little song",
+        "subtitles": "[00:23.73] We drive along the open road\n[00:26.10] the city lights behind us now\n[00:29.40] One more time, the night is ours\n[00:33.05] hold the wheel and sing it loud\n[00:36.80] every mile a little song\n[05:18.20] ",
+        "isRightToLeft": false
+    },
+    "plainOnly": {
+        "trackId": 17927865,
+        "lyricsProvider": "MUSIXMATCH",
+        "providerCommontrackId": "1000003",
+        "providerLyricsId": "2000004",
+        "lyrics": "First verse, first line\r\nfirst verse, second line\r\n\r\nSecond verse, first line\r\n",
+        "subtitles": "",
+        "isRightToLeft": false
+    },
+    "edge": {
+        "trackId": 17927866,
+        "lyricsProvider": "SomeProvider",
+        "lyrics": "   ",
+        "subtitles": "[ar:Somebody]\n[ti:Something]\n[offset:+500]\n\n[00:40.00][00:10.00] Chorus line\r\n[00:05.5]Intro\n   \n[1:02.123] Late <01:02.50>word timed\n[00:20.00]\n[00:20.30]\n[xx:yy] not a stamp\nno stamp at all\n[00:30:00] Bridge\n[00:00.20] Too early after the offset",
+        "isRightToLeft": false
+    }
+}

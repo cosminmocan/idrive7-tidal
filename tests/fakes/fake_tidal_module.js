@@ -17,6 +17,10 @@
  *                                  videoUrls: { <videoId>: { url, quality } | { error: code } }   what videoUrl(id, height) answers
  *                                  videoUrl: (id, height, n) -> answer   (overrides videoUrls)
  *                                  covers: { <coverId>: Buffer }
+ *                                  lyrics: { <trackId>: { lines, plain, provider } | { error: code } }   what lyrics(id)
+ *                                         answers (the contract's shape, as lib/tidal/lyrics.js gives it); none: no
+ *                                         lyrics ({ lines: null, plain: null, provider: null }, TIDAL's 404)
+ *                                  lyricsDelayMs   lyrics(id) answers after this long
  *                                  fail: { <method>: code }   every call of that method rejects with code
  *                                  calls: [] (filled: { method, args })
  *                                  logoutLeavesFiles: true   logout() forgets the session but leaves its files
@@ -159,6 +163,14 @@ function createFakeTidal(cfg) {
                 if (!a) throw err('not-found');
                 if (a.error) throw err(a.error, a.retryAfter ? { retryAfter: a.retryAfter } : {});
                 return a;
+            }),
+            lyrics: (id) => call('lyrics', [id], () => {
+                needLogin(); needNet();
+                return new Promise((r) => setTimeout(r, cfg.lyricsDelayMs || 0)).then(() => {
+                    const a = (cfg.lyrics || {})[id];
+                    if (a && a.error) throw err(a.error);
+                    return a ? Object.assign({ lines: null, plain: null, provider: null }, a) : { lines: null, plain: null, provider: null };
+                });
             }),
             cover: (coverId) => call('cover', [coverId], () => {
                 needLogin();
