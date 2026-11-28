@@ -104,7 +104,7 @@ test('dnsFromResolvConf takes the IPv4 name servers, with a fallback', () => {
     assert.deepStrictEqual(L.dnsFromResolvConf(''), ['1.1.1.1']);
 });
 
-test('the whole check against the fake TIDAL: login, ten favourites, both stream addresses, 256 KiB of each, fixtures', () =>
+test('the whole check against the fake TIDAL: login, ten favourites, the HIGH stream address only (F0: no LOSSLESS asked), 256 KiB of it, fixtures', () =>
     F.createFakeTidal({ loginInterval: 1 }).then((fake) => {
         const dir = F.tmpDir('live-check');
         fake.files['77777703.flac'] = Buffer.concat([Buffer.from('fLaC'), Buffer.alloc(300 * 1024, 7)]);
@@ -120,21 +120,21 @@ test('the whole check against the fake TIDAL: login, ten favourites, both stream
             assert.ok(/https:\/\/link\.tidal\.com\//.test(text), 'the link is printed');
             assert.strictEqual(report.loggedIn, true);
             assert.strictEqual(report.favorites.length, 7, 'up to ten: all seven of the fake');
-            assert.strictEqual(report.streams.LOSSLESS.container, 'flac');
-            assert.strictEqual(report.streams.LOSSLESS.bytes, 256 * 1024);
-            assert.strictEqual(report.streams.LOSSLESS.startsWithFlac, true);
+            assert.deepStrictEqual(Object.keys(report.streams), ['HIGH']);
+            assert.strictEqual(report.streams.HIGH.bytes, 256 * 1024);
+            assert.deepStrictEqual(fake.log.filter((e) => /urlpostpaywall/.test(e.path)).map((e) => e.query.audioquality), ['HIGH', 'HIGH'], 'the address, and its recording');
             assert.strictEqual(report.streams.HIGH.container, 'mp4');
             assert.strictEqual(report.streams.HIGH.moovBeforeMdat, true);
             assert.ok(/moov.*before.*mdat/i.test(text), text);
             const fx = fs.readdirSync(path.join(dir, 'fixtures')).sort();
-            ['favorites_tracks.json', 'urlpostpaywall_HIGH.json', 'urlpostpaywall_LOSSLESS.json'].forEach((f) => assert.ok(fx.indexOf(f) >= 0, fx.join(',')));
+            ['favorites_tracks.json', 'urlpostpaywall_HIGH.json'].forEach((f) => assert.ok(fx.indexOf(f) >= 0, fx.join(',')));
+            assert.strictEqual(fx.indexOf('urlpostpaywall_LOSSLESS.json'), -1, fx.join(','));
             const all = fx.map((f) => fs.readFileSync(path.join(dir, 'fixtures', f), 'utf8')).join('\n');
             assert.ok(!/fake-access|fake-refresh|192837465/.test(all), 'scrubbed');
             assert.ok(fs.existsSync(path.join(dir, 'session.json')));
             const ranges = fake.log.filter((e) => /^\/files\//.test(e.path)).map((e) => e.headers.range);
-            assert.deepStrictEqual(ranges, ['bytes=0-262143', 'bytes=0-262143']);
-            return fake.close();
-        }, (e) => { clearTimeout(approveSoon); return fake.close().then(() => { throw e; }); });
+            assert.deepStrictEqual(ranges, ['bytes=0-262143']);
+        }).then(() => fake.close(), (e) => { clearTimeout(approveSoon); return fake.close().then(() => { throw e; }); });   // a failed assert closes the fake too (else the file never ends)
     }), { timeout: 30000 });
 
 run();

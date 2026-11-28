@@ -220,7 +220,7 @@ test('app: Settings > QR log shows the service\'s lines; Refresh shows the newer
         assert.ok(/svc: 17:05:07/.test(allPages(sh.child)));
         // the other rows of the settings work as before
         sh.child = null;
-        sh.focus = 1;
+        sh.focus = SPEC.settings.map((x) => x.key).indexOf('wheel');
         assert.strictEqual(await press(sh), null);
         assert.strictEqual(ctx.settings.get('wheel'), false, 'a switch still switches');
         assert.deepStrictEqual(ctx.errors, []);
