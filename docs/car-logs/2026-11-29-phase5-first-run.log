@@ -1,0 +1,373 @@
+# cmocan_tidal 0.1.4, 7 of 8 pages, missing: 1
+-- 2026-11-29 (UTC)
+09:02:51 state MAIN covered by an HMI popup
+09:02:51 renderd: not on screen
+09:02:54 state MAIN has focus again
+09:02:55 renderd: on screen
+09:06:51 state MAIN covered by an HMI popup
+09:06:51 renderd: not on screen
+09:06:57 entry point CMOCAN_TIDAL_ENTRY (UNSPECIFIED)
+09:06:57 entry point CMOCAN_TIDAL_ENTRY (ENTRY_POINT)
+09:06:57 renderd: on screen
+09:07:01 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+09:12:08 click BTN_SETTINGS
+09:13:42 click BTN_PLAY
+09:13:42 car audio: disconnect {"amError":"E_OK"}
+09:13:42 car audio: source unavailable
+09:13:45 state MAIN covered by an HMI popup
+09:13:45 renderd: not on screen
+09:13:55 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+09:14:23 entry point CMOCAN_TIDAL_ENTRY (UNSPECIFIED)
+09:14:23 entry point CMOCAN_TIDAL_ENTRY (ENTRY_POINT)
+09:14:23 renderd: on screen
+09:14:25 car audio: source available
+09:14:25 car audio: connect {"mainConnectionID":14,"amError":"E_OK"}
+09:14:45 renderd: not on screen
+09:14:45 state MAIN covered by an HMI popup
+09:14:47 entry point CMOCAN_TIDAL_ENTRY (UNSPECIFIED)
+09:14:47 entry point CMOCAN_TIDAL_ENTRY (ENTRY_POINT)
+09:14:47 renderd: on screen
+09:14:56 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+09:15:59 click BTN_PLAY
+09:15:59 car audio: disconnect {"amError":"E_OK"}
+09:15:59 car audio: source unavailable
+09:16:00 renderd: not on screen
+09:16:00 state MAIN covered by an HMI popup
+09:16:11 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+09:16:51 entry point CMOCAN_TIDAL_ENTRY (UNSPECIFIED)
+09:16:51 entry point CMOCAN_TIDAL_ENTRY (ENTRY_POINT)
+09:16:51 renderd: on screen
+09:16:57 state MAIN covered by an HMI popup
+09:16:57 renderd: not on screen
+09:17:08 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+09:17:21 entry point CMOCAN_TIDAL_ENTRY (UNSPECIFIED)
+09:17:21 entry point CMOCAN_TIDAL_ENTRY (ENTRY_POINT)
+09:17:21 renderd: on screen
+09:17:29 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+09:17:34 car audio: source available
+09:17:34 car audio: connect {"mainConnectionID":17,"amError":"E_OK"}
+09:19:16 click BTN_PLAY
+09:19:16 car audio: disconnect {"amError":"E_OK"}
+09:19:16 car audio: source unavailable
+09:19:24 click BTN_SETTINGS
+-- 2026-11-29 (UTC)
+09:19:31 WARN Stop all (from cmocan_tidal): stopping
+09:19:36 WARN Stop all ended (cmocan_tidal): going on
+09:19:46 WARN Stop all (from cmocan_tidal): stopping
+09:19:54 state MAIN covered by an HMI popup
+09:19:54 renderd: not on screen
+09:20:05 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+09:27:29 SDK_ERROR Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedMemory failed due to Error: method call getCurrentlyUsedMemory() with session 1504(0x5e0) timed 
+09:27:29 SDK_ERROR AnalyticsMemoryEvents::startMemoryTimer failed to get currently used memory due to { Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedMemory fail
+09:27:29 SDK_ERROR Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedCPU failed due to Error: method call getCurrentlyUsedCPU() with session 1505(0x5e1) timed out af
+09:27:29 SDK_ERROR AnalyticsCPUEvents::startCPUTimer failed to get currently used CPU due to { Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedCPU failed due to Er
+09:32:27 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+12:11:25 SDK_ERROR Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedMemory failed due to Error: method call getCurrentlyUsedMemory() with session 3167(0xc5f) timed 
+12:11:25 SDK_ERROR AnalyticsMemoryEvents::startMemoryTimer failed to get currently used memory due to { Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedMemory fail
+12:11:25 SDK_ERROR Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedCPU failed due to Error: method call getCurrentlyUsedCPU() with session 3168(0xc60) timed out af
+12:11:25 SDK_ERROR AnalyticsCPUEvents::startCPUTimer failed to get currently used CPU due to { Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedCPU failed due to Er
+12:26:58 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+12:40:56 entry point CMOCAN_TIDAL_ENTRY (UNSPECIFIED)
+12:40:56 entry point CMOCAN_TIDAL_ENTRY (ENTRY_POINT)
+12:40:56 renderd: on screen
+12:41:01 WARN Stop all ended (cmocan_tidal): going on
+12:41:27 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+12:41:37 car audio: source available
+12:41:37 car audio: connect {"mainConnectionID":35,"amError":"E_OK"}
+12:43:50 state MAIN covered by an HMI popup
+12:43:50 renderd: not on screen
+12:50:56 state MAIN has focus again
+12:50:56 renderd: on screen
+12:51:27 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+12:55:18 renderd: not on screen
+12:55:19 state MAIN covered by an HMI popup
+12:55:29 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+13:00:08 car audio: our connection 35 is gone (the car switched to another source): not taking the speakers back
+13:00:08 audio: the car switched to another source: pausing
+13:01:26 SDK_ERROR Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedMemory failed due to Error: method call getCurrentlyUsedMemory() with session 4668(0x123c) timed
+13:01:26 SDK_ERROR AnalyticsMemoryEvents::startMemoryTimer failed to get currently used memory due to { Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedMemory fail
+13:01:26 SDK_ERROR Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedCPU failed due to Error: method call getCurrentlyUsedCPU() with session 4669(0x123d) timed out a
+13:01:26 SDK_ERROR AnalyticsCPUEvents::startCPUTimer failed to get currently used CPU due to { Error: Proxy[OAPController@OAPControllerInst1]::getCurrentlyUsedCPU failed due to Er
+17:36:48 starting cmocan_tidal 0.1.4 (node up 2355 ms)
+17:36:49 registered active (3178 ms)
+17:36:50 renderd: socket /run/mgu-renderd/renderd.sock
+17:36:50 registered active (3995 ms)
+17:36:50 screen resources done (4052 ms)
+17:36:50 settings screen done (4131 ms)
+17:36:50 app start done (4253 ms)
+17:36:50 app start (until it can draw) done (4254 ms)
+17:36:50 initialized (start reason ENTRY_POINT, 4294 ms)
+17:36:50 app can draw (4336 ms): ready, its start goes on
+17:36:50 mapped entry 2661afa3-1d8c-5c9d-8ac2-6a96f37f7f99 -> MAIN (4341 ms)
+-- 2026-11-29 (UTC)
+17:36:50 renderd: connected, screen 1920x720, mgu-render/1 {"touch":true,"controller":true,"frontGate":true,"video":true}
+17:36:51 display: renderer placement {"x":0,"y":0,"w":1920,"h":720,"full":true,"scale":1.164,"ox":71,"oy":36,"barTop":641} (layout full)
+17:36:51 frames: in RAM (/tmp/mgu-frames-cmocan_tidal-12223)
+17:36:51 image MAIN_GFX: png written 115 ms
+17:36:51 renderd: not on screen
+17:36:51 image MAIN_GFX: handle 284164569
+17:36:51 image MAIN_GFX: shown after 363 ms
+17:36:52 renderd: on screen
+17:36:52 car volume: 25
+17:36:52 parked check: speed subscribed
+17:36:52 SDK_ERROR Error: buildTypedProxy(de.bmw.infotainment.telematic.usso.USSO@USSO_1) failed due to Error: fileAccess::readJsonFile failed due to Error: ENOENT: no such file o
+17:36:52 SDK_ERROR Error: TokenImpl::init failed due to { Error: buildTypedProxy(de.bmw.infotainment.telematic.usso.USSO@USSO_1) failed due to Error: fileAccess::readJsonFile fail
+17:36:52 SDK_ERROR Error: UserImpl::cleanup Failed due to { Error: TokenImpl::init failed due to { Error: buildTypedProxy(de.bmw.infotainment.telematic.usso.USSO@USSO_1) failed du
+17:36:52 SDK_ERROR Error: UserImpl::init failed due to { Error: TokenImpl::init failed due to { Error: buildTypedProxy(de.bmw.infotainment.telematic.usso.USSO@USSO_1) failed due t
+17:36:52 SDK_ERROR Error: UserManagerImpl::cleanup Failed due to { Error: UserImpl::init failed due to { Error: TokenImpl::init failed due to { Error: buildTypedProxy(de.bmw.infot
+17:36:52 SDK_ERROR Error: UserManagerImpl::init failed due to { Error: UserImpl::init failed due to { Error: TokenImpl::init failed due to { Error: buildTypedProxy(de.bmw.infotain
+17:36:52 SDK_ERROR AnalyticsServiceImpl::init failed to initialize due to { Error: UserManagerImpl::init failed due to { Error: UserImpl::init failed due to { Error: TokenImpl::in
+17:37:00 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+17:37:09 car audio: source available
+17:37:09 car audio: connect {"mainConnectionID":3,"amError":"E_OK"}
+17:37:12 state MAIN covered by an HMI popup
+17:37:12 renderd: not on screen
+17:37:15 state MAIN has focus again
+17:37:15 renderd: on screen
+17:37:20 safe boot: start ok
+17:38:00 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+17:40:29 car audio: our connection 3 is gone (the car switched to another source): not taking the speakers back
+17:40:29 audio: the car switched to another source: pausing
+17:40:35 click BTN_PLAY
+17:40:35 car audio: source available
+17:40:35 car audio: connect {"mainConnectionID":5,"amError":"E_OK"}
+17:45:58 renderd: not on screen
+17:45:59 renderd: on screen
+17:46:00 renderd: not on screen
+17:46:01 renderd: on screen
+17:46:01 state MAIN covered by an HMI popup
+17:46:02 renderd: not on screen
+17:46:03 state MAIN has focus again
+17:46:03 renderd: on screen
+17:47:00 SDK_ERROR Error: promiseWithTimeout::promiseWithTimeout AnalyticsServiceImpl::sendPlatformEvent analytics internal timeout. Works as designed. Analytics is most likely di
+17:49:35 state MAIN covered by an HMI popup
+17:49:35 renderd: not on screen
+17:49:49 state MAIN has focus again
+17:49:49 renderd: on screen
+17:49:53 state MAIN covered by an HMI popup
+17:49:53 renderd: not on screen
+17:50:24 state MAIN has focus again
+17:50:24 renderd: on screen
+17:50:40 state MAIN covered by an HMI popup
+17:50:40 renderd: not on screen
+17:50:41 state MAIN has focus again
+17:50:41 renderd: on screen
+17:51:28 state MAIN covered by an HMI popup
+17:51:28 renderd: not on screen
+17:51:30 car audio: our connection 5 is gone (the car switched to another source): not taking the speakers back
+17:51:30 audio: the car switched to another source: pausing
+17:51:37 state MAIN has focus again
+17:51:38 renderd: on screen
+17:51:42 click BTN_SETTINGS
+17:51:47 renderd: not on screen
+17:51:47 state MAIN covered by an HMI popup
+17:51:48 entry point CMOCAN_TIDAL_ENTRY (UNSPECIFIED)
+17:51:48 entry point CMOCAN_TIDAL_ENTRY (ENTRY_POINT)
+17:51:48 renderd: on screen
+17:51:50 click BTN_SETTINGS
+-- 2026-11-29 (UTC)
+17:51:53 svc: 17:37:19 player: tidal-video: the sound starts at 66.066 s; 1.334 s of it thrown away
+17:51:53 svc: 17:37:19 player: tidal-video: video: msdk: the Intel Media SDK decodes on /dev/dri/renderD128
+17:51:53 svc: 17:37:19 player: tidal-video: video: 1280x720, msdk decoder, /dev/shm/mgu-video-cmocan-tidal
+17:51:53 svc: 17:37:19 player 5298: {"ev":"video","state":"open","decoder":"msdk","width":1280,"height":720,"file":"/dev/shm/mgu-video-cmocan-tidal"}
+17:51:53 svc: 17:37:19 player: tidal-video: playing at 67.400 s: 1.67 s queued
+17:51:53 svc: 17:37:20 playing video 511774466 (720p, msdk) from 67.4 s
+17:51:53 svc: 17:39:08 next: video 489520377 (2 of 50)
+17:51:53 svc: 17:39:08 player: tidal-video: control: quit
+17:51:53 svc: 17:39:08 player: tidal-video: decoded 5462 sound frames (0 errors), 5593088 frames at 48 kHz
+17:51:53 svc: 17:39:08 player: tidal-video: video: 2617 pictures shown, 0 left out, 0 decode errors
+17:51:53 svc: 17:39:08 player: tidal-video: quit
+17:51:53 svc: 17:39:08 player 5298: exited, code 0
+17:51:53 svc: 17:39:10 video 489520377: 1080x720, 44 segments, 262.6 s (2.5 Mbit/s)
+17:51:53 svc: 17:39:10 player: tidal-video: running as uid 65534 gid 65534 with 3 groups
+17:51:53 svc: 17:39:10 player: tidal-video: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:39:10 player 5810: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:39:12 player: tidal-video: aac, 48000 Hz, 2 channels; picture h264 1080x720; first timestamp 9.957 s
+17:51:53 svc: 17:39:12 player 5810: {"ev":"open","codec":"aac","rate":48000,"channels":2,"duration":null,"video":{"codec":"h264","width":1080,"height":720}}
+17:51:53 svc: 17:39:12 player: tidal-video: the sound starts at 0.000 s; 0.000 s of it thrown away
+17:51:53 svc: 17:39:12 player: tidal-video: playing at 0.000 s: 1.73 s queued
+17:51:53 svc: 17:39:12 player: tidal-video: video: msdk: the Intel Media SDK decodes on /dev/dri/renderD128
+17:51:53 svc: 17:39:12 player: tidal-video: video: 1080x720, msdk decoder, /dev/shm/mgu-video-cmocan-tidal
+17:51:53 svc: 17:39:12 player 5810: {"ev":"video","state":"open","decoder":"msdk","width":1080,"height":720,"file":"/dev/shm/mgu-video-cmocan-tidal"}
+17:51:53 svc: 17:39:13 playing video 489520377 (720p, msdk)
+17:51:53 svc: 17:40:23 next: video 467452477 (3 of 50)
+17:51:53 svc: 17:40:23 player: tidal-video: control: quit
+17:51:53 svc: 17:40:23 player: tidal-video: decoded 3582 sound frames (0 errors), 3667968 frames at 48 kHz
+17:51:53 svc: 17:40:23 player: tidal-video: video: 1686 pictures shown, 0 left out, 0 decode errors
+17:51:53 svc: 17:40:23 player: tidal-video: quit
+17:51:53 svc: 17:40:23 player 5810: exited, code 0
+17:51:53 svc: 17:40:24 video 467452477: 1280x720, 39 segments, 231 s (2.6 Mbit/s)
+17:51:53 svc: 17:40:24 player: tidal-video: running as uid 65534 gid 65534 with 3 groups
+17:51:53 svc: 17:40:24 player: tidal-video: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:40:24 player 6118: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:40:26 player: tidal-video: aac, 48000 Hz, 2 channels; picture h264 1280x720; first timestamp 9.957 s
+17:51:53 svc: 17:40:26 player 6118: {"ev":"open","codec":"aac","rate":48000,"channels":2,"duration":null,"video":{"codec":"h264","width":1280,"height":720}}
+17:51:53 svc: 17:40:26 player: tidal-video: the sound starts at 0.000 s; 0.000 s of it thrown away
+17:51:53 svc: 17:40:26 player: tidal-video: video: msdk: the Intel Media SDK decodes on /dev/dri/renderD128
+17:51:53 svc: 17:40:26 player: tidal-video: video: 1280x720, msdk decoder, /dev/shm/mgu-video-cmocan-tidal
+17:51:53 svc: 17:40:26 player 6118: {"ev":"video","state":"open","decoder":"msdk","width":1280,"height":720,"file":"/dev/shm/mgu-video-cmocan-tidal"}
+-- 2026-11-29 (UTC)
+17:51:53 svc: 17:40:26 player: tidal-video: playing at 0.000 s: 2.18 s queued
+17:51:53 svc: 17:40:27 playing video 467452477 (720p, msdk)
+17:51:53 svc: 17:40:29 pause: video 467452477
+17:51:53 svc: 17:40:29 player: tidal-video: control: pause
+17:51:53 svc: 17:40:35 resume: video 467452477
+17:51:53 svc: 17:40:35 player: tidal-video: control: resume
+17:51:53 svc: 17:40:42 next: video 498511721 (4 of 50)
+17:51:53 svc: 17:40:42 player: tidal-video: control: quit
+17:51:53 svc: 17:40:42 player: tidal-video: video: 229 pictures shown, 0 left out, 0 decode errors
+17:51:53 svc: 17:40:42 player: tidal-video: decoded 617 sound frames (0 errors), 631808 frames at 48 kHz
+17:51:53 svc: 17:40:42 player: tidal-video: quit
+17:51:53 svc: 17:40:42 player 6118: exited, code 0
+17:51:53 svc: 17:40:43 video 498511721: 1280x720, 37 segments, 217.8 s (2 Mbit/s)
+17:51:53 svc: 17:40:43 player: tidal-video: running as uid 65534 gid 65534 with 3 groups
+17:51:53 svc: 17:40:43 player: tidal-video: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:40:43 player 6158: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:40:46 player: tidal-video: aac, 48000 Hz, 2 channels; picture h264 1280x720; first timestamp 9.957 s
+17:51:53 svc: 17:40:46 player 6158: {"ev":"open","codec":"aac","rate":48000,"channels":2,"duration":null,"video":{"codec":"h264","width":1280,"height":720}}
+17:51:53 svc: 17:40:46 player: tidal-video: the sound starts at 0.000 s; 0.000 s of it thrown away
+17:51:53 svc: 17:40:46 player: tidal-video: video: msdk: the Intel Media SDK decodes on /dev/dri/renderD128
+17:51:53 svc: 17:40:46 player: tidal-video: video: 1280x720, msdk decoder, /dev/shm/mgu-video-cmocan-tidal
+17:51:53 svc: 17:40:46 player 6158: {"ev":"video","state":"open","decoder":"msdk","width":1280,"height":720,"file":"/dev/shm/mgu-video-cmocan-tidal"}
+17:51:53 svc: 17:40:46 player: tidal-video: playing at 0.000 s: 1.51 s queued
+17:51:53 svc: 17:40:46 playing video 498511721 (720p, msdk)
+17:51:53 svc: 17:44:09 next: video 459622790 (5 of 50)
+17:51:53 svc: 17:44:09 player: tidal-video: control: quit
+17:51:53 svc: 17:44:09 player: tidal-video: decoded 9801 sound frames (0 errors), 10036224 frames at 48 kHz
+17:51:53 svc: 17:44:09 player: tidal-video: video: 4866 pictures shown, 0 left out, 0 decode errors
+17:51:53 svc: 17:44:09 player: tidal-video: quit
+17:51:53 svc: 17:44:09 player 6158: exited, code 0
+17:51:53 svc: 17:44:11 video 459622790: 1280x720, 34 segments, 199.1 s (1.9 Mbit/s)
+17:51:53 svc: 17:44:11 player: tidal-video: running as uid 65534 gid 65534 with 3 groups
+17:51:53 svc: 17:44:11 player: tidal-video: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:44:11 player 6518: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:44:14 player: tidal-video: aac, 48000 Hz, 2 channels; picture h264 1280x720; first timestamp 9.957 s
+17:51:53 svc: 17:44:14 player 6518: {"ev":"open","codec":"aac","rate":48000,"channels":2,"duration":null,"video":{"codec":"h264","width":1280,"height":720}}
+17:51:53 svc: 17:44:14 player: tidal-video: the sound starts at 0.000 s; 0.000 s of it thrown away
+17:51:53 svc: 17:44:14 player: tidal-video: video: msdk: the Intel Media SDK decodes on /dev/dri/renderD128
+17:51:53 svc: 17:44:14 player: tidal-video: video: 1280x720, msdk decoder, /dev/shm/mgu-video-cmocan-tidal
+17:51:53 svc: 17:44:14 player 6518: {"ev":"video","state":"open","decoder":"msdk","width":1280,"height":720,"file":"/dev/shm/mgu-video-cmocan-tidal"}
+17:51:53 svc: 17:44:14 player: tidal-video: playing at 0.000 s: 1.88 s queued
+17:51:53 svc: 17:44:14 playing video 459622790 (720p, msdk)
+17:51:53 svc: 17:45:15 next: video 472248747 (6 of 50)
+17:51:53 svc: 17:45:15 player: tidal-video: control: quit
+17:51:53 svc: 17:45:15 player: tidal-video: decoded 3165 sound frames (0 errors), 3240960 frames at 48 kHz
+-- 2026-11-29 (UTC)
+17:51:53 svc: 17:45:15 player: tidal-video: video: 1474 pictures shown, 0 left out, 0 decode errors
+17:51:53 svc: 17:45:15 player: tidal-video: quit
+17:51:53 svc: 17:45:15 player 6518: exited, code 0
+17:51:53 svc: 17:45:17 video 472248747: 1280x720, 29 segments, 173.3 s (3.1 Mbit/s)
+17:51:53 svc: 17:45:17 player: tidal-video: running as uid 65534 gid 65534 with 3 groups
+17:51:53 svc: 17:45:17 player: tidal-video: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:45:17 player 6659: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:45:18 player: tidal-video: aac, 48000 Hz, 2 channels; picture h264 1280x720; first timestamp 9.957 s
+17:51:53 svc: 17:45:18 player 6659: {"ev":"open","codec":"aac","rate":48000,"channels":2,"duration":null,"video":{"codec":"h264","width":1280,"height":720}}
+17:51:53 svc: 17:45:18 player: tidal-video: the sound starts at 0.000 s; 0.000 s of it thrown away
+17:51:53 svc: 17:45:18 player: tidal-video: playing at 0.000 s: 1.60 s queued
+17:51:53 svc: 17:45:18 player: tidal-video: video: msdk: the Intel Media SDK decodes on /dev/dri/renderD128
+17:51:53 svc: 17:45:18 player: tidal-video: video: 1280x720, msdk decoder, /dev/shm/mgu-video-cmocan-tidal
+17:51:53 svc: 17:45:18 player 6659: {"ev":"video","state":"open","decoder":"msdk","width":1280,"height":720,"file":"/dev/shm/mgu-video-cmocan-tidal"}
+17:51:53 svc: 17:45:19 playing video 472248747 (720p, msdk)
+17:51:53 svc: 17:45:22 next: video 383806465 (7 of 50)
+17:51:53 svc: 17:45:22 player: tidal-video: control: quit
+17:51:53 svc: 17:45:22 player: tidal-video: decoded 457 sound frames (0 errors), 467968 frames at 48 kHz
+17:51:53 svc: 17:45:22 player: tidal-video: video: 87 pictures shown, 0 left out, 0 decode errors
+17:51:53 svc: 17:45:22 player: tidal-video: quit
+17:51:53 svc: 17:45:22 player 6659: exited, code 0
+17:51:53 svc: 17:45:23 video 383806465: 1280x720, 47 segments, 280.3 s (2.7 Mbit/s)
+17:51:53 svc: 17:45:23 player: tidal-video: running as uid 65534 gid 65534 with 3 groups
+17:51:53 svc: 17:45:23 player: tidal-video: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:45:23 player 6677: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:45:26 player: tidal-video: aac, 48000 Hz, 2 channels; picture h264 1280x720; first timestamp 9.957 s
+17:51:53 svc: 17:45:26 player 6677: {"ev":"open","codec":"aac","rate":48000,"channels":2,"duration":null,"video":{"codec":"h264","width":1280,"height":720}}
+17:51:53 svc: 17:45:26 player: tidal-video: the sound starts at 0.000 s; 0.000 s of it thrown away
+17:51:53 svc: 17:45:26 player: tidal-video: video: msdk: the Intel Media SDK decodes on /dev/dri/renderD128
+17:51:53 svc: 17:45:26 player: tidal-video: video: 1280x720, msdk decoder, /dev/shm/mgu-video-cmocan-tidal
+17:51:53 svc: 17:45:26 player 6677: {"ev":"video","state":"open","decoder":"msdk","width":1280,"height":720,"file":"/dev/shm/mgu-video-cmocan-tidal"}
+17:51:53 svc: 17:45:26 player: tidal-video: playing at 0.000 s: 1.54 s queued
+17:51:53 svc: 17:45:26 playing video 383806465 (720p, msdk)
+17:51:53 svc: 17:45:34 seek: video 383806465 to 87.4 s (segment 15 of 47, from 84.1 s)
+17:51:53 svc: 17:45:34 player: tidal-video: control: quit
+17:51:53 svc: 17:45:34 player: tidal-video: decoded 671 sound frames (0 errors), 687104 frames at 48 kHz
+17:51:53 svc: 17:45:34 player: tidal-video: video: 197 pictures shown, 0 left out, 0 decode errors
+17:51:53 svc: 17:45:34 player: tidal-video: quit
+17:51:53 svc: 17:45:34 player 6677: exited, code 0
+17:51:53 svc: 17:45:34 player: tidal-video: running as uid 65534 gid 65534 with 3 groups
+17:51:53 svc: 17:45:34 player: tidal-video: starting at 87.400 s (the input starts at 84.084 s): what is before it is thrown away
+-- 2026-11-29 (UTC)
+17:51:53 svc: 17:45:34 player: tidal-video: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:45:34 player 6702: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:45:36 player: tidal-video: aac, 48000 Hz, 2 channels; picture h264 1280x720; first timestamp 94.053 s
+17:51:53 svc: 17:45:36 player 6702: {"ev":"open","codec":"aac","rate":48000,"channels":2,"duration":null,"video":{"codec":"h264","width":1280,"height":720}}
+17:51:53 svc: 17:45:36 player: tidal-video: the sound starts at 84.084 s; 3.316 s of it thrown away
+17:51:53 svc: 17:45:36 player: tidal-video: video: msdk: the Intel Media SDK decodes on /dev/dri/renderD128
+17:51:53 svc: 17:45:36 player: tidal-video: video: 1280x720, msdk decoder, /dev/shm/mgu-video-cmocan-tidal
+17:51:53 svc: 17:45:36 player 6702: {"ev":"video","state":"open","decoder":"msdk","width":1280,"height":720,"file":"/dev/shm/mgu-video-cmocan-tidal"}
+17:51:53 svc: 17:45:36 player: tidal-video: playing at 87.400 s: 1.80 s queued
+17:51:53 svc: 17:45:37 playing video 383806465 (720p, msdk) from 87.4 s
+17:51:53 svc: 17:46:52 next: video 535973142 (8 of 50)
+17:51:53 svc: 17:46:52 player: tidal-video: control: quit
+17:51:53 svc: 17:46:52 player: tidal-video: decoded 3966 sound frames (0 errors), 4061184 frames at 48 kHz
+17:51:53 svc: 17:46:52 player: tidal-video: video: 1804 pictures shown, 0 left out, 0 decode errors
+17:51:53 svc: 17:46:52 player: tidal-video: quit
+17:51:53 svc: 17:46:52 player 6702: exited, code 0
+17:51:53 svc: 17:46:53 video 535973142: 946x720, 33 segments, 195.6 s (2.4 Mbit/s)
+17:51:53 svc: 17:46:53 player: tidal-video: running as uid 65534 gid 65534 with 3 groups
+17:51:53 svc: 17:46:53 player: tidal-video: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:46:53 player 6861: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:46:57 player: tidal-video: aac, 48000 Hz, 2 channels; picture h264 946x720; first timestamp 9.957 s
+17:51:53 svc: 17:46:57 player 6861: {"ev":"open","codec":"aac","rate":48000,"channels":2,"duration":null,"video":{"codec":"h264","width":946,"height":720}}
+17:51:53 svc: 17:46:57 player: tidal-video: the sound starts at 0.000 s; 0.000 s of it thrown away
+17:51:53 svc: 17:46:57 player: tidal-video: video: msdk: the Intel Media SDK decodes on /dev/dri/renderD128
+17:51:53 svc: 17:46:57 player: tidal-video: video: 946x720, msdk decoder, /dev/shm/mgu-video-cmocan-tidal
+17:51:53 svc: 17:46:57 player 6861: {"ev":"video","state":"open","decoder":"msdk","width":946,"height":720,"file":"/dev/shm/mgu-video-cmocan-tidal"}
+17:51:53 svc: 17:46:57 player: tidal-video: playing at 0.000 s: 1.58 s queued
+17:51:53 svc: 17:46:57 playing video 535973142 (720p, msdk)
+17:51:53 svc: 17:47:01 seek: video 535973142 to 23.3 s (segment 4 of 33, from 18 s)
+17:51:53 svc: 17:47:01 player: tidal-video: control: quit
+17:51:53 svc: 17:47:01 player: tidal-video: decoded 481 sound frames (0 errors), 492544 frames at 48 kHz
+17:51:53 svc: 17:47:01 player: tidal-video: video: 100 pictures shown, 0 left out, 0 decode errors
+17:51:53 svc: 17:47:01 player: tidal-video: quit
+17:51:53 svc: 17:47:01 player 6861: exited, code 0
+17:51:53 svc: 17:47:01 player: tidal-video: running as uid 65534 gid 65534 with 3 groups
+17:51:53 svc: 17:47:01 player: tidal-video: starting at 23.300 s (the input starts at 18.018 s): what is before it is thrown away
+# cmocan_tidal 0.1.4, 1 of 8 pages, missing: 2, 3, 4, 5, 6, 7, 8
+-- 2026-11-29 (UTC)
+17:51:53 svc: 17:47:01 player: tidal-video: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:47:01 player 6887: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:47:04 player: tidal-video: aac, 48000 Hz, 2 channels; picture h264 946x720; first timestamp 27.984 s
+17:51:53 svc: 17:47:04 player 6887: {"ev":"open","codec":"aac","rate":48000,"channels":2,"duration":null,"video":{"codec":"h264","width":946,"height":720}}
+17:51:53 svc: 17:47:04 player: tidal-video: the sound starts at 18.018 s; 5.282 s of it thrown away
+17:51:53 svc: 17:47:04 player: tidal-video: video: msdk: the Intel Media SDK decodes on /dev/dri/renderD128
+17:51:53 svc: 17:47:04 player: tidal-video: video: 946x720, msdk decoder, /dev/shm/mgu-video-cmocan-tidal
+17:51:53 svc: 17:47:04 player 6887: {"ev":"video","state":"open","decoder":"msdk","width":946,"height":720,"file":"/dev/shm/mgu-video-cmocan-tidal"}
+17:51:53 svc: 17:47:04 player: tidal-video: playing at 23.300 s: 1.78 s queued
+17:51:53 svc: 17:47:04 playing video 535973142 (720p, msdk) from 23.3 s
+17:51:53 svc: 17:48:32 play: track 497634763 (1 of 50)
+17:51:53 svc: 17:48:32 player: tidal-video: control: quit
+17:51:53 svc: 17:48:32 player: tidal-video: decoded 4680 sound frames (0 errors), 4792320 frames at 48 kHz
+17:51:53 svc: 17:48:32 player: tidal-video: video: 2121 pictures shown, 1 left out, 0 decode errors
+17:51:53 svc: 17:48:32 player: tidal-video: quit
+17:51:53 svc: 17:48:32 player 6887: exited, code 0
+17:51:53 svc: 17:48:33 player: tidal-player: running as uid 65534 gid 65534 with 2 groups
+17:51:53 svc: 17:48:33 player: tidal-player: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:48:33 player 7055: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:48:33 player: tidal-player: aac (mov,mp4,m4a,3gp,3g2,mj2), 44100 Hz, 2 channels, 217.240 s
+17:51:53 svc: 17:48:33 player 7055: {"ev":"open","codec":"aac","rate":44100,"channels":2,"duration":217.240}
+17:51:53 svc: 17:48:33 player: tidal-player: playing: 1.83 s queued
+17:51:53 svc: 17:48:34 playing track 497634763 (HIGH, aac)
+17:51:53 svc: 17:50:37 jump: track 513584751 (9 of 50)
+17:51:53 svc: 17:50:37 player: tidal-player: control: quit
+17:51:53 svc: 17:50:37 player: tidal-player: decoded 5591 frames (0 errors), 6231476 frames at 48 kHz
+17:51:53 svc: 17:50:37 player: tidal-player: quit
+17:51:53 svc: 17:50:37 player 7055: exited, code 0
+17:51:53 svc: 17:50:38 player: tidal-player: running as uid 65534 gid 65534 with 2 groups
+17:51:53 svc: 17:50:38 player: tidal-player: audio: plug:smartx:CarLifeMedia_CF_48_STEREO open
+17:51:53 svc: 17:50:38 player 7288: {"ev":"audio","state":"open","device":"plug:smartx:CarLifeMedia_CF_48_STEREO"}
+17:51:53 svc: 17:50:38 player: tidal-player: aac (mov,mp4,m4a,3gp,3g2,mj2), 44100 Hz, 2 channels, 199.080 s
+17:51:53 svc: 17:50:38 player 7288: {"ev":"open","codec":"aac","rate":44100,"channels":2,"duration":199.080}
+17:51:53 svc: 17:50:38 player: tidal-player: playing: 1.76 s queued
+17:51:53 svc: 17:50:39 playing track 513584751 (HIGH, aac)
+17:51:53 svc: 17:51:24 internet: offline
+17:51:53 svc: 17:51:30 pause: track 513584751
+17:51:53 svc: 17:51:30 player: tidal-player: control: pause

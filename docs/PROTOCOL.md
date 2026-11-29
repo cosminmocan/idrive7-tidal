@@ -436,12 +436,17 @@ The service's newest log lines (at most 200, `lines` asks for fewer), oldest fir
 the app's QR log, so a problem in the car can be read without a computer. A line never holds a token, and no
 address with a token in it.
 
+`start` (added 2026-11-29, optional: an old service leaves it out, an old app ignores it): the start's lines, at
+most 8, kept even when the newest 200 moved on: the service's version and its `storage:` lines (C0). A service in
+the car runs for hours before a log is read, so these would be gone otherwise.
+
 ```json request
 {"id": 26, "cmd": "log", "lines": 100}
 ```
 
 ```json answer log
-{"id": 26, "ok": true, "lines": ["17:05:07 playing track 17927864 (HIGH, aac)", "17:08:41 track 17927870: not available, skipped"]}
+{"id": 26, "ok": true, "lines": ["17:05:07 playing track 17927864 (HIGH, aac)", "17:08:41 track 17927870: not available, skipped"],
+ "start": ["09:12:40 cmocan-tidal 0.1.6", "09:12:45 storage: mem 3.7G avail 2.1G; cgroup limit 256M used 38M"]}
 ```
 
 ### Contract 5 (phase 5, Q5, 2026-11-29): favourite, shuffle and repeat, the queue, track radio, lyrics

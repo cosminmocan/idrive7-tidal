@@ -16,6 +16,8 @@
  *   const lg = createLog({ now, out(line), sessionFile });
  *   lg.log(line)      scrubbed, kept with its time, passed to out
  *   lg.lines(n)       the newest n (at most 200), oldest first
+ *   lg.start()        the start's lines (the version, `storage:`), at most 8, kept even when the 200 moved on, so
+ *                     the QR log always has them (a car's service runs for hours before a log is read)
  *   scrub(line, tokens)   the rules above, for the tests
  *
  * Node 8.9.4.
@@ -26,6 +28,8 @@ const KEPT = 200;
 const LINE_MAX = 300;
 const TOKEN_MIN = 8;     // a session token shorter than this is no token (and cutting it out would cut words)
 const GONE = '***';
+const START_MAX = 8;
+const START_RE = /^(cmocan-tidal \d|storage: )/;
 
 const URL_RE = /\b(https?:\/\/)(?:[^\s\/"'<>?#@]*@)?([^\s"'<>?#]*)(?:[?#][^\s"'<>]*)?/gi;
 const NAMED_RE = /((?:[a-z0-9_-]*token|client[_-]?secret|authorization|password|passwd|secret|code[_-]?verifier|device[_-]?code|api[_-]?key|cookie)["']?\s*[:=]\s*["']?)(?:(?:Bearer|Basic)\s+)?[^\s"'&,;}]+/gi;
@@ -51,7 +55,7 @@ function createLog(opts) {
     const o = opts || {};
     const now = o.now || Date.now;
     const out = o.out || (() => {});
-    const ring = [];
+    const ring = [], first = [];
     let tokens = [], seen = '';
 
     /** the session's tokens, read again when session.json changed (a login, a refresh, a logout) */
@@ -78,6 +82,7 @@ function createLog(opts) {
         let s;
         try { s = scrub(String(line).replace(/[\r\n]+/g, ' '), sessionTokens()).slice(0, LINE_MAX); } catch (e) { s = 'a log line was lost (' + ((e && e.message) || 'error') + ')'; }
         ring.push(clock(now()) + ' ' + s);
+        if (first.length < START_MAX && START_RE.test(s)) first.push(ring[ring.length - 1]);
         if (ring.length > KEPT) ring.shift();
         try { out(s); } catch (e) { /* the journal is gone: the ring still has it */ }
     }
@@ -86,7 +91,11 @@ function createLog(opts) {
         const t = sessionTokens();
         return ring.slice(-k).map((l) => cut(l, t));
     }
-    return { log: log, lines: lines };
+    function start() {
+        const t = sessionTokens();
+        return first.map((l) => cut(l, t));
+    }
+    return { log: log, lines: lines, start: start };
 }
 
-module.exports = { createLog: createLog, scrub: scrub, KEPT: KEPT, LINE_MAX: LINE_MAX };
+module.exports = { createLog: createLog, scrub: scrub, KEPT: KEPT, LINE_MAX: LINE_MAX, START_MAX: START_MAX };

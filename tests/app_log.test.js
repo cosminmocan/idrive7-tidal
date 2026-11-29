@@ -75,6 +75,23 @@ test('the service\'s 200 lines moved on (its oldest fell out): only what came af
     assert.deepStrictEqual(k.lines.slice(260), ['svc: 09:00:00 service started again', 'svc: 09:00:01 ready'], 'a restarted service: all of its lines');
 });
 
+test('the service\'s start lines (`start`, contract 5) are written once, before the newest; not twice when they are among the newest', async () => {
+    const start = ['17:36:47 cmocan-tidal 0.1.6', '17:36:52 storage: mem 3.7G avail 2.1G'];
+    const k = logger([Object.assign(ok(['17:37:19 playing video 1']), { start: start }),
+        Object.assign(ok(['17:37:19 playing video 1', '17:39:08 next: video 2']), { start: start }),
+        Object.assign(ok(['17:50:00 cmocan-tidal 0.1.6', '17:50:05 storage: x']), { start: ['17:50:00 cmocan-tidal 0.1.6', '17:50:05 storage: x'] })]);
+    await k.sl.fetch();
+    assert.deepStrictEqual(k.lines, ['svc: 17:36:47 cmocan-tidal 0.1.6', 'svc: 17:36:52 storage: mem 3.7G avail 2.1G', 'svc: 17:37:19 playing video 1']);
+    await k.sl.fetch();
+    assert.deepStrictEqual(k.lines.slice(3), ['svc: 17:39:08 next: video 2'], 'the start lines once');
+    await k.sl.fetch();
+    assert.deepStrictEqual(k.lines.slice(4), ['svc: 17:50:00 cmocan-tidal 0.1.6', 'svc: 17:50:05 storage: x'], 'among the newest: written there, once');
+    // garbage in start is survived (R1)
+    const g = logger([Object.assign(ok(['17:00:00 a']), { start: 'no' }), Object.assign(ok(['17:00:00 a', '17:00:01 b']), { start: [5, null, 'x\u0000y'] })]);
+    await g.sl.fetch(); await g.sl.fetch();
+    assert.deepStrictEqual(g.lines, ['svc: 17:00:00 a', 'svc: x y', 'svc: 17:00:01 b']);
+});
+
 test('no answer: one line says so, once until the service answers again', async () => {
     const k = logger([{ ok: false, error: 'timeout', local: true }, { ok: false, error: 'timeout', local: true }, { ok: false, error: 'no-service', local: true },
         ok(['10:00:00 back']), { ok: false, error: 'tidal-error' }]);

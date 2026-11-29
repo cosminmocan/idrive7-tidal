@@ -217,6 +217,25 @@ test('what a driver needs: play, skip, seek, next, prev, pause, resume, stop and
     } finally { await h.close(); await files.close(); }
 });
 
+test('the start lines (the version, storage:) stay in `start` after the 200 newest moved on; once each', async () => {
+    const files = await createFileServer({ size: 50000 });
+    const h = await setup(files, { say: true, service: { storageProbe: (ctx) => { ctx.log('storage: mem 3.7G avail 2.1G'); ctx.log('storage: /tmp=ram'); return { cancel: () => {} }; } } });
+    try {
+        const early = await h.req({ id: 8, cmd: 'log' });
+        assert.deepStrictEqual(P.validateAnswer('log', early), [], JSON.stringify(early).slice(0, 300));
+        assert(Array.isArray(early.start), 'start is there: ' + JSON.stringify(early).slice(0, 300));
+        const many = [];
+        for (let i = 0; i < 300; i++) many.push('n=' + i + '.');
+        const l = await say(h, many);
+        assert(!has(l, /cmocan-tidal \d/) && !has(l, /storage: /), 'out of the newest 200');
+        const a = await h.req({ id: 9, cmd: 'log' });
+        assert.deepStrictEqual(P.validateAnswer('log', a), [], JSON.stringify(a).slice(0, 300));
+        assert(/^\d\d:\d\d:\d\d cmocan-tidal \d+\.\d+\.\d+$/.test(a.start[0]), a.start.join(' | '));
+        assert.deepStrictEqual(a.start.slice(1).map((x) => x.slice(9)), ['storage: mem 3.7G avail 2.1G', 'storage: /tmp=ram']);
+        assert(a.start.length <= P.MAX_LOG_START, 'at most ' + P.MAX_LOG_START);
+    } finally { await h.close(); await files.close(); }
+});
+
 test('a player that ends by itself with an error: its exit code and the reason are in the log', async () => {
     const files = await createFileServer({ size: 50000 });
     const h = await setup(files, { service: { playerArgs: ['-e', 'process.stdin.resume(); console.log("MGU " + JSON.stringify({ ev: "error", code: "decode", message: "no FLAC or AAC stream found" })); setTimeout(() => process.exit(5), 50)'] } });

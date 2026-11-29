@@ -137,7 +137,7 @@ function cannedAnswer(svc, r) {
         case 'seek':
             if (svc.state.player.state === 'idle' || !svc.state.player.track) return { id: r.id, ok: false, error: 'bad-request', message: 'nothing is playing' };
             svc.state.player.position = r.position; return ok();
-        case 'log': return ok({ lines: (svc.logLines || ['12:00:00 fake service']).slice(-(r.lines || 200)) });
+        case 'log': return ok(Object.assign({ lines: (svc.logLines || ['12:00:00 fake service']).slice(-(r.lines || 200)) }, svc.logStart ? { start: svc.logStart } : {}));
         case 'prefs':
             if (r.quality) svc.state.prefs.quality = r.quality;
             if (r.videoHeight) svc.state.prefs.videoHeight = r.videoHeight;

@@ -26,6 +26,7 @@ const PLAYER_STATES = ['idle', 'loading', 'playing', 'paused', 'buffering', 'err
 const QUALITIES = ['HIGH'];
 const MAX_LIMIT = 100;
 const MAX_LOG_LINES = 200;
+const MAX_LOG_START = 8;     // `log`'s start lines (the version, storage:), kept apart from the newest 200
 // contract 5
 const REPEAT_MODES = ['off', 'all', 'one'];
 const MAX_QUEUE = 1000;              // play's tracks; playNext past it is bad-request
@@ -217,7 +218,10 @@ const ANSWER_FIELDS = {
         }
         if (a.provider !== undefined && a.provider !== null) str(e, a, 'provider');
     },
-    log: (e, a) => { need(e, Array.isArray(a.lines) && a.lines.length <= MAX_LOG_LINES && a.lines.every((l) => typeof l === 'string'), 'lines must be at most ' + MAX_LOG_LINES + ' strings'); },
+    log: (e, a) => {
+        need(e, Array.isArray(a.lines) && a.lines.length <= MAX_LOG_LINES && a.lines.every((l) => typeof l === 'string'), 'lines must be at most ' + MAX_LOG_LINES + ' strings');
+        if (a.start !== undefined) need(e, Array.isArray(a.start) && a.start.length <= MAX_LOG_START && a.start.every((l) => typeof l === 'string'), 'start must be at most ' + MAX_LOG_START + ' strings');
+    },
 };
 
 function validateAnswer(cmd, a) {
@@ -302,7 +306,7 @@ function sampleParams(cmd) {
 module.exports = {
     COMMANDS: COMMANDS, ERROR_CODES: ERROR_CODES, PLAYER_EVENTS: PLAYER_EVENTS, PLAYER_ERROR_CODES: PLAYER_ERROR_CODES,
     STATE_FILES: STATE_FILES, PLAYER_STATES: PLAYER_STATES, QUALITIES: QUALITIES, MAX_LIMIT: MAX_LIMIT,
-    ITEM_KINDS: ITEM_KINDS, SEARCH_KINDS: SEARCH_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES,
+    ITEM_KINDS: ITEM_KINDS, SEARCH_KINDS: SEARCH_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES, MAX_LOG_START: MAX_LOG_START,
     REPEAT_MODES: REPEAT_MODES, MAX_QUEUE: MAX_QUEUE, MAX_LYRICS_LINES: MAX_LYRICS_LINES, MAX_LYRICS_TEXT: MAX_LYRICS_TEXT, MAX_LYRICS_PLAIN: MAX_LYRICS_PLAIN,
     validateRequest: validateRequest, validateAnswer: validateAnswer, validatePlayerEvent: validatePlayerEvent,
     validateState: validateState, parsePlayerLine: parsePlayerLine, sampleParams: sampleParams,

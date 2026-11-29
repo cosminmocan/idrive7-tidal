@@ -82,3 +82,28 @@ Not yet checked in the car (next visit):
 
 The owner asks for: the video's controls hidden until touched, scaling (best fit, fill, zoom), a search with a
 QWERTY keyboard or the touchpad's handwriting. Planned as Phase 4 in WORKPLAN.md.
+
+## Fourth visit, 2026-11-29: service 0.1.5, app 0.1.4 (phase 5, release 1)
+
+QR log of 8 pages, taken at 19:52 local (17:51 UTC); decoded in [car-logs/2026-11-29-phase5-first-run.log](car-logs/2026-11-29-phase5-first-run.log)
+(page 1 needed a smaller crop to read).
+
+| What | Result |
+|---|---|
+| Start | 4.3 s until it can draw; the bar sits at `barTop 641` (the full-width bar fix) |
+| Sound at the start (A1) | connected at once (17:37:09, `E_OK`), no `287 is in use` this time |
+| Video | 8 videos of a 50-video list, all `msdk`, 0 decode errors, 1 picture left out in about 15,000; 720p and 946/1080x720 |
+| Seek in a video | twice (87.4 s, 23.3 s): plays from there 2-3 s later |
+| Queue jump (F3) | `jump: track 513584751 (9 of 50)` 17:50:37: plays 1 s later |
+| Tracks | AAC `HIGH` 44.1 kHz, 0 errors |
+| The car took the speakers | 17:40:29 and 17:51:30: paused, not taken back; Play brought them back (17:40:35) |
+| Internet | `offline` at 17:51:24 (the phone's link), then paused |
+| SDK errors | only BMW's own (analytics timeouts, the USSO user file missing at start): not ours |
+
+**Not in the log: the `storage:` lines (C0).** The service writes them a few seconds after its start (about 17:36:50),
+and the QR log carries only the service's newest 200 lines, which began at 17:37:19 after 14 minutes of video.
+Fixed in 0.1.6: `log` answers also `start`, the start's lines (the version, `storage:`), kept apart from the newest
+200; the app writes them into the QR log once (docs/PROTOCOL.md, `log`). The next QR log has them, whenever it is taken.
+
+Favourite, shuffle/repeat, lyrics, radio, even volume and the cluster card leave no line in this log when they work;
+the owner's word decides those.

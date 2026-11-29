@@ -411,7 +411,7 @@ function createService(opts) {
             return { prefs: prefsOut() };
         },
         mode: (r) => pb.mode(r),
-        log: (r) => ({ lines: lg.lines(r.lines) }),
+        log: (r) => ({ lines: lg.lines(r.lines), start: lg.start() }),
         // contract 5 (F3): the queue in play order (queueitems.js describes its items; TIDAL is not asked), a jump in
         // it, an item put right after the one playing (looked up once when the service has not seen it: not-found)
         queue: (r) => QI.answer(pb.page(r.offset || 0, r.limit || 50), (id, kind) => tracks.get(keyOf(kind, id)) || null),

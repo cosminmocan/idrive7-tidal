@@ -11,6 +11,10 @@
  *   sl.watch(display)          the kit's display (ctx.display): from now on the QR log asks first, when it is opened
  *                              and on each of its buttons (Refresh among them)
  *
+ * The service's start lines (the answer's `start`, contract 5: its version and the `storage:` lines) are written
+ * once each, before the newest, unless they are among the newest (written there): a service that ran for hours has
+ * them long out of its 200.
+ *
  * Which lines are new: the answer is the service's newest lines, oldest first, so the ones written last time are at
  * its start (or have fallen out of its 200); what follows them is new. No overlap (the service started again):
  * all of them.
@@ -31,6 +35,7 @@ const QR_ROW = 'QR log';
 function createSvcLog(o) {
     const log = o.log;
     let last = [];              // the lines of the last answer written
+    const startDone = {};       // the start lines written (each starts with its time: a new start, new lines)
     let failed = false, flying = null;
 
     function clean(lines) {
@@ -62,6 +67,11 @@ function createSvcLog(o) {
         }
         failed = false;
         const lines = clean(a.lines);
+        clean(Array.isArray(a.start) ? a.start.slice(0, 8) : []).forEach((l) => {
+            if (startDone[l] || lines.indexOf(l) >= 0) { startDone[l] = true; return; }
+            startDone[l] = true;
+            log.info('svc: ' + l);
+        });
         lines.slice(known(lines)).forEach((l) => log.info('svc: ' + l));
         if (lines.length) last = lines;
     }
