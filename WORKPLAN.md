@@ -1113,6 +1113,11 @@ K6a (waits for the car's signal list). Next: the owner's car check, then phase 5
 
 ### Phase 5 (planned 2026-11-28; the owner: "all sounds good", to be started 2026-11-29 on the owner's go)
 
+**Release 1 of phase 5, 2026-11-29: service 0.1.5, app 0.1.4.** Q5, P0, O1, C0, K6c and wave A (F1 favourite, F2
+shuffle/repeat, F3 queue + Play next, F4 even volume, F5 lyrics, F6 radio, the row menu) merged; `make release`
+passed its x86-64 gate. Next: the owner's car check and QR log (C0's storage lines decide C1); wave B as its inputs
+arrive (C1, K7 photo, K8/K6a signal file).
+
 **The order of work (step by step):**
 
 1. **The owner's car check of 0.1.4 / 0.1.3** (the eight lines of the release note) and a QR log. Not a blocker
