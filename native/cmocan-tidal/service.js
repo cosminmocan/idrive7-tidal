@@ -41,7 +41,7 @@ const { startRadio } = require('./radio');
 const { createFavorite, validFavorite } = require('./favorite');
 const gain = require('./gain');
 
-const VERSION = '0.1.4';
+const VERSION = '0.1.5';
 const MAX_LINE = 64 * 1024;
 const LEASE = '/run/mgu-uplink/lease.json';
 const STATE_DIR = '/var/opt/cmocan-tidal/state';
