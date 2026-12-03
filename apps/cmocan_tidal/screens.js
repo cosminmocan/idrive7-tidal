@@ -69,9 +69,14 @@ function str(v) { return v == null ? '' : String(v); }
 function txt(c, s, x, y, size, color, o) {
     const opts = { literal: true, font: (o && o.font) || 'label', align: (o && o.align) || 'left' };
     if (o && o.spacing) opts.spacing = o.spacing;
-    const v = o && o.w ? T.fit(c.cv, s, size, o.w, opts.font) : T.ascii(s);
+    const label = o && o.localize && c.ui.translate ? c.ui.translate(s) : s;
+    const translated = label !== s;
+    const v = o && o.w ? T.fit(c.cv, label, size, o.w, opts.font, translated) : translated ? label : T.ascii(s);
     c.cv.text(v, x, y, size, color, opts);
     return c.cv.textWidth(v, size, opts);
+}
+function uiTxt(c, s, x, y, size, color, o) {
+    return txt(c, s, x, y, size, color, Object.assign({ localize: true }, o));
 }
 function target(c, hit, r) {
     c.info.hits.push(hit);
@@ -185,7 +190,7 @@ function caption(c, left, right) {
     const x = LAY.x, y = LAY.capY;
     if (messageOn(c)) {
         ICON.warn(c.cv, x + 22, y - 9, 26, c.p.warn);
-        txt(c, c.s.message, x + 48, y, 24, c.p.warn, { w: right ? 1100 : 1400 });
+        uiTxt(c, c.s.message, x + 48, y, 24, c.p.warn, { w: right ? 1100 : 1400 });
     } else if (left) txt(c, left, x + 8, y, 24, c.p.dim, { w: right ? 1000 : 1400 });
     if (right) txt(c, right, x + LAY.w - 8, y, 22, c.p.dim, { align: 'right' });
     c.cv.fillRect(x, LAY.y0 - 6, LAY.w, 1, c.p.line);
@@ -201,7 +206,7 @@ function scrollBar(c, first, vis, total, y0, h) {
 function menuRow(c, y, row, focused) {
     const cv = c.cv, x = LAY.x, mid = y + LAY.rowH / 2;
     (ICON[row.icon] || ICON.none)(cv, x + 46, mid, 30, c.p.text);
-    txt(c, row.label, x + 92, mid + 11, 30, c.p.text, { w: 700 });
+    uiTxt(c, row.label, x + 92, mid + 11, 30, c.p.text, { w: 700 });
     if (row.right) txt(c, row.right, x + LAY.w - 56, mid + 8, 23, c.p.dim, { align: 'right', w: 620 });
     ICON.chevron(cv, x + LAY.w - 28, mid, 24, focused ? c.p.text : c.p.dim);
 }
@@ -249,7 +254,7 @@ function drawRows(c, rows, cur, y0, vis, focusOn) {
     scrollBar(c, r.first + px / rh, vis, rows.length, y0, h);
     c.info.list = { key: key, x: LAY.x, y: y0, w: LAY.w, h: h, rowH: rh, vis: vis, count: rows.length, top: r.first, shift: px };
 }
-function centredNote(c, text, y) { txt(c, text, W / 2, y, 26, c.p.dim, { align: 'center', w: LAY.w - 80 }); }
+function centredNote(c, text, y) { uiTxt(c, text, W / 2, y, 26, c.p.dim, { align: 'center', w: LAY.w - 80 }); }
 
 /* ---------- the screens ---------- */
 function drawLibrary(c) {
@@ -260,7 +265,7 @@ function drawLibrary(c) {
 function drawList(c) {
     drawListPage(c);
     // a track or video row's menu over it (wave A: Play next, Radio)
-    if (c.s.rowMenu) RM.draw(c, { txt: txt, target: target, focusPlate: focusPlate, icons: ICON, alpha: alpha, area: P.area });
+    if (c.s.rowMenu) RM.draw(c, { txt: uiTxt, target: target, focusPlate: focusPlate, icons: ICON, alpha: alpha, area: P.area });
 }
 function drawListPage(c) {
     const s = c.s, f = M.top(s);
@@ -279,15 +284,15 @@ function drawListPage(c) {
 
 /** search (task S3): what was typed and a keyboard, the kinds and the results: searchview.js, with this file's pieces */
 function drawSearch(c, f) {
-    SV.draw(c, f, { txt: txt, target: target, focusPlate: focusPlate, cover: cover, scrollBar: scrollBar, icons: ICON, alpha: alpha, messageOn: messageOn, onPage: onPage });
+    SV.draw(c, f, { txt: txt, uiTxt: uiTxt, target: target, focusPlate: focusPlate, cover: cover, scrollBar: scrollBar, icons: ICON, alpha: alpha, messageOn: messageOn, onPage: onPage });
 }
 
 /** a message page: a headline (with the warning sign), a sentence or two, the choices as rows */
 function drawMessage(c, m) {
     const x = 150, cv = c.cv;
     if (m.icon === 'warn') ICON.warn(cv, x + 32, 156, 68, c.p.warn);
-    txt(c, m.title, x + 96, 176, 50, c.p.text, { font: 'light', w: 1300 });
-    (m.lines || []).forEach((l, i) => txt(c, l, x + 96, 228 + i * 36, 26, c.p.dim, { w: 1300 }));
+    uiTxt(c, m.title, x + 96, 176, 50, c.p.text, { font: 'light', w: 1300 });
+    (m.lines || []).forEach((l, i) => uiTxt(c, l, x + 96, 228 + i * 36, 26, c.p.dim, { w: 1300 }));
     choices(c, m.choices, x + 76, 282 + Math.max(0, (m.lines || []).length - 1) * 36, 760);
 }
 function choices(c, list, x, y0, w) {
@@ -296,7 +301,7 @@ function choices(c, list, x, y0, w) {
         const y = y0 + i * LAY.rowH, focused = onPage(c) && i === sel;
         if (focused) focusPlate(c, 'choice:' + i, x, y + 3, w, LAY.rowH - 6, 10);
         else c.cv.fillRect(x + 8, y + LAY.rowH - 1, w - 16, 1, c.p.hair);
-        txt(c, ch.label, x + 24, y + 46, 30, c.p.text, { w: w - 80 });
+        uiTxt(c, ch.label, x + 24, y + 46, 30, c.p.text, { w: w - 80 });
         ICON.chevron(c.cv, x + w - 28, y + LAY.rowH / 2, 24, focused ? c.p.text : c.p.dim);
         target(c, { x: x, y: y, w: w, h: LAY.rowH, key: 'choice:' + i, act: ch.act }, 10);
     });
@@ -307,20 +312,20 @@ function shortHost(url) { return str(url).replace(/^[a-z]+:\/\//i, '').replace(/
 /** the login: the QR code on the left, two numbered steps and the code on the right, "New code" */
 function drawLogin(c) {
     const s = c.s, l = s.login, cv = c.cv, box = 404, x = 56 + box + 64;
-    txt(c, 'Sign in to TIDAL', x, 134, 50, c.p.text, { font: 'light' });
-    if (s.message) txt(c, s.message, x, 170, 22, c.p.warn, { w: 980 });
+    uiTxt(c, 'Sign in to TIDAL', x, 134, 50, c.p.text, { font: 'light' });
+    if (s.message) uiTxt(c, s.message, x, 170, 22, c.p.warn, { w: 980 });
     const m = P.message(s), offer = (y) => choices(c, m.choices, x + 36, y, 420);
-    const two = (a, b) => { txt(c, a, x, 216, 27, c.p.text, { w: 980 }); txt(c, b, x, 258, 22, c.p.dim, { w: 980 }); offer(300); };
+    const two = (a, b) => { uiTxt(c, a, x, 216, 27, c.p.text, { w: 980 }); uiTxt(c, b, x, 258, 22, c.p.dim, { w: 980 }); offer(300); };
     if (l && l.failed) return two('Could not get a login code.', 'Try again in a moment.');
-    if (!l || l.requesting || (!l.url && !l.expired)) { txt(c, 'Getting a code...', x, 216, 27, c.p.dim); return undefined; }
+    if (!l || l.requesting || (!l.url && !l.expired)) { uiTxt(c, 'Getting a code...', x, 216, 27, c.p.dim); return undefined; }
     if (l.denied) return two('The login was refused on the phone.', 'Get a new code to try again.');
     if (l.expired) return two('The code expired.', 'Get a new one and scan it with your phone.');
-    txt(c, '1', x, 196, 27, c.p.dim); txt(c, 'Scan the code with your phone\'s camera', x + 40, 196, 27, c.p.text, { w: 940 });
-    txt(c, '2', x, 240, 27, c.p.dim); txt(c, 'Or open  ' + shortHost(l.url) + '  and enter this code', x + 40, 240, 27, c.p.text, { w: 940 });
+    txt(c, '1', x, 196, 27, c.p.dim); uiTxt(c, 'Scan the code with your phone\'s camera', x + 40, 196, 27, c.p.text, { w: 940 });
+    txt(c, '2', x, 240, 27, c.p.dim); uiTxt(c, 'Or open  ' + shortHost(l.url) + '  and enter this code', x + 40, 240, 27, c.p.text, { w: 940 });
     txt(c, l.userCode, x + 40, 330, 64, c.p.text, { font: 'bold', spacing: 10, w: 940 });
     if (c.ui.now && l.expiresAt) {
         const left = Math.max(0, Math.ceil((l.expiresAt - c.ui.now) / 60000));
-        txt(c, 'The code is valid for ' + left + ' more minute' + (left === 1 ? '' : 's') + '.', x + 40, 376, 22, c.p.dim);
+        uiTxt(c, 'The code is valid for ' + left + ' more minute' + (left === 1 ? '' : 's') + '.', x + 40, 376, 22, c.p.dim);
     }
     offer(405);
     const q = QR.matrix(l.url);
@@ -394,7 +399,7 @@ function drawVideo(c) {
     if (messageOn(c)) {
         cv.fillRect(edge.x, 0, edge.w, 60, alpha(c.p.bg, 0.8));
         ICON.warn(cv, 70, 27, 24, c.p.warn);
-        txt(c, s.message, 94, 38, 23, c.p.warn, { w: W - 160 });
+        uiTxt(c, s.message, 94, 38, 23, c.p.warn, { w: W - 160 });
     }
     if (shown) {
         const x = 96, w = W - 2 * x, top = H - 176;
@@ -403,11 +408,11 @@ function drawVideo(c) {
         const bw = 176, bh = 50, bx = x + w - bw, by = top + 14;
         if (P.area(s) === 'scale') focusPlate(c, 'np-scale', bx, by, bw, bh, bh / 2);
         else { cv.roundRect(bx, by, bw, bh, bh / 2, c.p.tile); cv.strokeRoundRect(bx, by, bw, bh, bh / 2, 1.5, c.p.line); }
-        txt(c, V.MODE_LABELS[V.mode(v.mode)], bx + bw / 2, by + 33, 23, c.p.text, { align: 'center' });
+        uiTxt(c, V.MODE_LABELS[V.mode(v.mode)], bx + bw / 2, by + 33, 23, c.p.text, { align: 'center' });
         target(c, { x: bx, y: by, w: bw, h: bh, key: 'np-scale', act: { type: 'video-scale' } }, bh / 2);
         const state = NP_STATE[p.state] || '', tw = w - bw - 40;
         const used = txt(c, tr.title, x, top + 50, 38, c.p.text, { font: 'light', w: state ? tw - 160 : tw });
-        if (state) txt(c, state, x + used + 28, top + 48, 23, c.p.dim);
+        if (state) uiTxt(c, state, x + used + 28, top + 48, 23, c.p.dim);
         txt(c, L.joinArtists(tr.artists), x, top + 84, 24, c.p.dim, { w: tw });
         progressLine(c, x, top + 108, w);
     }
@@ -426,12 +431,12 @@ function drawNowPlaying(c) {
     const quality = NP.qualityText(p.quality);
     if (messageOn(c)) {
         ICON.warn(cv, x + 14, 107, 24, c.p.warn);
-        txt(c, s.message, x + 38, 116, 23, c.p.warn, { w: w - 240 });
-    } else if (p.state === 'error') txt(c, NP.errorText(p.error), x, 116, 23, c.p.warn, { w: w - 200 });
+        uiTxt(c, s.message, x + 38, 116, 23, c.p.warn, { w: w - 240 });
+    } else if (p.state === 'error') uiTxt(c, NP.errorText(p.error), x, 116, 23, c.p.warn, { w: w - 200 });
     else if (!s.npView) {
         const where = p.queueLength > 0 && p.queueIndex >= 0 ? (p.queueIndex + 1) + ' of ' + p.queueLength : '';
         const cap = [NP_STATE[p.state] || '', sourceOf(s), where].filter(Boolean).join(DOT);
-        if (cap) txt(c, cap, x, 116, 23, c.p.dim, { w: w - 200 });
+        if (cap) uiTxt(c, cap, x, 116, 23, c.p.dim, { w: w - 200 });
     }
     if (quality) txt(c, quality, r, 116, 22, c.p.dim, { align: 'right' });
     // the button row (Q5) under it all, right above the bar
@@ -441,21 +446,21 @@ function drawNowPlaying(c) {
     if (v) {
         const box = { x: x, y: cy, w: w, h: NPB.ROW.y - 8 - cy };
         c.info.npView = { view: s.npView, box: box };
-        v.draw(c, box, { txt: txt, target: target, focusPlate: focusPlate, cover: cover, icons: ICON, alpha: alpha, messageOn: messageOn, DOT: DOT });
+        v.draw(c, box, { txt: txt, uiTxt: uiTxt, target: target, focusPlate: focusPlate, cover: cover, icons: ICON, alpha: alpha, messageOn: messageOn, DOT: DOT });
         return undefined;
     }
     txt(c, tr.title, x, 188, 54, c.p.text, { font: 'light', w: w });
     txt(c, L.joinArtists(tr.artists), x, 238, 32, c.p.text, { w: w });
     if (tr.album && tr.album.title) txt(c, tr.album.title, x, 274, 25, c.p.dim, { w: w });
     // a video without its picture: why (the software path, the setting while driving), where an album would be
-    else if (c.ui.videoNote) { ICON.film(cv, x + 14, 266, 26, c.p.dim); txt(c, c.ui.videoNote, x + 40, 274, 22, c.p.dim, { w: w - 40 }); }
+    else if (c.ui.videoNote) { ICON.film(cv, x + 14, 266, 26, c.p.dim); uiTxt(c, c.ui.videoNote, x + 40, 274, 22, c.p.dim, { w: w - 40 }); }
     // the progress line (the finger, the controller pushed up onto it, the wheel held: seek.js)
     progressLine(c, x, NP_LINE_Y, w);
     // the next track, on the times' line between them
     const n = nextOf(s);
     if (n) {
         const ny = NP_LINE_Y + 42, nx = x + 120;
-        txt(c, 'Next', nx, ny, 22, c.p.dim);
+        uiTxt(c, 'Next', nx, ny, 22, c.p.dim);
         const by2 = L.joinArtists(n.artists);
         txt(c, n.title + (by2 ? DOT + by2 : ''), nx + 62, ny, 22, alpha(c.p.text, 0.8), { w: w - 300 });
     }
@@ -477,7 +482,7 @@ function buttonRow(c) {
         else if (b.enabled) c.cv.roundRect(px, R.y, pw, R.h, 14, c.p.hair);
         const ic = !b.enabled ? c.p.off : b.on ? c.p.text : c.p.soft, lc = !b.enabled ? c.p.offDim : b.on ? c.p.text : c.p.dim;
         (ICON[b.icon] || ICON.none)(c.cv, mid, R.y + 32, 34, ic);
-        txt(c, b.label, mid, R.y + 70, 20, lc, { align: 'center', w: pw - 8 });
+        uiTxt(c, b.label, mid, R.y + 70, 20, lc, { align: 'center', w: pw - 8 });
         if (b.on) c.cv.roundRect(mid - 14, R.y + 78, 28, 3, 1.5, c.p.text);
         target(c, { x: sx, y: R.y, w: R.slot, h: R.h, key: 'np-btn:' + b.id, act: { type: 'np-button', id: b.id } }, 14);
     });

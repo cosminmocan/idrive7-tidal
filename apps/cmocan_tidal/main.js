@@ -15,12 +15,14 @@ const renderd = require('./kit/renderd');
 const { HMI7, HMI8 } = require('./kit/display');
 const decodeJpeg = require('./jpeg');
 const { createApp } = require('./tidal');
+const { t } = require('./kit/i18n');
 
 mgu.run({
     start(ctx) {
         createApp(ctx, {
             socketPath: process.env.CMOCAN_TIDAL_SOCK || '/run/cmocan-tidal.sock',
             parked: parked.watch(ctx, ctx.log),
+            translate: t,
             setImage: setImage,
             decodeJpeg: decodeJpeg,
             Canvas: Canvas,                 // pixels, for the card on the instrument cluster (cluster.js)

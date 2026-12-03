@@ -80,7 +80,7 @@ function kinds(c, h, zone) {
     list.forEach((k, i) => {
         const x = COL.x + i * w, chosen = k === s.search.kind, focused = on && i === at;
         if (focused) h.focusPlate(c, 'kind:' + i, x + 2, CHIP.y + 2, w - 4, CHIP.h - 4, 10);
-        h.txt(c, KINDS[k].label, x + w / 2, CHIP.y + 34, 21, chosen || focused ? c.p.text : c.p.dim, { align: 'center', w: w - 8 });
+        (h.uiTxt || h.txt)(c, KINDS[k].label, x + w / 2, CHIP.y + 34, 21, chosen || focused ? c.p.text : c.p.dim, { align: 'center', w: w - 8 });
         if (chosen) cv.fillRect(x + 18, CHIP.y + CHIP.h - 6, w - 36, 3, c.p.text);
         h.target(c, { x: x, y: CHIP.y, w: w, h: CHIP.h, key: 'kind:' + i, act: { type: 'search-kind', kind: k } }, 10);
     });
@@ -111,7 +111,7 @@ function results(c, f, h, zone) {
     const s = c.s, rows = L.rows(s);
     if (!rows.length) {
         const st = state(c, f);
-        if (st.note) h.txt(c, st.note, COL.x + COL.w / 2, 300, 24, st.warn ? c.p.warn : c.p.dim, { align: 'center', w: COL.w - 20 });
+        if (st.note) (h.uiTxt || h.txt)(c, st.note, COL.x + COL.w / 2, 300, 24, st.warn ? c.p.warn : c.p.dim, { align: 'center', w: COL.w - 20 });
         return;
     }
     const cur = L.cursor(s), vis = L.SEARCH_VISIBLE, rh = L.SEARCH_ROW_H, kind = L.kindOf(f), y0 = L.SEARCH_Y0, lh = vis * rh;

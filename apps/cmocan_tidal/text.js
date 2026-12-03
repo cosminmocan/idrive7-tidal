@@ -45,8 +45,8 @@ function ascii(v) {
     return out;
 }
 
-function fit(cv, v, size, maxW, font) {
-    const s = ascii(v);
+function fit(cv, v, size, maxW, font, localized) {
+    const s = localized ? String(v) : ascii(v);
     const o = { font: font || 'label', literal: true };
     const w = (x) => cv.textWidth(x, size, o);
     if (w(s) <= maxW) return s;

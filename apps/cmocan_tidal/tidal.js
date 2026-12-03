@@ -153,7 +153,7 @@ function createApp(ctx, kit) {
             // the button row is not drawn over a picture: the controller there goes to the progress line
             if (pic.show && s.focus.area === 'buttons') s = M.reduce(s, { type: 'focus', area: 'progress' });
             if (kf) kf.sync();
-            info = S.draw(cv, t, s, { now: now(), act: act, cover: covers.get, thumb: thumbs.get, position: tg != null ? tg : p.pos, seeking: tg != null, duration: p.dur, volume: vol, toastUntil: toastUntil,
+            info = S.draw(cv, t, s, { translate: kit.translate, now: now(), act: act, cover: covers.get, thumb: thumbs.get, position: tg != null ? tg : p.pos, seeking: tg != null, duration: p.dur, volume: vol, toastUntil: toastUntil,
                 video: pic.show ? videoView(cv, v, shown) : null, videoNote: pic.note, listShift: lists.shift(), queueShift: queueRows.shift(), lyrics: lyrics.view() });
         } catch (e) { log.warn('draw: ' + (e && e.stack || e)); }
         return ctx.ui.image('MAIN_GFX', cv);
@@ -400,7 +400,7 @@ function createApp(ctx, kit) {
         const w = P.bar(s)[1];
         if (w === playWord || !ctx.ui.text) return;
         playWord = w;
-        Promise.resolve().then(() => ctx.ui.text('BTN_PLAY', w)).catch((e) => log.warn('bar: ' + e));
+        Promise.resolve().then(() => ctx.ui.text('BTN_PLAY', kit.translate ? kit.translate(w) : w)).catch((e) => log.warn('bar: ' + e));
     }
 
     ctx.ui.onClick('BTN_PLAY', playPause);

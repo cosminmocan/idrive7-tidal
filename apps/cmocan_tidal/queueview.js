@@ -59,9 +59,9 @@ function row(c, h, r, x, y, w) {
 function draw(c, box, h) {
     const s = c.s, p = s.player, q = s.npQueue;
     const where = p && p.queueLength > 0 && p.queueIndex >= 0 ? (p.queueIndex + 1) + ' of ' + p.queueLength : '';
-    if (!(h.messageOn && h.messageOn(c))) h.txt(c, 'Queue' + (where ? h.DOT + where : ''), box.x, box.y + 40, 23, c.p.dim, { w: box.w - 200 });
+    if (!(h.messageOn && h.messageOn(c))) (h.uiTxt || h.txt)(c, 'Queue' + (where ? h.DOT + where : ''), box.x, box.y + 40, 23, c.p.dim, { w: box.w - 200 });
     const list = rows(s), y0 = box.y + TOP, x = box.x, w = box.w;
-    const note = (t) => h.txt(c, t, x, y0 + 40, 24, c.p.dim, { w: w });
+    const note = (t) => (h.uiTxt || h.txt)(c, t, x, y0 + 40, 24, c.p.dim, { w: w });
     if (!list.length) {
         if (!q || q.loading) note('Loading...');
         else if (q.error) note('Could not load the queue (' + q.error + ').');
