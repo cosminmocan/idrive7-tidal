@@ -3,12 +3,14 @@
  * favorite.js - F1 (phase 5): the service's side of the heart (docs/PROTOCOL.md, "Contract 5", `favorite` and
  * status.player.favorite). service.js dispatches the command here and passes its status.player through player().
  *
- *   validFavorite(r)        the request's fields: kind 'track' | 'video', itemId a whole number >= 1, on a boolean
+ *   validFavorite(r)        the request's fields: kind 'track' | 'video' | 'album' | 'artist', itemId a whole number >= 1,
+ *                           on a boolean, or absent (contract 6: only read)
  *   const fav = createFavorite({ tidal, log, now, forget(kind) });
  *   fav.command(r)          -> Promise<{ favorite }>: tidal.setFavorite(kind, itemId, on); what it is now is kept for
- *                           status, and forget('tracks' | 'videos') makes the service ask that favourites list from
+ *                           status, and forget('tracks' | 'videos' | 'albums' | 'artists') makes the service ask that favourites list from
  *                           TIDAL again (not from its cache). Errors pass on (not-available: TIDAL refused the change,
- *                           the device login may not be allowed to write: logged for the QR log)
+ *                           the device login may not be allowed to write: logged for the QR log). Without `on`: tidal.isFavorite, nothing
+ *                           changed
  *   fav.player(p)           status.player with `favorite`: true / false for the item playing (p.track), null while not
  *                           known (nothing playing, not looked up yet, the lookup failed, logged out). Never waits: the
  *                           item is looked up with tidal.isFavorite in the background, again after KEEP_MS (a change
@@ -22,14 +24,15 @@ const MAX_KEPT = 500;
 
 const isInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === v;
 
+const KINDS = ['track', 'video', 'album', 'artist'];
 function validFavorite(r) {
-    return (r.kind === 'track' || r.kind === 'video') && isInt(r.itemId) && r.itemId >= 1 && typeof r.on === 'boolean';
+    return KINDS.indexOf(r.kind) >= 0 && isInt(r.itemId) && r.itemId >= 1 && (r.on === undefined || typeof r.on === 'boolean');
 }
 
 function createFavorite(o) {
     const tidal = o.tidal, log = o.log || function () {}, now = o.now || require('./mono');
-    const known = new Map();   // 'track:<id>' | 'video:<id>' -> { value: boolean | null, at, pending }
-    const keyOf = (kind, id) => (kind === 'video' ? 'video:' : 'track:') + id;
+    const known = new Map();   // '<kind>:<id>' -> { value: boolean | null, at, pending }
+    const keyOf = (kind, id) => kind + ':' + id;
 
     function keep(key, e) {
         known.delete(key);
@@ -39,11 +42,12 @@ function createFavorite(o) {
 
     function command(r) {
         if (!tidal.loggedIn()) { const e = new Error('not-logged-in'); e.code = 'not-logged-in'; return Promise.reject(e); }
+        if (r.on === undefined) return Promise.resolve().then(() => tidal.isFavorite(r.kind, r.itemId)).then((v) => ({ favorite: v === true }));
         const what = r.kind + ' ' + r.itemId;
         return Promise.resolve().then(() => tidal.setFavorite(r.kind, r.itemId, r.on)).then((v) => {
             const on = v === true;
             keep(keyOf(r.kind, r.itemId), { value: on, at: now(), pending: false });
-            if (o.forget) o.forget(r.kind === 'video' ? 'videos' : 'tracks');
+            if (o.forget) o.forget(r.kind + 's');
             log('favourite: ' + what + (on ? ' added' : ' taken out'));
             return { favorite: on };
         }, (e) => {

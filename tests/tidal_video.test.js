@@ -31,7 +31,7 @@ const calls = (env, p) => env.fake.requests('/api/v1/' + p);
 const UID = 192837465;
 const PLAYLIST = '36ea71a8-445e-41a4-82ab-6628c581535d';
 const MIX = '0123456789abcdef0123456789abcd';
-const AROUND = { kind: 'video', id: 143792065, title: 'Around the World', artists: ['Daft Punk'], album: null,
+const AROUND = { kind: 'video', id: 143792065, title: 'Around the World', artists: ['Daft Punk'], artistId: 8847, album: null,
     coverId: 'a1b2c3d4-0000-4000-8000-000000000001', duration: 175, streamReady: true, explicit: false };
 const fixture = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', 'hls', n), 'utf8');
 
@@ -45,11 +45,11 @@ test('favorites videos: users/<id>/favorites/videos, newest first, as video item
         assert.deepStrictEqual(c[0].query, { countryCode: 'RO', offset: '0', limit: '50', order: 'DATE', orderDirection: 'DESC' });
         assert.strictEqual(r.total, 2);
         assert.deepStrictEqual(r.items[0], AROUND);
-        assert.deepStrictEqual(r.items[1], { kind: 'video', id: 143792066, title: 'Live at the Club', artists: ['Guest', 'Daft Punk'], album: null,
+        assert.deepStrictEqual(r.items[1], { kind: 'video', id: 143792066, title: 'Live at the Club', artists: ['Guest', 'Daft Punk'], artistId: 8848, album: null,
             coverId: null, duration: 242, streamReady: false, explicit: true });
     })));
 
-test('favorites: a bad kind is bad-request', () => withEnv({}, (env) => rejects(env.tidal.favorites('artists', 0, 50), 'bad-request')));
+test('favorites: a bad kind is bad-request', () => withEnv({}, (env) => rejects(env.tidal.favorites('mixes', 0, 50), 'bad-request')));
 
 test('a playlist keeps its videos: playlists/<uuid>/items, tracks and videos in their order', () => withEnv({}, (env) => {
     env.fake.data.playlistItems = { [PLAYLIST]: [{ type: 'track', id: 17927864 }, { type: 'video', id: 143792065 }, { type: 'track', id: 17927865 }] };

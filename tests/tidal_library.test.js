@@ -27,7 +27,7 @@ function valid(cmd, r) {
 const calls = (env, p) => env.fake.requests('/api/v1/' + p);
 const UID = 192837465;
 const COVER = '24f52ab0-e7d6-414d-a650-20a4c686aa57';
-const ONE_MORE_TIME = { id: 17927864, title: 'One More Time', artists: ['Daft Punk'], album: { id: 17927863, title: 'Discovery' },
+const ONE_MORE_TIME = { id: 17927864, title: 'One More Time', artists: ['Daft Punk'], artistId: 8847, album: { id: 17927863, title: 'Discovery' },
     coverId: COVER, duration: 320, streamReady: true, explicit: false };
 
 test('the fixtures hold no account name, email or token', () => {
@@ -48,7 +48,7 @@ test('favorites tracks: address, parameters, and the contract\'s track objects, 
         assert.strictEqual(r.total, 7);
         assert.deepStrictEqual(r.items.map((t) => t.id), [77777703, 17927864, 17927865, 58990486, 77777701, 77777702, 17927866]);
         assert.deepStrictEqual(r.items[1], ONE_MORE_TIME);
-        assert.deepStrictEqual(r.items[0], { id: 77777703, title: 'Recently added', artists: ['Solo'], album: { id: 77777700, title: 'Singles' },
+        assert.deepStrictEqual(r.items[0], { id: 77777703, title: 'Recently added', artists: ['Solo'], artistId: 42, album: { id: 77777700, title: 'Singles' },
             coverId: null, duration: 199, streamReady: true, explicit: false });
     })));
 
@@ -95,14 +95,33 @@ test('favorites albums: address and the contract\'s album objects', () => withEn
         const c = calls(env, 'users/' + UID + '/favorites/albums');
         assert.deepStrictEqual(c[0].query, { countryCode: 'RO', offset: '0', limit: '20', order: 'DATE', orderDirection: 'DESC' });
         assert.strictEqual(r.total, 3);
-        assert.deepStrictEqual(r.items[0], { id: 17927863, title: 'Discovery', artists: ['Daft Punk'], coverId: COVER, numberOfTracks: 14 });
+        assert.deepStrictEqual(r.items[0], { id: 17927863, title: 'Discovery', artists: ['Daft Punk'], coverId: COVER, numberOfTracks: 14, artistId: 8847 });
         assert.deepStrictEqual(r.items[2], { id: 77777700, title: 'Singles', artists: [], coverId: null, numberOfTracks: 0 });
     })));
+
+test('favorites artists: address and the contract\'s artist objects, newest first', () => withEnv({}, (env) =>
+    env.tidal.favorites('artists', 0, 20).then((r) => {
+        valid('favorites', r);
+        const c = calls(env, 'users/' + UID + '/favorites/artists');
+        assert.deepStrictEqual(c[0].query, { countryCode: 'RO', offset: '0', limit: '20', order: 'DATE', orderDirection: 'DESC' });
+        assert.strictEqual(r.total, 2);
+        assert.deepStrictEqual(r.items, [{ id: 8847, name: 'Daft Punk', coverId: '3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10' }, { id: 5555001, name: 'Guest', coverId: null }]);
+    })));
+
+test('artistId: the first named artist\'s id; absent when TIDAL gives none', () => withEnv({}, (env) => {
+    const t = env.fake.data.tracks[0];
+    env.fake.data.favoriteTracksItems = [Object.assign({}, t, { artists: [{ id: 5, name: '' }, { id: 6, name: 'B' }, { id: 7, name: 'C' }] }),
+        Object.assign({}, t, { artists: [{ name: 'No id' }], artist: { id: 9, name: 'Other' } }),
+        Object.assign({}, t, { artists: null, artist: { id: 9, name: 'Only' } })];
+    return env.tidal.favorites('tracks', 0, 10).then((r) => {
+        assert.deepStrictEqual(r.items.map((x) => [x.artists[0], x.artistId]), [['B', 6], ['No id', undefined], ['Only', 9]]);
+    });
+}));
 
 test('bad arguments are bad-request and send nothing', () => withEnv({}, (env) => {
     const t = env.tidal;
     return Promise.all([
-        rejects(t.favorites('artists', 0, 10), 'bad-request'), rejects(t.favorites('tracks', -1, 10), 'bad-request'),
+        rejects(t.favorites('mixes', 0, 10), 'bad-request'), rejects(t.favorites('tracks', -1, 10), 'bad-request'),
         rejects(t.favorites('tracks', 0, 0), 'bad-request'), rejects(t.favorites('tracks', 0, 101), 'bad-request'),
         rejects(t.favorites('tracks', 1.5, 10), 'bad-request'), rejects(t.playlist('../../users/1', 0, 10), 'bad-request'),
         rejects(t.album('17927863', 0, 10), 'bad-request'), rejects(t.album(0, 0, 10), 'bad-request'),
@@ -292,7 +311,7 @@ test('a page with an unexpected shape is an empty list or not-found, never a cra
 
 /* ---------- search ---------- */
 
-const DISCOVERY = { id: 17927863, title: 'Discovery', artists: ['Daft Punk'], coverId: COVER, numberOfTracks: 14 };
+const DISCOVERY = { id: 17927863, title: 'Discovery', artists: ['Daft Punk'], coverId: COVER, numberOfTracks: 14, artistId: 8847 };
 test('search by kind (S3): albums, artists, playlists and videos each ask TIDAL for that type only and give the contract\'s objects', () => withEnv({}, (env) =>
     Promise.all(['albums', 'artists', 'playlists', 'videos', 'tracks'].map((k) => env.tidal.search('daft punk', 0, 10, k))).then((r) => {
         r.forEach((x) => valid('search', x));
@@ -302,7 +321,7 @@ test('search by kind (S3): albums, artists, playlists and videos each ask TIDAL 
         assert.deepStrictEqual([r[0].items.map((a) => a.id), r[0].total], [[17927863, 58990485], 2]);
         assert.deepStrictEqual(r[1], { items: [{ id: 8847, name: 'Daft Punk', coverId: '3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10' }, { id: 5555001, name: 'Guest', coverId: null }], total: 2 });
         assert.deepStrictEqual(r[2], { items: [{ uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', title: 'Road trip', numberOfTracks: 3, coverId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' }], total: 1 });
-        assert.deepStrictEqual(r[3].items[0], { kind: 'video', id: 143792065, title: 'Around the World', artists: ['Daft Punk'], album: null,
+        assert.deepStrictEqual(r[3].items[0], { kind: 'video', id: 143792065, title: 'Around the World', artists: ['Daft Punk'], artistId: 8847, album: null,
             coverId: 'a1b2c3d4-0000-4000-8000-000000000001', duration: 175, streamReady: true, explicit: false });
         assert.deepStrictEqual([r[3].items.map((v) => [v.id, v.kind, v.streamReady]), r[3].total], [[[143792065, 'video', true], [143792066, 'video', false]], 2]);
         assert.deepStrictEqual(r[4].items.map((t) => t.id), [17927864, 17927865, 17927866, 58990486]);

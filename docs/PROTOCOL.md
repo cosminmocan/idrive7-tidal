@@ -52,8 +52,8 @@ at all gets `{"id": null, "ok": false, "error": "bad-request"}`.
 
 | Object | Fields |
 |---|---|
-| track or video | `kind` (`track` or `video`; absent means track), `id` (integer), `title`, `artists` (list of names), `album` (`{id, title}` or null), `coverId` (string or null), `duration` (whole seconds), `streamReady` (false: cannot be played), `explicit` |
-| album | `id`, `title`, `artists`, `coverId`, `numberOfTracks` |
+| track or video | `kind` (`track` or `video`; absent means track), `id` (integer), `title`, `artists` (list of names), `album` (`{id, title}` or null), `coverId` (string or null), `duration` (whole seconds), `streamReady` (false: cannot be played), `explicit`, `artistId` (contract 6, optional: the first artist's id) |
+| album | `id`, `title`, `artists`, `coverId`, `numberOfTracks`, `artistId` (contract 6, optional: the first artist's id) |
 | playlist | `uuid`, `title`, `numberOfTracks`, `coverId` |
 | artist | `id` (integer), `name`, `coverId` (the artist's picture; string or null) |
 | mix | `id` (string), `title`, `subTitle` (optional), `coverId` |
@@ -159,7 +159,7 @@ session and the cover cache.
 
 #### `favorites`
 
-`kind` is `tracks`, `albums` or `videos`. Newest first. Playlists and mixes can hold videos among their tracks
+`kind` is `tracks`, `albums`, `artists` (contract 6) or `videos`. Newest first. Playlists and mixes can hold videos among their tracks
 (`kind: "video"` items).
 
 ```json request
@@ -169,7 +169,16 @@ session and the cover cache.
 ```json answer favorites
 {"id": 6, "ok": true, "total": 1, "items": [
   {"id": 17927864, "title": "One More Time", "artists": ["Daft Punk"], "album": {"id": 17927863, "title": "Discovery"},
-   "coverId": "24f52ab0-e7d6-414d-a650-20a4c686aa57", "duration": 320, "streamReady": true, "explicit": false}]}
+   "coverId": "24f52ab0-e7d6-414d-a650-20a4c686aa57", "duration": 320, "streamReady": true, "explicit": false, "artistId": 8847}]}
+```
+
+```json request
+{"id": 28, "cmd": "favorites", "kind": "artists", "offset": 0, "limit": 50}
+```
+
+```json answer favorites
+{"id": 28, "ok": true, "total": 1, "items": [
+  {"id": 8847, "name": "Daft Punk", "coverId": "3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10"}]}
 ```
 
 ```json answer favorites
@@ -614,6 +623,48 @@ only for tracks. `not-found` is not used for "no lyrics".
 
 ```json answer lyrics
 {"id": 52, "ok": false, "error": "offline"}
+```
+
+### Contract 6 (2026-12-29): the queue's end, favourite albums and artists, artist ids
+
+One command, `playLast`; `favorites` has the kind `artists`; `favorite` has the kinds `album` and `artist`, and without
+`on` it only reads; tracks, videos and albums carry `artistId`. **Compatibility:** `artistId` is optional and an app from
+before ignores it. A service from before answers `playLast` and the new kinds with `bad-request`; the app then says that
+the service needs an update (a menu's question whether an item is a favourite: nothing).
+
+#### `favorite`, contract 6
+
+`kind` `album` or `artist` as for `track`: `users/<id>/favorites/albums` and `/artists`, and those lists are asked from
+TIDAL again. Whether the device login may write them is not checked in the car yet. Without `on` nothing changes: the
+answer says whether the item is a favourite (from the ids the service keeps, read from TIDAL every 5 minutes at most).
+
+```json request
+{"id": 53, "cmd": "favorite", "kind": "album", "itemId": 17927863, "on": true}
+```
+
+```json request
+{"id": 54, "cmd": "favorite", "kind": "artist", "itemId": 8847}
+```
+
+```json answer favorite
+{"id": 54, "ok": true, "favorite": false}
+```
+
+#### `playLast`
+
+Puts one item (`itemId`, `kind` as for `playNext`) at the queue's end: last in the play order, and with shuffle on last
+in the made order too. The answer, the empty queue, the full one and an unknown item are as for `playNext`.
+
+```json request
+{"id": 55, "cmd": "playLast", "itemId": 17927864}
+```
+
+```json answer playLast
+{"id": 55, "ok": true, "queueLength": 16}
+```
+
+```json answer playLast
+{"id": 56, "ok": false, "error": "bad-request", "message": "the queue is full (1000)"}
 ```
 
 #### `exit`

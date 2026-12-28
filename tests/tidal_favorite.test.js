@@ -68,6 +68,26 @@ test('setFavorite video on and off: favorites/videos with videoIds, and DELETE f
     });
 }));
 
+test('setFavorite album and artist: favorites/albums with albumId and favorites/artists with artistId, nothing else in the form; DELETE takes them out', () => withEnv({}, (env) => {
+    env.fake.data.favoriteAlbums = []; env.fake.data.favoriteArtists = [];
+    return env.tidal.setFavorite('album', 17927863, true).then((v) => {
+        assert.strictEqual(v, true);
+        return env.tidal.setFavorite('artist', 8847, true);
+    }).then((v) => {
+        assert.strictEqual(v, true);
+        assert.deepStrictEqual(writes(env).map((e) => [e.path, e.form]), [[FAV + 'albums', { albumId: '17927863' }], [FAV + 'artists', { artistId: '8847' }]]);
+        assert.deepStrictEqual([env.fake.data.favoriteAlbums, env.fake.data.favoriteArtists], [[17927863], [8847]]);
+        return Promise.all([env.tidal.isFavorite('album', 17927863), env.tidal.isFavorite('artist', 5555001)]);
+    }).then((v) => {
+        assert.deepStrictEqual(v, [true, false]);
+        return env.tidal.setFavorite('album', 17927863, false).then(() => env.tidal.setFavorite('artist', 8847, false));
+    }).then((v) => {
+        assert.strictEqual(v, false);
+        assert.deepStrictEqual(writes(env).slice(2).map((e) => [e.method, e.path]), [['DELETE', FAV + 'albums/17927863'], ['DELETE', FAV + 'artists/8847']]);
+        assert.deepStrictEqual([env.fake.data.favoriteAlbums, env.fake.data.favoriteArtists], [[], []]);
+    });
+}));
+
 test('refused: a 403 on the write is not-available (the QR login may not write), and so is a 401 after one refresh and one retry', () => withEnv({}, (env) => {
     env.fake.fault({ method: 'POST', path: FAV + 'tracks', status: 403, body: { status: 403, subStatus: 1001, userMessage: 'Not allowed' } });
     return rejects(env.tidal.setFavorite('track', NOT_FAV, true), 'not-available').then((e) => {
@@ -97,7 +117,7 @@ test('errors: no such item (POST 404) is not-found; a 429 is rate-limited; a 500
         .then(() => { env.fake.fault({ method: 'POST', status: 429, headers: { 'Retry-After': '7' }, body: '' }); return rejects(env.tidal.setFavorite('track', NOT_FAV, true), 'rate-limited'); })
         .then((e) => assert.strictEqual(e.retryAfter, 7))
         .then(() => { env.clock.t += 8000; env.fake.fault({ method: 'POST', status: 500 }); return rejects(env.tidal.setFavorite('track', NOT_FAV, true), 'tidal-error'); })
-        .then(() => rejects(env.tidal.setFavorite('album', 1, true), 'bad-request'))
+        .then(() => rejects(env.tidal.setFavorite('mix', 1, true), 'bad-request'))
         .then(() => rejects(env.tidal.setFavorite('track', -1, true), 'bad-request'))
         .then(() => rejects(env.tidal.setFavorite('track', NOT_FAV, 'yes'), 'bad-request'))
         .then(() => rejects(env.tidal.isFavorite('playlist', 1), 'bad-request'))

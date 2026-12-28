@@ -152,6 +152,28 @@ test('playNext puts the item right after the one playing, the newest first; the 
     } finally { await h.close(); await files.close(); }
 });
 
+test('playLast puts the item at the queue\'s end; empty, full and unknown as for playNext', async () => {
+    const files = await createFileServer({ size: 50000 });
+    const h = await setup(files);
+    try {
+        assert.deepStrictEqual(valid('playLast', await h.req({ cmd: 'playLast', itemId: 7 })), { id: 1, ok: true, queueLength: 1 });
+        assert.strictEqual((await playingAt(h, 0)).track.id, 7, 'an empty queue: it plays');
+        await h.req({ cmd: 'play', tracks: [1, 2, 3], index: 0 });
+        await playingAt(h, 0);
+        const k = h.spawns.length;
+        assert.deepStrictEqual(valid('playLast', await h.req({ cmd: 'playLast', itemId: 7 })), { id: 1, ok: true, queueLength: 4 });
+        assert.deepStrictEqual(valid('playLast', await h.req({ cmd: 'playLast', itemId: 70, kind: 'video' })), { id: 1, ok: true, queueLength: 5 });
+        const q = valid('queue', await h.req({ cmd: 'queue' }));
+        assert.deepStrictEqual([ids(q), q.index, h.spawns.length], [['1', '2', '3', '7', 'v70'], 0, k]);
+        assert.strictEqual((await h.req({ cmd: 'playLast', itemId: 99999 })).error, 'not-found');
+        assert.strictEqual((await h.req({ cmd: 'playLast', itemId: 5, kind: 'album' })).error, 'bad-request');
+        const many = [];
+        for (let i = 1; i <= 1000; i++) many.push(i);
+        await h.req({ cmd: 'play', tracks: many, index: 0 });
+        assert.strictEqual((await h.req({ cmd: 'playLast', itemId: 7 })).error, 'bad-request');
+    } finally { await h.close(); await files.close(); }
+});
+
 test('playNext after a jump goes after the item jumped to', async () => {
     const files = await createFileServer({ size: 50000 });
     const h = await setup(files);
