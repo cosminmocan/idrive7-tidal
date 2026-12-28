@@ -17,6 +17,7 @@ A personal, unofficial project. Not affiliated with TIDAL or BMW.
   add to or remove from favourites. An album, playlist, mix or artist: Play and Shuffle; albums and artists also
   as favourites.
 - Now playing: tap the artist or the album to open it.
+- A widget for the home screen: what plays, with its cover and progress. (Not tried in a car yet.)
 - Music and video. Video is decoded in hardware, with Best fit, Fill or Zoom. By default the picture shows only
   while parked; a setting turns that off.
 - In the car's display language: English, German, Romanian, Spanish or Simplified Chinese, following the iDrive's

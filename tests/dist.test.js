@@ -296,6 +296,10 @@ built('the app package unpacks: package.json names the id and version of the fil
     assert.strictEqual(pkg.mguInternet, undefined, 'the app gets no internet');
     assert.strictEqual(pkg.main, 'javascript/app.js');
     assert.ok(files['package/rhmiData/application.json'], 'its rhmiData');
+    // the home screen's widget: MainApp installs it from the package as it does rhmiData
+    const wg = JSON.parse(files['package/rhmiDataStartWidget/uiDescriptions/ID7/uiDescription.json'].toString('utf8')).containers['500'].components['501'];
+    assert.deepStrictEqual([wg.name, wg.cells.Widget.value], ['CMOCAN_TIDAL_WIDGET', 'LT_Table_OnlineApps_DriveRecorderWidget']);
+    assert.ok(files['package/rhmiDataStartWidget/application.json'], 'its rhmiDataStartWidget');
     assert.ok(files['package/manifest.json'] && files['package/permissions.json'] && files['package/npm-shrinkwrap.json']);
     assert.strictEqual(files['package/javascript/app.js'].toString('utf8'), fs.readFileSync(path.join(APP_DIR, 'main.js'), 'utf8'),
         'javascript/app.js is main.js as it is, not linked with anything');
