@@ -41,7 +41,7 @@ and takes `node_modules/` out of the package again (`tools/dist_app.py`). The ap
 head unit (mgu-store `deploy/README.md`, "Packages built elsewhere"). `make dist` runs that very step of mgu-store
 (`tools/oap_link.js`) with mgu-store's made-up test donor to show it works on our package.
 
-## 1. Build the packages (on the Mac)
+## 1. Build the packages
 
 ```sh
 make dist
@@ -70,7 +70,7 @@ reinstall it). A new service version also raises the app's `requires`, so the ap
 is raised by hand in `native/cmocan-tidal/component.json` and `service.js`, or `apps/cmocan_tidal/app.json`
 (`tests/release.test.js` checks the files agree).
 
-## 2. Publish to the private repository
+## 2. Publish
 
 ```sh
 gh auth status        # signed in with an account that may write this repository
@@ -87,34 +87,19 @@ longer names. **Before any upload** it scans exactly what goes up with kingfishe
 the packages unpacked), and the release's `catalog.json` again before it goes up: an upload is not a git push, so
 the git hooks never see it. The release's tag `catalog` is made by GitHub on the default branch.
 
-## 3. A read-only token for the car
+## 3. A token for the car (only for a private copy)
 
-The repository is private, so the car needs a token to read it. Make one that can do nothing but read this one
-repository:
-
-1. GitHub, **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
-2. **Token name**: e.g. `car store, idrive7-tidal`. **Expiration**: up to a year (the car stops seeing updates when
-   it expires; make a new one then). **Resource owner**: your account.
-3. **Repository access: Only select repositories → `idrive7-tidal`.**
-4. **Repository permissions: Contents → Read-only.** (Metadata → Read-only is added by itself.) Nothing else:
-   no account permissions, no write.
-5. Generate, and copy the token once. Keep it out of this repository and out of `reference/` notes.
-
-Give it to the car in one of two ways (the Store never shows it again, and sends it only to api.github.com):
-
-- **On the phone**: Store → Settings → turn on the phone page and scan its QR code (phone on the car's hotspot) →
-  Tokens → paste it.
-- **Over SSH** from the computer: `node mgu-install.js token --identity <root's key>` (mgu-store `deploy/README.md`,
-  "token"; it asks for the token at a hidden prompt).
-
-(The Store's "Sign in with GitHub" works too, once the GitHub App `mgu-store` is installed on this repository, but it
-can read every repository it is installed on; the fine-grained token above reads only this one.)
+This repository is public: the car reads it without a token, and nothing here needs one. For a private copy, make a
+fine-grained token on GitHub (**Settings → Developer settings → Personal access tokens → Fine-grained tokens**) for
+**only that repository** with **Contents → Read-only**, and nothing else. Keep it out of the repository. The car gets it
+from the Store's phone page (Settings → its QR code → Tokens) or over SSH with mgu-store's `mgu-install.js token`; the
+Store sends it only to api.github.com. When it expires the car stops seeing updates.
 
 ## 4. Add the source and install
 
 1. Car parked, ignition on, on stable power; the uplink online.
 2. Store → **Settings → Add source** → `cosminmocan/idrive7-tidal` → choose **Releases**. The source shows `ok`
-   (`auth-needed` means the token is missing or does not reach the repository).
+   (`auth-needed` is a private repository without a token that reaches it: section 3).
 3. Install **TIDAL** (the app). The Store installs the **TIDAL service** first (and `mgu-render` or `mgu-uplink` if
    they are missing), then the app.
 4. **Restart the head unit** (Store → **Restart head unit**). A new tool's units start only after a restart (the
@@ -133,7 +118,7 @@ A stick formatted FAT32 or exFAT. Either:
   make usb STICK=/Volumes/<stick> FROM=github:cosminmocan/idrive7-tidal
   ```
 
-  It asks for the read-only token at a hidden prompt (mgu-store's `usb-repo` reads the release with it).
+  It asks for a token at a hidden prompt (mgu-store's `usb-repo`); this repository needs none, a private copy does.
 
 - **This checkout's build**, without publishing (`make dist` first):
 
@@ -158,11 +143,11 @@ Package files alone also work (`usb-repo <stick> cmocan-tidal@<v>.tgz cmocan_tid
 Store → remove **TIDAL** (the app), then the **TIDAL service** (it can be removed once no app requires it). The
 service's removal runs `cleanup.js --remove` first (its socket and half-written files), then the deploy tool removes
 `/var/opt/cmocan-tidal` with the state and the login, the units, the recmgr name and the uplink's uid entry (rule
-R11). Restart the head unit. Car check K4 (WORKPLAN.md) lists what must be gone.
+R11). Restart the head unit. Car check K4 (docs/workplan-v1.md) lists what must be gone.
 
 ## What only the car can check
 
-Task K2 (WORKPLAN.md section 8): that the source reads with the fine-grained token; that the Store installs the
+Task K2 (docs/workplan-v1.md section 8): that the source reads; that the Store installs the
 service, the app and their requirements in that order and the deploy tool generates `oap-sdk` from the car's own
 donor; that the app's tile shows after the restart; that the service starts from its socket and its uid 13150 has
 internet through mgu-uplink (and 13150 is free on this car, S4); the QR login, favourites loading, `online`, and

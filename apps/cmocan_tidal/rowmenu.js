@@ -18,6 +18,7 @@
  *                          rmenu: i) and, under them, the rest of the page (a tap there closes the menu: no row plays)
  * Node 8.9.4 syntax.
  */
+const I = require('./i18n');
 const L = require('./listview');
 
 const ITEMS = { next: { label: 'Play next', icon: 'queue' }, radio: { label: 'Radio', icon: 'radio' } };
@@ -66,7 +67,7 @@ function draw(c, h) {
         if (on && i === m.sel) h.focusPlate(c, 'menu:' + i, x, y + 3, w, ROW_H - 6, 10);
         else if (i < m.items.length - 1) cv.fillRect(x + 8, y + ROW_H - 1, w - 16, 1, c.p.hair);
         (h.icons[it.icon] || h.icons.none)(cv, x + 38, mid, 30, c.p.text);
-        h.txt(c, it.label, x + 78, mid + 11, 30, c.p.text, { w: w - 100 });
+        h.txt(c, I.t(it.label), x + 78, mid + 11, 30, c.p.text, { w: w - 100 });
         h.target(c, { x: x, y: y, w: w, h: ROW_H, key: 'menu:' + i, rmenu: i, act: { type: 'row-menu-pick', index: i } }, 10);
     });
     c.info.rowMenu = { x: b.x, y: b.y, w: b.w, h: b.h, row: m.row, items: m.items.slice() };

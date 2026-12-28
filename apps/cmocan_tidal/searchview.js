@@ -14,6 +14,7 @@
  * the kinds 970..1540 at y 50; the results under them, rows of 78 from y 114 (the keyboard's rows).
  * Node 8.9.4 syntax.
  */
+const I = require('./i18n');
 const KB = require('./keyboard');
 const L = require('./listview');
 const M = require('./model');
@@ -23,22 +24,22 @@ const FIELD = { x: KB.X, y: 50, w: KB.W, h: 54 };
 const COL = { x: 970, w: 570 };
 const CHIP = { y: 50, h: 54 };
 const KINDS = {
-    tracks: { label: 'Tracks', one: 'track', many: 'tracks' },
-    albums: { label: 'Albums', one: 'album', many: 'albums' },
-    artists: { label: 'Artists', one: 'artist', many: 'artists' },
-    playlists: { label: 'Playlists', one: 'playlist', many: 'playlists' },
-    videos: { label: 'Videos', one: 'video', many: 'videos' },
+    tracks: { label: 'Tracks', one: '{0} track', many: '{0} tracks', none: 'No tracks found' },
+    albums: { label: 'Albums', one: '{0} album', many: '{0} albums', none: 'No albums found' },
+    artists: { label: 'Artists', one: '{0} artist', many: '{0} artists', none: 'No artists found' },
+    playlists: { label: 'Playlists', one: '{0} playlist', many: '{0} playlists', none: 'No playlists found' },
+    videos: { label: 'Videos', one: '{0} video', many: '{0} videos', none: 'No videos found' },
 };
 
 /** the line on the right of the text typed, or the note in place of the results: what the search is doing */
 function state(c, f) {
     const k = KINDS[f.of] || KINDS.tracks, q = f.source.params.query;
-    if (!q) return { note: 'Type a name to search TIDAL' };
-    if (q.length < M.MIN_QUERY) return { note: 'Type at least two letters' };
-    if (f.loading) return { line: 'Searching...', note: 'Searching...' };
-    if (f.error) return { line: 'The search failed', note: 'The search failed (' + f.error + '). Try again in a moment.', warn: true };
+    if (!q) return { note: I.t('Type a name to search TIDAL') };
+    if (q.length < M.MIN_QUERY) return { note: I.t('Type at least two letters') };
+    if (f.loading) return { line: I.t('Searching...'), note: I.t('Searching...') };
+    if (f.error) return { line: I.t('The search failed'), note: I.t('The search failed ({0}). Try again in a moment.', f.error), warn: true };
     const n = typeof f.total === 'number' ? f.total : f.items.length;
-    return { line: n + ' ' + (n === 1 ? k.one : k.many), note: 'No ' + k.many + ' found' };
+    return { line: I.n(n, k.one, k.many), note: I.t(k.none) };
 }
 
 /** what was typed, with the caret, and the search's state on the right */
@@ -67,7 +68,7 @@ function keyboard(c, h, zone) {
         if (k.key === ' ') h.icons.space(cv, mx, my, 44, col);
         else if (k.key.length > 1) {
             if (k.key === 'DEL') h.icons.back(cv, mx - 62, my, 26, col);
-            h.txt(c, k.label, mx + (k.key === 'DEL' ? 14 : 0), my + 9, 24, col, { align: 'center' });
+            h.txt(c, I.t(k.label), mx + (k.key === 'DEL' ? 14 : 0), my + 9, 24, col, { align: 'center' });
         } else h.txt(c, k.label, mx, my + 12, 34, col, { align: 'center' });
         h.target(c, { x: k.x, y: k.y, w: k.w, h: k.h, key: 'key:' + k.i, act: { type: 'key', key: k.key, at: k.i } }, 10);
     });
@@ -80,7 +81,7 @@ function kinds(c, h, zone) {
     list.forEach((k, i) => {
         const x = COL.x + i * w, chosen = k === s.search.kind, focused = on && i === at;
         if (focused) h.focusPlate(c, 'kind:' + i, x + 2, CHIP.y + 2, w - 4, CHIP.h - 4, 10);
-        h.txt(c, KINDS[k].label, x + w / 2, CHIP.y + 34, 21, chosen || focused ? c.p.text : c.p.dim, { align: 'center', w: w - 8 });
+        h.txt(c, I.t(KINDS[k].label), x + w / 2, CHIP.y + 34, 21, chosen || focused ? c.p.text : c.p.dim, { align: 'center', w: w - 8 });
         if (chosen) cv.fillRect(x + 18, CHIP.y + CHIP.h - 6, w - 36, 3, c.p.text);
         h.target(c, { x: x, y: CHIP.y, w: w, h: CHIP.h, key: 'kind:' + i, act: { type: 'search-kind', kind: k } }, 10);
     });
@@ -94,7 +95,7 @@ function row(c, h, y, r, kind) {
     h.cover(c, r.coverId, x + 12, y + 11, 56, true);
     if (off) c.cv.fillRect(x + 12, y + 11, 56, 56, h.alpha(c.p.bg, 0.6));
     let sub = r.sub, right = '';
-    if (kind === 'tracks') { if (off) sub = 'Not available'; else right = r.right; }
+    if (kind === 'tracks') { if (off) sub = I.t('Not available'); else right = r.right; }
     else if (kind === 'albums') sub = [r.sub, r.right].filter(Boolean).join('  ·  ');
     else if (kind === 'playlists') sub = r.right;
     const rw = (right ? c.cv.textWidth(right, 20, { literal: true }) + 18 : 0) + (r.video ? 38 : 0);

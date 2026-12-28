@@ -63,6 +63,7 @@ function createFakeTidal(cfg) {
     cfg.calls = cfg.calls || [];
     return function createTidal(opts) {
         const netx = opts.netx;
+        cfg.opts = opts;   // what the service gave the library
         let session = null;
         try {
             const s = JSON.parse(fs.readFileSync(opts.sessionFile, 'utf8'));

@@ -36,10 +36,10 @@ function playing(state, extra) {
 function drawn(s, ui) { const cv = spyCanvas(); const info = S.draw(cv, theme, s, Object.assign({ now: 0 }, ui || {})); return { cv: cv, info: info }; }
 const btn = (info, cmd) => info.hits.filter((h) => h.button && h.act && h.act.cmd === cmd)[0];
 
-test('now playing shows the cover place, the title and artists (converted), the times; no controls of its own (U1: the bar has them)', () => {
+test('now playing shows the cover place, the title and artists with their letters, the times; no controls of its own (U1: the bar has them)', () => {
     const { cv, info } = drawn(playing(), { position: 42.5, duration: 320 });
-    assert.ok(cv.has('Stirile de azi'), cv.all());
-    assert.ok(cv.has('Ana Blandiana, Grigore'), cv.all());
+    assert.ok(cv.has('Știrile de azi'), cv.all());
+    assert.ok(cv.has('Ana Blandiană, Grigore'), cv.all());
     assert.ok(cv.has('Discovery'), 'the album');
     assert.ok(cv.has('0:42') && cv.has('5:20'), cv.all());
     assert.strictEqual(info.hits.filter((h) => h.button).length, 0);

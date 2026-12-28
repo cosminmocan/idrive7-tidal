@@ -34,7 +34,7 @@ if ! gh release view catalog -R "$REPO" >/dev/null 2>&1; then
 fi
 gh release upload catalog -R "$REPO" --clobber "$OUT"/*.tgz "$OUT"/*.png
 gh api "repos/$REPO/releases/tags/catalog" > "$WORK/release.json"
-docker run --rm -v "$ROOT:/w" -w /w node:22-slim \
+docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/w" -w /w node:22-slim \
     node tools/dist_catalog.js release "$OUT/catalog.json" "$WORK/release.json" "$WORK/catalog.json"
 mkdir -p "$WORK/scan" && cp "$WORK/catalog.json" "$WORK/scan/"
 sh tools/scan-dist.sh "$WORK/scan" || { echo "publish: the release's catalog.json did not pass the secret scan: not uploaded" >&2; exit 1; }

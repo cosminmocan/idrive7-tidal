@@ -9,6 +9,10 @@
   "loggingId": "OAT1",
   "iconGlyph": "TDL",
   "signals": {
+    "de.bmw.infotainment.hmi.hmicontext.HMIContext": {
+      "_instances": "HMI_CID",
+      "currentDisplayLanguage": "rs"
+    },
     "de.bmw.infotainment.controlelements.SteeringWheelPushButton": {
       "_instances": "1",
       "statusSearchSwitch1": "rs"

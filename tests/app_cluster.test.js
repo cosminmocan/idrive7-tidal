@@ -221,15 +221,15 @@ test('the card for a track: one image layer on the panel over the gauges, its pi
     } finally { await w.end(); await r.close(); }
 });
 
-test('title and artist as the app\'s lists write them: ASCII, cut to the card', () => {
+test('title and artist as the app\'s lists write them: with their letters, cut to the card', () => {
     const C = need('cluster');
     let t = textCanvas();
     C.render({ title: 'One More Time', artist: 'Daft Punk', cover: null }, t.Canvas);
     assert.ok(t.texts.indexOf('One More Time') >= 0 && t.texts.indexOf('Daft Punk') >= 0, t.texts.join(' | '));
     t = textCanvas();
     C.render({ title: 'Știrile de azi – „Încă”', artist: 'Beyoncé, Mötley Crüe', cover: null }, t.Canvas);
-    assert.ok(t.texts.indexOf('Stirile de azi - "Inca"') >= 0, t.texts.join(' | '));
-    assert.ok(t.texts.indexOf('Beyonce, Motley Crue') >= 0, t.texts.join(' | '));
+    assert.ok(t.texts.indexOf('Știrile de azi - "Încă"') >= 0, t.texts.join(' | '));
+    assert.ok(t.texts.indexOf('Beyoncé, Mötley Crüe') >= 0, t.texts.join(' | '));
     t = textCanvas();
     const cv = C.render({ title: 'A very long title that goes on and on, far past the width of the card on the cluster', artist: '', cover: null }, t.Canvas);
     const cut = t.texts.filter((s) => /^A very long/.test(s))[0];

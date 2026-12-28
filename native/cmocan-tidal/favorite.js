@@ -27,7 +27,7 @@ function validFavorite(r) {
 }
 
 function createFavorite(o) {
-    const tidal = o.tidal, log = o.log || function () {}, now = o.now || Date.now;
+    const tidal = o.tidal, log = o.log || function () {}, now = o.now || require('./mono');
     const known = new Map();   // 'track:<id>' | 'video:<id>' -> { value: boolean | null, at, pending }
     const keyOf = (kind, id) => (kind === 'video' ? 'video:' : 'track:') + id;
 

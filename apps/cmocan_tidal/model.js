@@ -1,7 +1,8 @@
 'use strict';
 /**
- * model.js - the app's state machine: reduce(state, event) -> state. Pure: no drawing, no I/O, no require; the
- * state it is given is never changed (a new one is returned; the same object when nothing changes).
+ * model.js - the app's state machine: reduce(state, event) -> state. Pure: no drawing, no I/O; the
+ * state it is given is never changed (a new one is returned; the same object when nothing changes). Messages with a
+ * title or a number in them are made in the language in use (i18n.js, all it requires).
  *
  * Screens: NO_SERVICE (the tool is missing or not answering), OFFLINE (no internet), LOGIN (the QR code), LIBRARY
  * (favourites, playlists, mixes, search), LIST (a stack of lists: tracks, albums, playlists, mixes, results),
@@ -63,6 +64,7 @@
  * status.player.video (the picture's frame file, contract 4) is kept as player.video, or null.
  * Node 8.9.4 syntax.
  */
+const I = require('./i18n');
 
 const SCREENS = ['NO_SERVICE', 'OFFLINE', 'LOGIN', 'LIBRARY', 'LIST', 'NOW_PLAYING', 'ERROR'];
 const LOGINS = ['logged-out', 'login-pending', 'logged-in'];
@@ -202,11 +204,11 @@ function onSkipped(before, n) {
     fresh.forEach((k) => { u[k.id] = true; });
     let r = assign(n, { unavailable: u });
     if (!was) return r;
-    const k = fresh[0], why = SKIP_REASON[k.error] || 'could not be played', title = titleOf(n, k.id);
+    const k = fresh[0], why = I.t(SKIP_REASON[k.error] || 'could not be played'), title = titleOf(n, k.id);
     let text;
-    if (fresh.length > 1) text = 'Skipped ' + fresh.length + ' tracks that could not be played';
-    else if (title) text = 'Skipped: ' + title + ' (' + why + ')';
-    else text = 'Skipped 1 track (' + why + ')';
+    if (fresh.length > 1) text = I.n(fresh.length, 'Skipped {0} track that could not be played', 'Skipped {0} tracks that could not be played');
+    else if (title) text = I.t('Skipped: {0} ({1})', title, why);
+    else text = I.t('Skipped 1 track ({0})', why);
     r = assign(r, { message: text });
     return r;
 }
@@ -392,7 +394,7 @@ function searchFrame(query, kind, prev) {
     const loads = query.length >= MIN_QUERY;
     const keep = loads && prev && prev.kind === 'search' && prev.of === kind ? prev.items : [];
     return {
-        key: 'search:' + kind + ':' + query, title: query ? 'Search: ' + query : 'Search', kind: 'search', of: kind,
+        key: 'search:' + kind + ':' + query, title: query ? I.t('Search: {0}', query) : I.t('Search'), kind: 'search', of: kind,
         source: { cmd: 'search', params: { query: query, kind: kind } },
         items: keep, total: null, loading: loads, error: null, stale: false, sel: 0, top: 0,
     };

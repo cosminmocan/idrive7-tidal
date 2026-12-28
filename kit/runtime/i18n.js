@@ -1,9 +1,9 @@
 'use strict';
 // Local display translation only. Never use this on signal names, IDs or stored settings.
 const locale = require('./locale.json');
-const dict = locale.strings || {};
-const language = locale.language || 'en';
-const localizedValues = new Set(Object.values(dict));
+let dict = locale.strings || {};
+let language = locale.language || 'en';
+let localizedValues = new Set(Object.values(dict));
 const cache = new Map();
 function getLanguage() { return language; }
 // Plural forms live in the locale catalogs: "fault|faults<TAB>ошибка|ошибки|ошибок".
@@ -23,6 +23,7 @@ const PLURAL_RULES = {
     'zh-TW': () => 0,
     ko: () => 0,
     es: (n) => (n === 1 ? 0 : 1),
+    ro: (n) => (n === 1 ? 0 : n === 0 || (n % 100 > 0 && n % 100 < 20) ? 1 : 2),
 };
 function plural(n, one, other, lang) {
     const key = one + '|' + other, lng = lang || language;
@@ -31,22 +32,38 @@ function plural(n, one, other, lang) {
     const forms = dict[key].split('|'), rule = PLURAL_RULES[lng] || PLURAL_RULES.en;
     return forms[Math.min(rule(n), forms.length - 1)];
 }
-const folded = Object.create(null);
-Object.keys(dict).forEach((key) => { folded[key.toLowerCase()] = dict[key]; });
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const phrases = Object.keys(dict).filter((s) => s.length >= 4 && s.indexOf('|') < 0).sort((a, b) => b.length - a.length);
-// Spanish: a text found only through a key of another case takes the case the English draws it in:
+// Spanish, German, Romanian: a text found only through a key of another case takes the case the English draws it in:
 // "HARDEST STOP" by "Hardest stop" stays uppercase, "Dial" by "dial" starts with a capital, "shifts" in
 // a sentence by "Shifts" starts small (unless the translation starts with an acronym such as HUD).
 // Other catalogs keep their own case.
 function caseLike(word, text) {
-    if (language !== 'es' || !text) return text;
+    if (['es', 'de', 'ro'].indexOf(language) < 0 || !text) return text;
     if (/[A-Z]/.test(word) && word === word.toUpperCase()) return text.toUpperCase();
+    if (language === 'de') return text;     // (German nouns keep their capital)
     if (/^[A-Z]/.test(word)) return text.charAt(0).toUpperCase() + text.slice(1);
     if (/^[a-z]/.test(word) && /^.\p{Ll}/u.test(text)) return text.charAt(0).toLowerCase() + text.slice(1);
     return text;
 }
-const pattern = new RegExp('(^|[^A-Za-z0-9_./])(' + phrases.map(escape).join('|') + ')(?=$|[^A-Za-z0-9_./])', 'gi');
+let folded, pattern;
+function index() {
+    folded = Object.create(null);
+    Object.keys(dict).forEach((key) => { folded[key.toLowerCase()] = dict[key]; });
+    const phrases = Object.keys(dict).filter((s) => s.length >= 4 && s.indexOf('|') < 0).sort((a, b) => b.length - a.length);
+    pattern = new RegExp('(^|[^A-Za-z0-9_./])(' + phrases.map(escape).join('|') + ')(?=$|[^A-Za-z0-9_./])', 'gi');
+}
+index();
+/** Another language from now on (an app that follows the car's display language): its code and { English: text }. */
+function use(code, words) {
+    language = code; dict = words || {};
+    localizedValues = new Set(Object.values(dict));
+    cache.clear();
+    index();
+    listeners.forEach((f) => f());
+}
+const listeners = [];
+/** f() after each change of the language. */
+function onChange(f) { listeners.push(f); }
 function t(value) {
     const s = String(value == null ? '' : value);
     if (language === 'en') return s;
@@ -79,4 +96,4 @@ function t(value) {
     cache.set(s, out);
     return out;
 }
-module.exports = { t, plural, PLURAL_RULES, dict, getLanguage };
+module.exports = { t, plural, PLURAL_RULES, get dict() { return dict; }, getLanguage, use, onChange };

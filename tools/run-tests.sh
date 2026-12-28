@@ -12,19 +12,22 @@ case "${1:-}" in
 esac
 . "$ROOT/tools/arch.sh"
 if [ -n "${RUN_TESTS_DRY_RUN:-}" ]; then echo "docker run --rm --platform=$PLATFORM -v $ROOT:/w:ro -w /w $IMAGE sh -c ..."; exit 0; fi
-docker run --rm --platform="$PLATFORM" -v "$ROOT:/w:ro" -w /w "$IMAGE" sh -c '
-    echo "== $(node --version) ($(uname -m))"
-    failed=0
-    for f in tests/*.test.js; do
-        # a whole file gets 5 minutes at most (each test inside also has its own limit, tests/lib/t.js)
-        if out=$(timeout 300 node "$f" 2>&1); then
-            echo "ok    $f"
-        else
-            failed=$((failed + 1))
-            echo "FAIL  $f"
-            echo "$out" | sed "s/^/      /"
-        fi
-    done
+# JOBS files at a time (half this computer's CPUs, 8 at most, unless set): the tests wait on timers more than they
+# compute, but some measure time, so never one per CPU. JOBS=1 runs them one after another. Each file's lines are
+# printed together, once it ended.
+CPUS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+JOBS=${JOBS:-$((CPUS / 2 > 8 ? 8 : CPUS / 2 < 1 ? 1 : CPUS / 2))}
+docker run --rm --platform="$PLATFORM" -e JOBS="$JOBS" -v "$ROOT:/w:ro" -w /w "$IMAGE" sh -c '
+    echo "== $(node --version) ($(uname -m)), $JOBS at a time"
+    R=$(mktemp -d); export R
+    # a whole file gets 5 minutes at most (each test inside also has its own limit, tests/lib/t.js)
+    ls tests/*.test.js | xargs -P "$JOBS" -I{} sh -c "
+        n=\$(basename {} .test.js)
+        if timeout 300 node {} >\$R/\$n.out 2>&1; then echo \"ok    {}\"
+        else : >\$R/\$n.failed; { echo \"FAIL  {}\"; sed \"s/^/      /\" \$R/\$n.out; } >\$R/\$n.report; cat \$R/\$n.report; fi"
+    failed=$(find "$R" -name "*.failed" | wc -l)
+    ran=$(find "$R" -name "*.out" | wc -l); want=$(ls tests/*.test.js | wc -l)
     echo "== $(node --version): $failed file(s) failed"
+    [ "$ran" -eq "$want" ] || { echo "only $ran of $want files ran" >&2; exit 1; }
     [ "$failed" -eq 0 ]
 '

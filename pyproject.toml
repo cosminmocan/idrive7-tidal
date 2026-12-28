@@ -1,0 +1,13 @@
+# Python for this repository's own tools, never for the car. Only what needs a package outside the standard library is
+# here: baking the font atlases, rendering icons (Pillow), reading a photographed QR log (zxing-cpp). The build
+# (kit/tools/build.py, tools/dist_app.py) needs none of it.
+#   uv sync                                  makes .venv
+#   uv run python kit/tools/bake_fonts.py    runs a tool in it
+[project]
+name = "idrive7-tidal-tools"
+version = "0"
+requires-python = ">=3.10"
+dependencies = ["pillow", "zxing-cpp"]
+
+[tool.uv]
+package = false

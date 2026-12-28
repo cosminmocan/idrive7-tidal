@@ -45,9 +45,10 @@ kit_image() {
         | docker build -q -t "$KIT_IMAGE" - >/dev/null
 }
 
-# docker run in the kit image with the repository at /w (and mgu-store); the container is removed when it ends
+# docker run in the kit image with the repository at /w (and mgu-store); the container is removed when it ends. As the
+# user who runs this: on Linux what root writes there stays root's (Docker Desktop hides it)
 run_kit() {
-    docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e SOURCE_DATE_EPOCH= -v "$ROOT:/w" -v "$MGU_STORE:/mgu-store:ro" -w /w \
+    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e SOURCE_DATE_EPOCH= -v "$ROOT:/w" -v "$MGU_STORE:/mgu-store:ro" -w /w \
         "$KIT_IMAGE" sh -c "$1"
 }
 
@@ -62,12 +63,12 @@ if [ "${1:-}" = usb ]; then
     if [ -z "$FROM" ]; then
         # this checkout's packages: the stick's folder mgu-repo/idrive7-tidal/ is a source of its own
         [ -f "$OUT/catalog.json" ] || { echo "no $OUT/catalog.json: run make dist first" >&2; exit 1; }
-        docker run --rm -v "$ROOT/$OUT:/in/idrive7-tidal:ro" -v "$STICK:/stick" -v "$MGU_STORE:/mgu-store:ro" \
+        docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$ROOT/$OUT:/in/idrive7-tidal:ro" -v "$STICK:/stick" -v "$MGU_STORE:/mgu-store:ro" \
             "$KIT_IMAGE" node /mgu-store/deploy/mgu-install.js usb-repo /stick /in/idrive7-tidal
     else
-        # the published `catalog` release: the stick counts as that GitHub source (its mgu-copy.json); a private
-        # repository asks for the read-only token at a hidden prompt (never an argument, never kept here)
-        docker run --rm -it -v "$STICK:/stick" -v "$MGU_STORE:/mgu-store:ro" \
+        # the published `catalog` release: the stick counts as that GitHub source (its mgu-copy.json); usb-repo
+        # asks for a token at a hidden prompt, needed for a private repository only (never an argument, never kept here)
+        docker run --rm -it -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$STICK:/stick" -v "$MGU_STORE:/mgu-store:ro" \
             "$KIT_IMAGE" node /mgu-store/deploy/mgu-install.js usb-repo /stick "$FROM"
     fi
     exit 0

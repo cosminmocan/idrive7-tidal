@@ -71,118 +71,25 @@ extern "C" {
 #include <libswresample/swresample.h>
 }
 
+#define PLAYER "tidal-player"
+
 namespace {
 
 const char *kAlsaLib = "libasound.so.2";
 const char *kDefaultAudio = "alsa:plug:smartx:CarLifeMedia_CF_48_STEREO";
 const int kRate = 48000;   /* the output, always: 48 kHz, stereo, S16 */
 
-/* exit codes (docs/PROTOCOL.md) */
-enum { kExitOk = 0, kExitEnv = 2, kExitRoot = 3, kExitInput = 4, kExitDecode = 5, kExitAudio = 6 };
-
-/* ---------- log and events ---------- */
-void logf(const char *fmt, ...) {
-    char buf[1024];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(buf, sizeof buf, fmt, ap);
-    va_end(ap);
-    fprintf(stderr, "tidal-player: %s\n", buf);
-}
-
-std::mutex g_out_mu;
-void event(const std::string &json) {
-    std::lock_guard<std::mutex> l(g_out_mu);
-    fprintf(stdout, "MGU %s\n", json.c_str());
-    fflush(stdout);
-}
-/* s as the body of a JSON string: ASCII only (what FFmpeg and libc say is ASCII; anything else becomes ?) */
-std::string js(const std::string &s) {
-    std::string o;
-    for (unsigned char c : s) {
-        if (c == '"' || c == '\\') { o += '\\'; o += (char) c; }
-        else if (c < 0x20 || c >= 0x7f) o += c == '\n' || c == '\t' ? ' ' : '?';
-        else o += (char) c;
-    }
-    return o;
-}
-std::string fmt(const char *f, ...) {
-    char buf[2048];
-    va_list ap;
-    va_start(ap, f);
-    vsnprintf(buf, sizeof buf, f, ap);
-    va_end(ap);
-    return buf;
-}
-
-double mono() {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec + ts.tv_nsec / 1e9;
-}
-void sleep_s(double s) {
-    if (s <= 0) return;
-    struct timespec ts;
-    ts.tv_sec = (time_t) s;
-    ts.tv_nsec = (long) ((s - ts.tv_sec) * 1e9);
-    nanosleep(&ts, nullptr);
-}
-
-std::atomic<bool> g_quit(false);
+#include "log.inc"
 
 /* ---------- the clock (tvh-player's): seconds of sound played; stands before the start and while paused ---------- */
-class Clock {
-public:
-    double now() {
-        std::lock_guard<std::mutex> l(mu_);
-        return running_locked() ? base_ + (mono() - t0_) : base_;
-    }
-    bool started() { std::lock_guard<std::mutex> l(mu_); return started_; }
-    bool paused() { std::lock_guard<std::mutex> l(mu_); return paused_; }
-    bool stalled() { std::lock_guard<std::mutex> l(mu_); return stalled_; }
-    /* where the track starts playing (MGU_START_MS): before start() */
-    void set_origin(double s) { std::lock_guard<std::mutex> l(mu_); if (!started_) base_ = s; }
-    void start() {
-        std::lock_guard<std::mutex> l(mu_);
-        if (started_) return;
-        started_ = true;
-        t0_ = mono();
-    }
-    void set_paused(bool p) { set(&paused_, p); }
-    void set_stalled(bool s) { set(&stalled_, s); }
-
-private:
-    bool running_locked() const { return started_ && !paused_ && !stalled_; }
-    void set(bool *flag, bool v) {
-        std::lock_guard<std::mutex> l(mu_);
-        if (*flag == v) return;
-        if (running_locked()) base_ += mono() - t0_;   /* freeze where it is */
-        *flag = v;
-        if (running_locked()) t0_ = mono();
-    }
-    std::mutex mu_;
-    bool started_ = false, paused_ = false, stalled_ = false;
-    double base_ = 0, t0_ = 0;
-};
-Clock g_clock;
+#include "clock.inc"
 double g_pre = 1.5;   /* MGU_PREBUFFER_MS */
 /* MGU_START_MS as frames at 48 kHz (a ms is 48 frames: always whole): the sound before it is thrown away */
 unsigned long long g_start_frames = 0;
 const long long kStartMaxMs = 24LL * 3600 * 1000;   /* no track is longer: a position past it is past the end anyway */
 
 /* the one error the player ends with: the first one set wins */
-std::mutex g_err_mu;
-bool g_failed = false;
-std::string g_err_code, g_err_msg;
-int g_err_exit = 0;
-void fail(const char *code, int exit_code, const std::string &msg) {
-    std::lock_guard<std::mutex> l(g_err_mu);
-    if (g_failed) return;
-    g_failed = true;
-    g_err_code = code; g_err_msg = msg; g_err_exit = exit_code;
-    logf("error %s: %s", code, msg.c_str());
-}
-bool failed() { std::lock_guard<std::mutex> l(g_err_mu); return g_failed; }
+#include "fail.inc"
 
 /* ---------- the input: stdin, seekable back within what is held ----------
  * TIDAL's bytes come once, from the first, through a pipe; the demuxer sees a stream it cannot seek (so it never
@@ -296,264 +203,12 @@ int read_cb(void *, uint8_t *buf, int size) { return g_in.read(buf, size); }
 int64_t seek_cb(void *, int64_t off, int whence) { return g_in.seek(off, whence); }
 
 /* ---------- the queue: decoded sound, 48 kHz stereo S16 ---------- */
-class PcmQueue {
-public:
-    explicit PcmQueue(size_t frames) : cap_(frames), ring_(frames * 2) {}
-    /* waits for room; false: quit */
-    bool push(const int16_t *s, size_t n) {
-        while (n > 0) {
-            std::unique_lock<std::mutex> l(mu_);
-            if (!cv_.wait_for(l, std::chrono::milliseconds(100), [&] { return len_ < cap_ || g_quit.load(); })) continue;
-            if (g_quit) return false;
-            const size_t k = std::min(n, cap_ - len_);
-            for (size_t i = 0; i < k; i++) {
-                const size_t at = ((head_ + len_ + i) % cap_) * 2;
-                ring_[at] = s[2 * i]; ring_[at + 1] = s[2 * i + 1];
-            }
-            len_ += k; s += 2 * k; n -= k;
-            l.unlock();
-            cv_.notify_all();
-        }
-        return true;
-    }
-    /* up to max frames into dst, waiting at most wait_s for any; the number taken */
-    size_t pop(int16_t *dst, size_t max, double wait_s) {
-        std::unique_lock<std::mutex> l(mu_);
-        cv_.wait_for(l, std::chrono::microseconds((long long) (wait_s * 1e6)), [&] { return len_ > 0 || eof_ || g_quit.load(); });
-        const size_t k = std::min(max, len_);
-        for (size_t i = 0; i < k; i++) {
-            const size_t at = ((head_ + i) % cap_) * 2;
-            dst[2 * i] = ring_[at]; dst[2 * i + 1] = ring_[at + 1];
-        }
-        head_ = (head_ + k) % cap_;
-        len_ -= k;
-        l.unlock();
-        if (k) cv_.notify_all();
-        return k;
-    }
-    void end() { { std::lock_guard<std::mutex> l(mu_); eof_ = true; } cv_.notify_all(); }
-    void wake() { cv_.notify_all(); }
-    bool drained() { std::lock_guard<std::mutex> l(mu_); return eof_ && len_ == 0; }
-    bool eof() { std::lock_guard<std::mutex> l(mu_); return eof_; }
-    size_t frames() { std::lock_guard<std::mutex> l(mu_); return len_; }
-
-private:
-    std::mutex mu_;
-    std::condition_variable cv_;
-    size_t cap_, head_ = 0, len_ = 0;
-    std::vector<int16_t> ring_;
-    bool eof_ = false;
-};
+#include "pcm_queue.inc"
 const double kQueueS = 6.0;   /* decoded ahead at most; then the decoder waits, and so does the sender (the pipe) */
 PcmQueue g_q((size_t) (kQueueS * kRate));
 
 /* ---------- the sound device ---------- */
-enum Kind { NUL, WAV, ALSA };
-struct Target { Kind kind = NUL; std::string where; };
-bool parse_audio(const char *e, Target *t) {
-    const std::string s = e && *e ? e : kDefaultAudio;
-    if (s == "null") { t->kind = NUL; t->where = "null"; return true; }
-    if (!s.compare(0, 4, "wav:") && s.size() > 4) { t->kind = WAV; t->where = s.substr(4); return true; }
-    if (!s.compare(0, 5, "alsa:") && s.size() > 5) { t->kind = ALSA; t->where = s.substr(5); return true; }
-    return false;
-}
-Target g_target;
-
-/* libasound, opened at run time (tvh-player, mgu_audio.cpp): the unit has it, the binary does not link it */
-typedef struct snd_pcm snd_pcm_t;
-struct Alsa {
-    int (*open)(snd_pcm_t **, const char *, int, int);
-    int (*set_params)(snd_pcm_t *, int, int, unsigned, unsigned, int, unsigned);
-    long (*writei)(snd_pcm_t *, const void *, unsigned long);
-    int (*recover)(snd_pcm_t *, int, int);
-    int (*delay)(snd_pcm_t *, long *);
-    int (*close)(snd_pcm_t *);
-    const char *(*strerror)(int);
-} A;
-const int kPlayback = 0, kS16LE = 2, kRwInterleaved = 3, kNonblock = 1;
-bool alsa_load(std::string *err) {
-    static int loaded = 0;   /* 1 yes, -1 no */
-    static std::string why;
-    if (!loaded) {
-        void *h = dlopen(kAlsaLib, RTLD_NOW);
-        if (!h) { why = std::string("dlopen ") + kAlsaLib + ": " + dlerror(); loaded = -1; }
-        else {
-#define SYM(f, n) (*(void **) &A.f = dlsym(h, n))
-            const bool ok = SYM(open, "snd_pcm_open") && SYM(set_params, "snd_pcm_set_params") && SYM(writei, "snd_pcm_writei") &&
-                            SYM(recover, "snd_pcm_recover") && SYM(delay, "snd_pcm_delay") && SYM(close, "snd_pcm_close") &&
-                            SYM(strerror, "snd_strerror");
-#undef SYM
-            loaded = ok ? 1 : -1;
-            if (!ok) why = std::string(kAlsaLib) + " lacks a symbol";
-        }
-    }
-    if (loaded < 0) *err = why;
-    return loaded > 0;
-}
-unsigned alsa_buffer_us() {
-    const char *e = getenv("MGU_ALSA_US");
-    const long v = e ? atol(e) : 0;
-    return v >= 10000 && v <= 2000000 ? (unsigned) v : 64000;
-}
-
-std::atomic<unsigned long long> g_xruns(0);
-
-class Sink {
-public:
-    enum Open { OK, RETRY, FATAL };
-    /* OK: open; RETRY: not now (busy, missing: tried again); FATAL: never. err() and busy() say why */
-    Open open() {
-        busy_ = false;
-        if (g_target.kind == WAV) {
-            wav_ = fopen(g_target.where.c_str(), "wb");
-            if (!wav_) { err_ = "cannot create " + g_target.where + ": " + strerror(errno); return FATAL; }
-            header(0);
-        }
-        if (g_target.kind == ALSA) {
-            if (!alsa_load(&err_)) return FATAL;
-            int rc = A.open(&pcm_, g_target.where.c_str(), kPlayback, kNonblock);
-            if (rc < 0) {
-                pcm_ = nullptr;
-                busy_ = rc == -EBUSY;
-                err_ = std::string("snd_pcm_open ") + g_target.where + ": " + A.strerror(rc);
-                return RETRY;
-            }
-            rc = A.set_params(pcm_, kS16LE, kRwInterleaved, 2, kRate, 1, alsa_buffer_us());
-            if (rc < 0) {
-                err_ = std::string("snd_pcm_set_params ") + g_target.where + ": " + A.strerror(rc);
-                A.close(pcm_); pcm_ = nullptr;
-                return RETRY;
-            }
-        }
-        return OK;
-    }
-    bool is_open() const { return g_target.kind != ALSA || pcm_; }
-    /* seconds of sound the device holds */
-    double delay() {
-        if (!pcm_) return 0;
-        long d = 0;
-        if (A.delay(pcm_, &d) != 0 || d < 0) return 0;
-        return (double) d / kRate;
-    }
-    /* writes n frames; the frames the device did not take (nobody reads it: they are dropped) */
-    size_t write(const int16_t *s, size_t n) {
-        if (wav_) { if (fwrite(s, 4, n, wav_) == n) bytes_ += (uint32_t) (4 * n); return 0; }
-        if (!pcm_) return g_target.kind == ALSA ? n : 0;
-        double waited = 0;
-        while (n > 0 && !g_quit) {
-            const long w = A.writei(pcm_, s, n);
-            if (w == -EAGAIN) {
-                if (waited > 0.25) return n;   /* not read: the speakers not connected (yet) */
-                sleep_s(0.005); waited += 0.005;
-                continue;
-            }
-            if (w < 0) {
-                g_xruns++;
-                if (A.recover(pcm_, (int) w, 1) < 0) {
-                    err_ = std::string("snd_pcm_writei: ") + A.strerror((int) w);
-                    A.close(pcm_); pcm_ = nullptr;   /* lost: opened again */
-                    return n;
-                }
-                continue;
-            }
-            s += w * 2; n -= (size_t) w;
-        }
-        return 0;
-    }
-    /* what the device holds is played (0.5 s at most) */
-    void drain() {
-        for (int i = 0; i < 100 && pcm_ && !g_quit && delay() > 0.001; i++) sleep_s(0.005);
-    }
-    void close() {
-        if (pcm_) { A.close(pcm_); pcm_ = nullptr; }
-        if (wav_) { header(bytes_); fclose(wav_); wav_ = nullptr; }
-    }
-    const std::string &err() const { return err_; }
-    bool busy() const { return busy_; }
-
-private:
-    void header(uint32_t data) {
-        const uint32_t rate = kRate, br = rate * 4, riff = 36 + data, fmtlen = 16;
-        const uint16_t pcm = 1, ch = 2, ba = 4, bits = 16;
-        fseek(wav_, 0, SEEK_SET);
-        fwrite("RIFF", 1, 4, wav_); fwrite(&riff, 4, 1, wav_); fwrite("WAVEfmt ", 1, 8, wav_);
-        fwrite(&fmtlen, 4, 1, wav_); fwrite(&pcm, 2, 1, wav_); fwrite(&ch, 2, 1, wav_); fwrite(&rate, 4, 1, wav_);
-        fwrite(&br, 4, 1, wav_); fwrite(&ba, 2, 1, wav_); fwrite(&bits, 2, 1, wav_); fwrite("data", 1, 4, wav_);
-        fwrite(&data, 4, 1, wav_);
-        fseek(wav_, 0, SEEK_END);
-    }
-    FILE *wav_ = nullptr;
-    snd_pcm_t *pcm_ = nullptr;
-    uint32_t bytes_ = 0;
-    std::string err_;
-    bool busy_ = false;
-};
-
-/* ---------- MGU_GAIN_DB: even volume (F4) ---------- */
-/* the decoded sound times g_gain before the resampler (so a seek's thrown-away part and the volume come after it),
- * each sample held within full scale: a gain that would take it past is no wrap-round, it stays at +-1.0. Without
- * MGU_GAIN_DB, or 0 dB, nothing is touched: the sound is byte for byte what it was before. */
-float g_gain = 1.0f;
-bool g_gain_on = false;
-const double kGainMinDb = -30, kGainMaxDb = 12;
-
-/* MGU_GAIN_DB's text: [+-]digits[.digits] (no exponent, hex, inf or nan, no spaces), -30..+12; false: not understood */
-bool parse_gain_db(const char *v, double *db) {
-    const char *p = v;
-    if (*p == '+' || *p == '-') p++;
-    if (!isdigit((unsigned char) *p)) return false;
-    while (isdigit((unsigned char) *p)) p++;
-    if (*p == '.') {
-        p++;
-        if (!isdigit((unsigned char) *p)) return false;
-        while (isdigit((unsigned char) *p)) p++;
-    }
-    if (*p) return false;
-    const double d = strtod(v, nullptr);   /* the C locale: the decimal point is '.' */
-    if (!(d >= kGainMinDb && d <= kGainMaxDb)) return false;
-    *db = d;
-    return true;
-}
-
-/* from the environment, before decoding starts; a bad value is logged and is 0 dB */
-void read_gain() {
-    const char *v = getenv("MGU_GAIN_DB");
-    if (!v) return;
-    double db = 0;
-    if (!parse_gain_db(v, &db)) { logf("MGU_GAIN_DB %s not understood (a number of dB, -30 to +12): 0 dB", v); return; }
-    if (db == 0) return;
-    g_gain = (float) pow(10.0, db / 20.0);
-    g_gain_on = true;
-    logf("gain: %.2f dB (x%.4f), held within full scale", db, g_gain);
-}
-
-/* the gain on one decoded frame's interleaved stereo float */
-void apply_gain(std::vector<float> *lr) {
-    if (!g_gain_on) return;
-    for (float &x : *lr) {
-        x *= g_gain;
-        if (x > 1.0f) x = 1.0f;
-        else if (x < -1.0f) x = -1.0f;
-    }
-}
-
-std::atomic<int> g_volume_milli(1000);
-std::atomic<bool> g_out_done(false);
-std::atomic<unsigned long long> g_written(0);   /* the track's frames given to the device, counted from its start */
-std::atomic<unsigned long long> g_dropped(0);   /* frames lost (the device did not take them) */
-const double kLead = 0.04;                      /* written this far ahead of the clock (smartx reads 21 ms periods) */
-std::atomic<bool> g_dev_ok(false);              /* the device is open */
-const double kDeviceGiveUpS = 30;               /* a device not opened for this long is an error */
-
-/* audio events: when the device's state or message changes */
-void audio_event(const char *state, const std::string &msg) {
-    static std::string last;
-    const std::string key = std::string(state) + "|" + msg;
-    if (key == last) return;
-    last = key;
-    if (msg.empty()) event(fmt("{\"ev\":\"audio\",\"state\":\"%s\",\"device\":\"%s\"}", state, js(g_target.where).c_str()));
-    else event(fmt("{\"ev\":\"audio\",\"state\":\"%s\",\"device\":\"%s\",\"message\":\"%s\"}", state, js(g_target.where).c_str(), js(msg).c_str()));
-}
+#include "sound_device.inc"
 
 void output_thread() {
     Sink sink;
@@ -641,56 +296,7 @@ void output_thread() {
 }
 
 /* ---------- decoding ---------- */
-/* the mix-down weights of one input channel into left and right (tvh-player) */
-void weights(AVChannel c, float *l, float *r) {
-    const float k = 0.7071f;
-    switch (c) {
-    case AV_CHAN_FRONT_LEFT: case AV_CHAN_FRONT_LEFT_OF_CENTER: case AV_CHAN_WIDE_LEFT: *l = 1; *r = 0; break;
-    case AV_CHAN_FRONT_RIGHT: case AV_CHAN_FRONT_RIGHT_OF_CENTER: case AV_CHAN_WIDE_RIGHT: *l = 0; *r = 1; break;
-    case AV_CHAN_FRONT_CENTER: *l = *r = k; break;
-    case AV_CHAN_LOW_FREQUENCY: case AV_CHAN_LOW_FREQUENCY_2: *l = *r = 0; break;
-    case AV_CHAN_BACK_LEFT: case AV_CHAN_SIDE_LEFT: *l = k; *r = 0; break;
-    case AV_CHAN_BACK_RIGHT: case AV_CHAN_SIDE_RIGHT: *l = 0; *r = k; break;
-    default: *l = *r = 0.5f; break;
-    }
-}
-
-/* a decoded frame -> interleaved stereo float; mono on both channels, more than two mixed down (tvh-player) */
-void to_stereo(const AVFrame *f, std::vector<float> *out) {
-    const int n = f->nb_samples, ch = f->ch_layout.nb_channels > 0 ? f->ch_layout.nb_channels : 1;
-    std::vector<float> wl((size_t) ch), wr((size_t) ch);
-    if (ch == 1) { wl[0] = wr[0] = 1; }
-    else if (ch == 2) { wl[0] = 1; wr[0] = 0; wl[1] = 0; wr[1] = 1; }
-    else {
-        float sl = 0;
-        for (int c = 0; c < ch; c++) {
-            weights(av_channel_layout_channel_from_index(&f->ch_layout, (unsigned) c), &wl[(size_t) c], &wr[(size_t) c]);
-            sl += wl[(size_t) c];
-        }
-        const float norm = sl > 1 ? 1.0f / sqrtf(sl) : 1.0f;
-        for (int c = 0; c < ch; c++) { wl[(size_t) c] *= norm; wr[(size_t) c] *= norm; }
-    }
-    out->resize((size_t) n * 2);
-    const bool planar = av_sample_fmt_is_planar((AVSampleFormat) f->format) != 0;
-    for (int i = 0; i < n; i++) {
-        float L = 0, R = 0;
-        for (int c = 0; c < ch; c++) {
-            const int plane = planar ? c : 0, at = planar ? i : i * ch + c;
-            const uint8_t *d = f->extended_data[plane];
-            float x;
-            switch (f->format) {
-            case AV_SAMPLE_FMT_FLTP: case AV_SAMPLE_FMT_FLT: x = ((const float *) d)[at]; break;
-            case AV_SAMPLE_FMT_S16P: case AV_SAMPLE_FMT_S16: x = ((const int16_t *) d)[at] / 32768.0f; break;
-            case AV_SAMPLE_FMT_S32P: case AV_SAMPLE_FMT_S32: x = (float) (((const int32_t *) d)[at] / 2147483648.0); break;
-            default: x = 0; break;
-            }
-            L += x * wl[(size_t) c]; R += x * wr[(size_t) c];
-        }
-        (*out)[(size_t) i * 2] = L; (*out)[(size_t) i * 2 + 1] = R;
-    }
-}
-
-/* stereo float at the input's rate -> 48 kHz stereo S16 -> the queue */
+#include "mixdown.inc"
 class Resampler {
 public:
     ~Resampler() { if (swr_) swr_free(&swr_); }

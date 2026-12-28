@@ -4,7 +4,7 @@
  * "2. Catalog"): dist/idrive7-tidal/ holds catalog.json, the tool kit cmocan-tidal@<v>.tgz (deploy/hu artifact),
  * the app package cmocan_tidal@<v>.tgz (an OAP package without node_modules/oap-sdk: the head unit generates that
  * module from its donor) and the app's icon. The same folder is what a USB stick gets (usb-repo) and what the
- * private repository's `catalog` release holds (with the artifacts' API addresses: tools/dist_catalog.js release).
+ * repository's `catalog` release holds (with the artifacts' API addresses: tools/dist_catalog.js release).
  *
  * The manifest and catalog tests always run. The archive tests run on what `make dist` built: CMOCAN_DIST names
  * the folder (make dist sets it), CMOCAN_USB the stick folder mgu-install.js usb-repo wrote from it; without them
@@ -303,6 +303,34 @@ built('the app package unpacks: package.json names the id and version of the fil
         'the kit asks for oap-sdk by name: the head unit generates it from its donor');
     fs.readdirSync(APP_DIR).filter((f) => /\.js$/.test(f) && f !== 'main.js').forEach((f) => {
         assert.ok(files['package/javascript/' + f], f + ' is in the package');
+    });
+});
+
+// tools/dist_app.py trim: only what the app loads; the languages with their words, for the app and the HMI's own texts
+built('the app package has the languages and the kit\'s modules and fonts in use, and none of its other ones', () => {
+    const files = filesOf(pkgs().app), js = 'package/javascript/';
+    const locales = fs.readdirSync(path.join(APP_DIR, 'locales'));
+    assert.deepStrictEqual(locales.slice().sort(), ['de.json', 'es.json', 'ro.json', 'zh-CN.json']);
+    locales.forEach((f) => {
+        const d = readJson(path.join(APP_DIR, 'locales', f));
+        assert.deepStrictEqual(JSON.parse(files[js + 'locales/' + f].toString('utf8')), d, f);
+        d.rhmiTexts.forEach((l) => {
+            const t = JSON.parse(files['package/rhmiData/variantGroups/Common/texts/' + l + '.json'].toString('utf8'));
+            assert.ok(Object.keys(t).some((k) => t[k] === d.words.Settings), l + ': the bar\'s Settings in its language');
+        });
+    });
+    const kit = Object.keys(files).filter((n) => n.indexOf(js + 'kit/') === 0).map((n) => n.slice((js + 'kit/').length));
+    assert.deepStrictEqual(kit.filter((n) => /^fonts\//.test(n)).sort(), ['bold', 'cjk', 'label', 'light', 'num'].map((n) => 'fonts/' + n + '.json')
+        .concat('fonts/OFL-NotoSansSC.txt').sort());
+    assert.ok(!kit.some((n) => /^locales\//.test(n)), 'none of the kit\'s translation catalogues');
+    ['engine.js', 'ecus.js', 'sgbd.js', 'diag.js'].forEach((n) => assert.ok(kit.indexOf(n) < 0, n + ' (diagnosis of the car\'s control units) is not in it'));
+    // every require of a file that is in it finds its file
+    Object.keys(files).filter((n) => /\.js$/.test(n)).forEach((n) => {
+        const code = files[n].toString('utf8').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n');
+        (code.match(/require\(\s*'\.[^']+'\s*\)/g) || []).forEach((r) => {
+            const p = path.posix.join(path.posix.dirname(n), /'([^']+)'/.exec(r)[1]);
+            assert.ok([p, p + '.js', p + '.json'].some((x) => files[x]) || /missing-interfaces/.test(p), n + ': ' + r);
+        });
     });
 });
 
