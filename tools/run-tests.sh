@@ -21,10 +21,15 @@ docker run --rm --platform="$PLATFORM" -e JOBS="$JOBS" -v "$ROOT:/w:ro" -w /w "$
     echo "== $(node --version) ($(uname -m)), $JOBS at a time"
     R=$(mktemp -d); export R
     # a whole file gets 5 minutes at most (each test inside also has its own limit, tests/lib/t.js)
-    ls tests/*.test.js | xargs -P "$JOBS" -I{} sh -c "
+    # ALONE first, by itself: it checks that the service leaves nothing in the temp folders, which every other file uses
+    ALONE=tests/service_state.test.js
+    [ -f "$ALONE" ] || { echo "$ALONE is not there" >&2; exit 1; }
+    run() { xargs -P "$1" -I{} sh -c "
         n=\$(basename {} .test.js)
         if timeout 300 node {} >\$R/\$n.out 2>&1; then echo \"ok    {}\"
-        else : >\$R/\$n.failed; { echo \"FAIL  {}\"; sed \"s/^/      /\" \$R/\$n.out; } >\$R/\$n.report; cat \$R/\$n.report; fi"
+        else : >\$R/\$n.failed; { echo \"FAIL  {}\"; sed \"s/^/      /\" \$R/\$n.out; } >\$R/\$n.report; cat \$R/\$n.report; fi"; }
+    echo "$ALONE" | run 1
+    ls tests/*.test.js | grep -vxF "$ALONE" | run "$JOBS"
     failed=$(find "$R" -name "*.failed" | wc -l)
     ran=$(find "$R" -name "*.out" | wc -l); want=$(ls tests/*.test.js | wc -l)
     echo "== $(node --version): $failed file(s) failed"
