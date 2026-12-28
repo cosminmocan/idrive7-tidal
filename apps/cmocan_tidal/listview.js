@@ -14,6 +14,17 @@
  *                          ends; the selected row kept in view
  *   nextActs(state, i)     "Play next" for row i (F3): [{ type: 'play-next', itemId, kind, title }] for a track or video
  *                          that can be played, else []
+ *   lastActs(state, i)     "Add to queue": the same with type 'play-last'
+ *   albumActs, artistActs(state, i)   "Go to album" / "Go to artist" of a track, video or album row: [{ type: 'open-list',
+ *                          ... }], [] when TIDAL gave no id or the list shown is that album or artist
+ *   favoriteActs(state, i) add row i (a track, video, album or artist) to the favourites or take it out: [{ type: 'command',
+ *                          cmd: 'favorite', params: { kind, itemId, on }, then: 'favorite-done', say: true }], else []
+ *   collectionActs(state, i, shuffle)   play all of row i (an album, playlist, mix or artist): [{ type: 'play-list', key,
+ *                          title, source, shuffle }], else []
+ *   shuffleActs(state)     the same, shuffled, for the track list shown (its caption's button); [] elsewhere
+ *   playAll(state, list, items, shuffle, random)   the `play` act for a list's items, without those that cannot be played
+ *                          (1000 at most; shuffled: from a random one), or null when none can
+ *   albumOf, artistOf(track)   the 'open-list' act of its album / first artist, or null (now playing's taps)
  *   radioActs(state, i)    the radio of row i (F6): [{ type: 'radio', trackId, title, track }] for a track that can be
  *                          played, else []; for a row's options (with F3's "play next") to offer
  *   needMore(frame)        the next page to ask for ({ key, cmd, params }) when the selection, or the last row shown,
@@ -24,6 +35,7 @@
  * Node 8.9.4 syntax.
  */
 const I = require('./i18n');
+const M = require('./model');
 
 const Y0 = 92, ROW_H = 70, VISIBLE = 6;
 const SEARCH_Y0 = 114, SEARCH_ROW_H = 78, SEARCH_VISIBLE = 5;
@@ -42,11 +54,12 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const LIBRARY = [
     { label: 'Favourite tracks', icon: 'heart', act: { type: 'open-list', key: 'fav-tracks', title: 'Favourite tracks', kind: 'tracks', source: { cmd: 'favorites', params: { kind: 'tracks' } } } },
     { label: 'Favourite albums', icon: 'disc', act: { type: 'open-list', key: 'fav-albums', title: 'Favourite albums', kind: 'albums', source: { cmd: 'favorites', params: { kind: 'albums' } } } },
+    { label: 'Favourite artists', icon: 'person', act: { type: 'open-list', key: 'fav-artists', title: 'Favourite artists', kind: 'artists', source: { cmd: 'favorites', params: { kind: 'artists' } } } },
     { label: 'Playlists', icon: 'list', act: { type: 'open-list', key: 'playlists', title: 'Playlists', kind: 'playlists', source: { cmd: 'playlists', params: {} } } },
     { label: 'Mixes', icon: 'mix', act: { type: 'open-list', key: 'mixes', title: 'Mixes', kind: 'mixes', source: { cmd: 'mixes', params: {} } } },
-    // the favourite videos (contract 4): a list that plays as a track list does
-    { label: 'Videos', icon: 'film', act: { type: 'open-list', key: 'fav-videos', title: 'Videos', kind: 'tracks', source: { cmd: 'favorites', params: { kind: 'videos' } } } },
     { label: 'Search', icon: 'search', act: { type: 'open-search' } },
+    // the favourite videos (contract 4): a list that plays as a track list does; under the six rows shown at once
+    { label: 'Videos', icon: 'film', act: { type: 'open-list', key: 'fav-videos', title: 'Videos', kind: 'tracks', source: { cmd: 'favorites', params: { kind: 'videos' } } } },
 ];
 
 /** a list's or a queue's title: My music's own lists in the language in use, any other is TIDAL's */
@@ -64,6 +77,30 @@ function offItem(s, f, it) { return isTracks(f) && isObj(it) && (it.streamReady 
 /** the track that is on (its id), or null */
 function playingId(s) { const p = s.player; return p && p.track && ON.indexOf(p.state) >= 0 ? p.track.id : null; }
 
+const hasId = (t) => isObj(t) && typeof t.id === 'number';
+/**
+ * the play act: these items of list f from the one at index on. queue: the list it comes from (now playing's caption and
+ * next track, push right back to it); not sent. kinds (contract 4): which ids are videos, whenever there are any; watch:
+ * a video goes to now playing
+ */
+function playAct(f, keep, index) {
+    const a = { type: 'play', tracks: keep.map((t) => t.id), index: index, queue: { key: f.key, title: f.title, tracks: keep } };
+    if (keep.some(isVideo)) a.kinds = keep.map((t) => (isVideo(t) ? 'video' : 'track'));
+    if (isVideo(keep[index])) a.watch = true;
+    return a;
+}
+function playAll(s, f, items, shuffle, random) {
+    const keep = items.filter((t) => hasId(t) && t.streamReady !== false && !(s.unavailable && s.unavailable[t.id])).slice(0, MAX_PLAY);
+    if (!keep.length) return null;
+    return playAct(f, keep, shuffle ? Math.min(keep.length - 1, Math.floor((random || Math.random)() * keep.length)) : 0);
+}
+
+/** the list acts: an album's, an artist's tracks */
+const openAlbum = (id, title) => ({ type: 'open-list', key: 'album:' + id, title: String(title || ''), kind: 'tracks', source: { cmd: 'album', params: { albumId: id } } });
+const openArtist = (id, name) => ({ type: 'open-list', key: 'artist:' + id, title: String(name || ''), kind: 'tracks', source: { cmd: 'artist', params: { artistId: id } } });
+function albumOf(t) { return isObj(t) && hasId(t.album) ? openAlbum(t.album.id, t.album.title) : null; }
+function artistOf(t) { return isObj(t) && typeof t.artistId === 'number' && Array.isArray(t.artists) && t.artists.length ? openArtist(t.artistId, t.artists[0]) : null; }
+
 /** what a press on row i of frame f does */
 function itemActs(s, f, i) {
     const it = f.items[i];
@@ -74,34 +111,73 @@ function itemActs(s, f, i) {
         if (f.items.length > MAX_PLAY) start = Math.max(0, Math.min(f.items.length - MAX_PLAY, i - Math.floor(MAX_PLAY / 2)));
         // ids the service could not take (not numbers) are left out; the index follows
         const win = f.items.slice(start, start + MAX_PLAY);
-        const keep = win.filter((t) => t && typeof t.id === 'number');
-        const index = win.slice(0, i - start).filter((t) => t && typeof t.id === 'number').length;
-        // queue: the list it comes from (now playing's caption and next track, push right back to it); not sent.
-        // kinds (contract 4): which ids are videos, whenever the list holds any; watch: a video goes to now playing
-        const a = { type: 'play', tracks: keep.map((t) => t.id), index: index, queue: { key: f.key, title: f.title, tracks: keep } };
-        if (keep.some(isVideo)) a.kinds = keep.map((t) => (isVideo(t) ? 'video' : 'track'));
-        if (isVideo(it)) a.watch = true;
-        return [a];
+        return [playAct(f, win.filter(hasId), win.slice(0, i - start).filter(hasId).length)];
     }
     const k = kindOf(f);
-    if (k === 'albums') return [{ type: 'open-list', key: 'album:' + it.id, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'album', params: { albumId: it.id } } }];
+    if (k === 'albums') return [openAlbum(it.id, it.title)];
     if (k === 'playlists') return [{ type: 'open-list', key: 'playlist:' + it.uuid, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'playlist', params: { uuid: it.uuid } } }];
     // an artist found by search: the artist's tracks (the contract's `artist`), a track list as any other
-    if (k === 'artists') return [{ type: 'open-list', key: 'artist:' + it.id, title: String(it.name || ''), kind: 'tracks', source: { cmd: 'artist', params: { artistId: it.id } } }];
+    if (k === 'artists') return [openArtist(it.id, it.name)];
     if (f.kind === 'mixes') return [{ type: 'open-list', key: 'mix:' + it.id, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'mix', params: { mixId: it.id } } }];
     return [];
 }
 
+/** row i of the list shown: { f, it, kind }, or null; kind: 'tracks' (one that can be played), 'albums', 'playlists', ... */
+function rowOf(s, i) {
+    const f = frameOf(s), it = s.screen === 'LIST' && f ? f.items[i] : null;
+    if (!isObj(it) || (isTracks(f) && (!hasId(it) || offItem(s, f, it)))) return null;
+    return { f: f, it: it, kind: kindOf(f) };
+}
 /** "Play next" for row i of the screen shown (F3): a track or a video of a list, one that can be played */
-function nextActs(s, i) {
-    const f = frameOf(s);
-    if (s.screen !== 'LIST' || !f || !isTracks(f)) return [];
-    const it = f.items[i];
-    if (!isObj(it) || typeof it.id !== 'number' || offItem(s, f, it)) return [];
-    return [{ type: 'play-next', itemId: it.id, kind: isVideo(it) ? 'video' : 'track', title: String(it.title || '') }];
+function nextActs(s, i) { return queueActs(s, i, 'play-next'); }
+function lastActs(s, i) { return queueActs(s, i, 'play-last'); }
+function queueActs(s, i, type) {
+    const r = rowOf(s, i), it = r && r.it;
+    if (!r || r.kind !== 'tracks') return [];
+    return [{ type: type, itemId: it.id, kind: isVideo(it) ? 'video' : 'track', title: String(it.title || '') }];
 }
 
-/** My music: six rows, and "Now playing" as the last while a track is loaded (the others never move) */
+/** an open-list act, unless the list shown is that one (the same command with the same id) */
+function elsewhere(f, a) {
+    if (!a) return [];
+    const p = a.source.params, k = Object.keys(p)[0];
+    return f.source.cmd === a.source.cmd && f.source.params[k] === p[k] ? [] : [a];
+}
+function albumActs(s, i) { const r = rowOf(s, i); return r && r.kind === 'tracks' ? elsewhere(r.f, albumOf(r.it)) : []; }
+function artistActs(s, i) { const r = rowOf(s, i); return r && (r.kind === 'tracks' || r.kind === 'albums') ? elsewhere(r.f, artistOf(r.it)) : []; }
+
+/** row i as the `favorite` command names it, { kind, itemId }, or null (playlists and mixes have none) */
+function favItem(s, i) {
+    const r = rowOf(s, i);
+    if (!r || !hasId(r.it)) return null;
+    const kind = r.kind === 'tracks' ? (isVideo(r.it) ? 'video' : 'track') : r.kind === 'albums' ? 'album' : r.kind === 'artists' ? 'artist' : null;
+    return kind ? { kind: kind, itemId: r.it.id } : null;
+}
+/** row i is a favourite: true, false, or null while not known (the service is asked then: tidal.js) */
+function isFavorite(s, i) {
+    const q = favItem(s, i);
+    if (!q) return null;
+    const known = s.favKnown[q.kind + ':' + q.itemId], src = frameOf(s).source;
+    if (M.playingIs(s, q.kind, q.itemId) && typeof s.player.favorite === 'boolean') return s.player.favorite;
+    if (typeof known === 'boolean') return known;
+    return src.cmd === 'favorites' && src.params.kind === q.kind + 's' ? true : null;
+}
+function favoriteActs(s, i) {
+    const q = favItem(s, i);
+    return q ? [{ type: 'command', cmd: 'favorite', params: Object.assign(q, { on: isFavorite(s, i) !== true }), then: 'favorite-done', say: true }] : [];
+}
+
+function collectionActs(s, i, shuffle) {
+    const r = rowOf(s, i);
+    if (!r || r.kind === 'tracks' || r.it.numberOfTracks === 0) return [];
+    return itemActs(s, r.f, i).map((a) => ({ type: 'play-list', key: a.key, title: a.title, source: a.source, shuffle: shuffle === true }));
+}
+function shuffleActs(s) {
+    const f = frameOf(s);
+    return M.canShuffle(s) ? [{ type: 'play-list', key: f.key, title: f.title, source: f.source, shuffle: true }] : [];
+}
+
+/** My music: seven rows, and "Now playing" as the last while a track is loaded (the others never move) */
 function libraryRows(s) {
     const r = LIBRARY.slice();
     const p = s.player;
@@ -208,6 +284,7 @@ function needMore(f) {
     return { key: f.key, cmd: f.source.cmd, params: params };
 }
 
-module.exports = { titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, radioActs: radioActs, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
+module.exports = { titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, lastActs: lastActs, albumActs: albumActs, artistActs: artistActs, favItem: favItem, isFavorite: isFavorite,
+    favoriteActs: favoriteActs, collectionActs: collectionActs, shuffleActs: shuffleActs, playAll: playAll, albumOf: albumOf, artistOf: artistOf, radioActs: radioActs, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
     playingId: playingId, joinArtists: joinArtists, kindOf: kindOf, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_ROW_H: SEARCH_ROW_H,
-    SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, PAGED: PAGED };
+    SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, MAX_PLAY: MAX_PLAY, PAGED: PAGED };

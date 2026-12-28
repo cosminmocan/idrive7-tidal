@@ -46,13 +46,13 @@ test('now playing shows the cover place, the title and artists with their letter
     assert.ok(!btn(info, 'prev') && !btn(info, 'pause') && !btn(info, 'next'));
 });
 
-test('each control sends the right command (U1: the bar\'s PREVIOUS, PLAY / PAUSE, NEXT, the knob along them); play / pause follows the state', () => {
+test('each control sends the right command (U1: the bar\'s BACK, PLAY / PAUSE, HOME, the knob along them); play / pause follows the state', () => {
     const s = playing();
     assert.deepStrictEqual(N.input(s, null, { press: true }), [{ type: 'bar', id: 'BTN_PLAY' }], 'the controller starts on play / pause');
     assert.deepStrictEqual(N.input(s, null, { knob: 1 }), [{ type: 'focus', area: 'bar', bar: 2 }]);
-    const next = M.reduce(s, { type: 'focus', area: 'bar', bar: 2 }), prev = M.reduce(s, { type: 'focus', area: 'bar', bar: 0 });
-    assert.deepStrictEqual(N.input(next, null, { press: true }), [{ type: 'bar', id: 'BTN_NEXT' }]);
-    assert.deepStrictEqual(N.input(prev, null, { press: true }), [{ type: 'bar', id: 'BTN_PREVIOUS' }]);
+    const home = M.reduce(s, { type: 'focus', area: 'bar', bar: 2 }), back = M.reduce(s, { type: 'focus', area: 'bar', bar: 0 });
+    assert.deepStrictEqual(N.input(home, null, { press: true }), [{ type: 'bar', id: 'BTN_LIBRARY' }]);
+    assert.deepStrictEqual(N.input(back, null, { press: true }), [{ type: 'bar', id: 'BTN_BACK' }]);
     ['playing', 'buffering', 'loading'].forEach((st) => assert.strictEqual(NP.playPause(playing(st).player), 'pause', st));
     ['paused', 'error'].forEach((st) => assert.strictEqual(NP.playPause(playing(st).player), 'resume', st));
     assert.strictEqual(NP.playPause(null), null, 'nothing to play');

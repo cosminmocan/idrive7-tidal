@@ -32,10 +32,15 @@ service's start lines in the QR log, and the work of 2026-12-29:
   look-ahead); a dead address is looked up again;
 - app: German, Romanian, Spanish and Simplified Chinese, following the car (`apps/cmocan_tidal/i18n.js`);
 - players: the code both had is in `native/common/` (the binaries are byte for byte as before);
-- the package without the kit's unused parts; tests in parallel and on GitHub.
+- the package without the kit's unused parts; tests in parallel and on GitHub;
+- the interface (docs/ui-redesign.md, "Back, Home and the row menus"): the bar is BACK, PLAY / PAUSE, HOME (skipping is
+  the steering wheel's; the HMI's left arrow puts the app away, the `hmiBack` trial is gone); a menu on every row
+  (queue, radio, album, artist, favourites; Play and Shuffle for a whole list); a Shuffle button over track lists;
+  favourite artists; the artist and the album on now playing open with a tap;
+- contract 6 (docs/PROTOCOL.md): `playLast`, `artistId`, favourite albums and artists, `favorite` without `on` reads.
 
 **Next:** the owner's car check of release 1 and a QR log (C0's storage lines decide C1); then `make release` and, in
-the car, each language once (Settings of the iDrive, the app open).
+the car, each language once (Settings of the iDrive, the app open) and the car check at the end of docs/ui-redesign.md.
 
 The repository is **public**. E0's open point stands: commits from before the address was rewritten can still be fetched
 from GitHub by their exact id until GitHub Support removes them.

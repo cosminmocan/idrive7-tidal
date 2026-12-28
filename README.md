@@ -8,7 +8,15 @@ A personal, unofficial project. Not affiliated with TIDAL or BMW.
 ## What it does
 
 - Log in by scanning a QR code with your phone.
-- Your favourites, playlists, mixes, albums, videos, and search with an on-screen keyboard.
+- Your favourites (tracks, albums, artists, videos), playlists, mixes, and search with an on-screen keyboard.
+- The bar on every screen: Back, Play / Pause, Home (straight to the library, while the music plays on). Next and
+  previous are on the steering wheel: press to skip, hold to wind. The car's own left arrow puts the app away; the
+  music plays on, and the app is where you left it.
+- A Shuffle button over every track list, for the whole list.
+- Hold a row (or the controller) for its menu. A track: Play next, Add to queue, Radio, Go to album, Go to artist,
+  add to or remove from favourites. An album, playlist, mix or artist: Play and Shuffle; albums and artists also
+  as favourites.
+- Now playing: tap the artist or the album to open it.
 - Music and video. Video is decoded in hardware, with Best fit, Fill or Zoom. By default the picture shows only
   while parked; a setting turns that off.
 - In the car's display language: English, German, Romanian, Spanish or Simplified Chinese, following the iDrive's

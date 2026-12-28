@@ -210,10 +210,7 @@ test('library -> favourite tracks -> play: the right requests; it stays in the l
         assert.strictEqual(app.state().screen, 'NOW_PLAYING', 'push right: now playing');
         await ctx.handlers.BTN_PLAY();
         await waitFor(() => cmds(svc).indexOf('pause') >= 0, 2000, 'pause sent');
-        await ctx.handlers.BTN_NEXT();
-        await ctx.handlers.BTN_PREVIOUS();
-        await waitFor(() => cmds(svc).indexOf('prev') >= 0, 2000, 'prev sent');
-        assert.ok(cmds(svc).indexOf('next') >= 0);
+        assert.ok(!ctx.handlers.BTN_NEXT && !ctx.handlers.BTN_PREVIOUS, 'next and previous are the wheel\'s');
         const wheel = ctx.watched['de.bmw.infotainment.controlelements.SteeringWheelPushButton'];
         const n = cmds(svc).filter((c) => c === 'next').length;
         wheel.statusSearchSwitch1({ operationPushButtonAudioAutomaticTuningSteeringWheel: 'SUCHLAUF_AUFWAERTS_MENUE_SKIP_RECHTS' });
@@ -225,7 +222,7 @@ test('library -> favourite tracks -> play: the right requests; it stays in the l
         wheel.statusSearchSwitch1({ operationPushButtonAudioAutomaticTuningSteeringWheel: 'KEINE_AKTION' });
         await waitFor(() => cmds(svc).indexOf('seek') >= 0, 2000, 'wheel seek');
         assert.ok(lastOf(svc, 'seek').position <= 1, '10 s back from 0:10 or so: the start: ' + lastOf(svc, 'seek').position);
-        assert.strictEqual(cmds(svc).filter((c) => c === 'prev').length, 1, 'only the bar button\'s prev: the long press did not skip');
+        assert.strictEqual(cmds(svc).filter((c) => c === 'prev').length, 0, 'the long press did not skip');
         await ctx.loops.MAIN();
         await waitFor(() => cmds(svc).indexOf('cover') >= 0, 2000, 'the cover asked for');
         assert.strictEqual(lastOf(svc, 'cover').coverId, TRACK.coverId);
@@ -242,15 +239,15 @@ test('the iDrive controller (FrontCCU events) and a tap move and act', async () 
         await waitFor(() => app.state().screen === 'LIBRARY', 3000, 'LIBRARY');
         await ctx.loops.MAIN();
         const ev = (k, pb, df) => ctx.ccu({ frontRotaryEncoderOperation: k, frontRotaryEncoderPushButton: pb, frontRotaryEncoderDeflection: df });
-        ev(100, 0, 0); ev(102, 0, 0);                               // two steps clockwise
-        assert.strictEqual(app.state().library.sel, 2);
+        ev(99, 0, 0); ev(102, 0, 0);                                // three steps clockwise
+        assert.strictEqual(app.state().library.sel, 3);
         ev(102, 1, 0); ev(102, 0, 0);                               // pressed: Playlists
         await waitFor(() => app.state().screen === 'LIST', 2000, 'LIST');
         assert.strictEqual(app.state().stack[0].source.cmd, 'playlists');
         ev(102, 0, 10); ev(102, 0, 0);                              // pushed left: back
         assert.strictEqual(app.state().screen, 'LIBRARY');
         await ctx.loops.MAIN();
-        const row = app.info().hits.filter((h) => h.row === 3)[0];
+        const row = app.info().hits.filter((h) => h.row === 4)[0];
         ctx.tap(row.x + 5, row.y + 5);
         await waitFor(() => app.state().screen === 'LIST' && app.state().stack[0].source.cmd === 'mixes', 2000, 'mixes by tap');
     } finally { app.stop(); await svc.close(); }
@@ -264,15 +261,20 @@ test('without the GPU renderer (the HMI\'s own bar): Up, Down and Select move th
     ctx0.hideButton = (id) => hidden.push(id);
     const app = createApp(ctx0, { socketPath: sock, pollMs: 150, parked: parkedKit.watch(ctx0, ctx0.log), setImage() {}, decodeJpeg: decodeJpeg });
     try {
-        assert.deepStrictEqual(hidden.sort(), ['BTN_DOWN', 'BTN_LIBRARY', 'BTN_OK', 'BTN_UP'], 'U1: LIBRARY is a tab there');
+        assert.deepStrictEqual(hidden.sort(), ['BTN_DOWN', 'BTN_OK', 'BTN_UP'], 'HOME stays in the bar');
         const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'cmocan_tidal', 'app.json'), 'utf8'));
         const ids = spec.screens[0].buttons.map((b) => b[0]);
-        ['BTN_UP', 'BTN_DOWN', 'BTN_OK', 'BTN_PREVIOUS', 'BTN_PLAY', 'BTN_NEXT', 'BTN_LIBRARY', 'BTN_SETTINGS'].forEach((b) => assert.ok(ids.indexOf(b) >= 0, b));
+        ['BTN_UP', 'BTN_DOWN', 'BTN_OK', 'BTN_BACK', 'BTN_PLAY', 'BTN_LIBRARY', 'BTN_SETTINGS'].forEach((b) => assert.ok(ids.indexOf(b) >= 0, b));
+        assert.strictEqual(ids.length, 7);
         await waitFor(() => app.state().screen === 'LIBRARY', 3000, 'LIBRARY');
         await ctx0.handlers.BTN_DOWN(); await ctx0.handlers.BTN_DOWN(); await ctx0.handlers.BTN_DOWN(); await ctx0.handlers.BTN_UP();
         assert.strictEqual(app.state().library.sel, 2);
+        await ctx0.handlers.BTN_DOWN();
         await ctx0.handlers.BTN_OK();
         await waitFor(() => app.state().screen === 'LIST' && app.state().stack[0].source.cmd === 'playlists', 2000, 'playlists');
+        await ctx0.handlers.BTN_BACK();
+        assert.strictEqual(app.state().screen, 'LIBRARY', 'BACK');
+        await ctx0.handlers.BTN_OK();
         await ctx0.handlers.BTN_LIBRARY();
         assert.strictEqual(app.state().screen, 'LIBRARY');
     } finally { app.stop(); await svc.close(); }

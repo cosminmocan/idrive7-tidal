@@ -92,7 +92,7 @@ test('the knob moves one row per step and stops at both ends', () => {
     assert.strictEqual(M.top(s).sel, 2, 'stops at the bottom');
     // U1: pushed up / down the controller leaves the list for the tabs / the bar; the row stays (tests/app_nav.test.js)
     const up = apply(s, N.input(s, null, { tilt: 'N' })).s;
-    assert.deepStrictEqual([M.top(up).sel, up.focus.area], [2, 'tabs'], 'pushed up: the tabs');
+    assert.deepStrictEqual([M.top(up).sel, up.focus.area], [2, 'shuffle'], 'pushed up: the Shuffle button, then the tabs');
     const down = apply(s, N.input(s, null, { tilt: 'S' })).s;
     assert.deepStrictEqual([M.top(down).sel, down.focus.area], [2, 'bar'], 'pushed down: the bar');
 });
@@ -146,19 +146,21 @@ test('albums, playlists and mixes open their track lists; tilt left goes back', 
     assert.strictEqual(M.top(b.s).kind, 'mixes', 'back to the mixes');
 });
 
-test('the library home: favourites (tracks, albums), playlists, mixes, videos, search; a press opens one', () => {
+test('the library home: favourites (tracks, albums, artists), playlists, mixes, search (then videos); a press opens one', () => {
     let s = loggedIn();
     assert.strictEqual(s.screen, 'LIBRARY');
     const { cv } = drawn(s);
-    ['Favourite tracks', 'Favourite albums', 'Playlists', 'Mixes', 'Videos', 'Search'].forEach((l) => assert.ok(cv.has(l), l + '\n' + cv.all()));
+    ['Favourite tracks', 'Favourite albums', 'Favourite artists', 'Playlists', 'Mixes', 'Search'].forEach((l) => assert.ok(cv.has(l), l + '\n' + cv.all()));
     const r = apply(s, N.input(s, null, { press: true }));
     assert.strictEqual(r.s.screen, 'LIST');
     assert.deepStrictEqual(M.top(r.s).source, { cmd: 'favorites', params: { kind: 'tracks' } });
-    s = apply(s, N.input(s, null, { knob: 2 })).s;
+    s = apply(s, N.input(s, null, { knob: 3 })).s;
     const p = apply(s, N.input(s, null, { press: true }));
     assert.deepStrictEqual(M.top(p.s).source, { cmd: 'playlists', params: {} });
+    s = apply(s, N.input(s, null, { knob: 2 })).s;
+    assert.deepStrictEqual(N.input(s, null, { press: true }), [{ type: 'open-search' }], 'the sixth row is search');
     s = apply(s, N.input(s, null, { knob: 10 })).s;
-    assert.deepStrictEqual(N.input(s, null, { press: true }), [{ type: 'open-search' }], 'the last row is search');
+    assert.strictEqual(L.rowActs(s, L.cursor(s).sel)[0].key, 'fav-videos', 'the last');
 });
 
 test('touch: a tap on a row acts on that row', () => {
