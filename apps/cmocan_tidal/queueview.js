@@ -17,6 +17,7 @@
  *   draw(c, box, h)       as lyricsview.js (h: screens.js' pieces)
  * Node 8.9.4 syntax.
  */
+const I = require('./i18n');
 const L = require('./listview');
 const P = require('./pages');
 
@@ -58,14 +59,14 @@ function row(c, h, r, x, y, w) {
 
 function draw(c, box, h) {
     const s = c.s, p = s.player, q = s.npQueue;
-    const where = p && p.queueLength > 0 && p.queueIndex >= 0 ? (p.queueIndex + 1) + ' of ' + p.queueLength : '';
-    if (!(h.messageOn && h.messageOn(c))) h.txt(c, 'Queue' + (where ? h.DOT + where : ''), box.x, box.y + 40, 23, c.p.dim, { w: box.w - 200 });
+    const where = p && p.queueLength > 0 && p.queueIndex >= 0 ? I.t('{0} of {1}', p.queueIndex + 1, p.queueLength) : '';
+    if (!(h.messageOn && h.messageOn(c))) h.txt(c, I.t('Queue') + (where ? h.DOT + where : ''), box.x, box.y + 40, 23, c.p.dim, { w: box.w - 200 });
     const list = rows(s), y0 = box.y + TOP, x = box.x, w = box.w;
     const note = (t) => h.txt(c, t, x, y0 + 40, 24, c.p.dim, { w: w });
     if (!list.length) {
-        if (!q || q.loading) note('Loading...');
-        else if (q.error) note('Could not load the queue (' + q.error + ').');
-        else note('The queue is empty.');
+        if (!q || q.loading) note(I.t('Loading...'));
+        else if (q.error) note(I.t('Could not load the queue ({0}).', q.error));
+        else note(I.t('The queue is empty.'));
         return;
     }
     // the rows shown (one more under them while a finger holds the list between two rows), clipped to their place

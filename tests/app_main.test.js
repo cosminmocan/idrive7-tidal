@@ -73,6 +73,23 @@ test('no service: NO_SERVICE, drawn, no error', async () => {
     } finally { app.stop(); }
 });
 
+test('the car\'s display language: the screens and the kit\'s words follow it, at start and on a change', async () => {
+    const used = [];
+    const { ctx, app } = start(tmpSock(), { useWords: (code, words) => used.push([code, words.Settings]) });
+    const last = async () => { await ctx.loops.MAIN(); return ctx.frames[ctx.frames.length - 1]; };
+    try {
+        await waitFor(() => app.state().screen === 'NO_SERVICE' && !app.state().starting, 3000, 'NO_SERVICE');
+        const h = ctx.watched['de.bmw.infotainment.hmi.hmicontext.HMIContext'];
+        h.currentDisplayLanguage('RUMAENISCH');
+        assert.ok((await last()).has(/nu este instalat/), 'Romanian');
+        h.currentDisplayLanguage('RUMAENISCH');
+        h.currentDisplayLanguage('ENGLISCH__UK');
+        assert.ok((await last()).has(/not installed or not running/), 'English again');
+        assert.deepStrictEqual(used, [['ro', 'Setări'], ['en', undefined]]);
+        noErrors(ctx);
+    } finally { app.stop(); require('../apps/cmocan_tidal/i18n').setLanguage('en'); }
+});
+
 test('logged out: a login code is asked for by itself, once, and shown; logged in: the library', async () => {
     const sock = tmpSock();
     const svc = await createFakeService({ socketPath: sock });

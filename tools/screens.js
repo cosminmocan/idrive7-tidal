@@ -8,6 +8,7 @@
  * can be held against docs/ui-mock/a-*.png.
  *
  *   node tools/screens.js [outDir]     every picture as <outDir>/screen-<name>.png (default preview/screens)
+ *   node tools/screens.js <outDir> <de|es|ro|zh-CN>   the same in that language
  *   node tools/screens.js --golden     the same into tests/golden/ (after the owner approved them), and the
  *                                      .new.png files left by tests/app_screens.test.js removed
  *   require('./tools/screens').cases() -> [{ name, state, ui }];  render(case) -> kit Canvas (1600 x 520)
@@ -20,10 +21,14 @@ const { Recorder, play, setImage } = require(path.join(ROOT, 'kit', 'runtime', '
 const { Canvas } = require(path.join(ROOT, 'kit', 'runtime', 'canvas'));
 const themes = require(path.join(ROOT, 'kit', 'runtime', 'themes'));
 const APP = path.join(ROOT, 'apps', 'cmocan_tidal');
+const I = require(path.join(APP, 'i18n'));
+const fonts = require(path.join(ROOT, 'kit', 'runtime', 'fonts'));
 const M = require(path.join(APP, 'model'));
 const S = require(path.join(APP, 'screens'));
 const P = require(path.join(APP, 'pages'));
 const MOCK = require(path.join(ROOT, 'tools', 'ui-mock'));
+
+require(path.join(APP, 'text')).useGlyphs((cp) => fonts.covers('cjk', cp));   // as main.js
 
 const W = 1600, H = 520, NOW = 100000;
 const COVER_ID = '24f52ab0-e7d6-414d-a650-20a4c686aa57', COVER_IMAGE = 900, COVER_SIZE = 400;
@@ -98,9 +103,12 @@ const LYRICS_PLAIN = { trackId: TRACKS[0].id, status: 'ready', lines: null, prov
     plain: 'Turn the key and leave the town\nWe drive along the open road\nthe city lights behind us now\n\nOne more time, the night is ours\n' +
         'hold the wheel and sing it loud, every mile a little song, and the radio plays on and on until the morning comes\n\nTurn the key and leave the town\nWe drive along the open road' };
 function from(events) { return events.reduce((s, e) => M.reduce(s, e), M.initial()); }
+/** My music's lists have their own keys (listview.js LIBRARY); an album's title is TIDAL's */
+const KEYS = { 'Favourite tracks': 'fav-tracks', 'Favourite albums': 'fav-albums', Playlists: 'playlists', Mixes: 'mixes', Videos: 'fav-videos' };
+const listKey = (title) => KEYS[title || 'Favourite tracks'] || 'k';
 function list(kind, items, extra) {
-    return [status(), { type: 'open-list', key: 'k', title: extra && extra.title || 'Favourite tracks', kind: kind, source: { cmd: extra && extra.cmd || 'favorites', params: { kind: 'tracks' } } },
-        { type: 'list-loaded', key: 'k', offset: 0, total: extra && extra.total != null ? extra.total : items.length, items: items, stale: !!(extra && extra.stale) }];
+    return [status(), { type: 'open-list', key: listKey(extra && extra.title), title: extra && extra.title || 'Favourite tracks', kind: kind, source: { cmd: extra && extra.cmd || 'favorites', params: { kind: 'tracks' } } },
+        { type: 'list-loaded', key: listKey(extra && extra.title), offset: 0, total: extra && extra.total != null ? extra.total : items.length, items: items, stale: !!(extra && extra.stale) }];
 }
 /** search: the text typed key by key (the controller left on key `at`), and its results of a kind loaded */
 const keys = (text, at) => text.split('').map((ch) => ({ type: 'key', key: ch })).concat([{ type: 'focus', key: at }]);
@@ -109,7 +117,7 @@ function found(text, at, kind, items, total) {
         { type: 'list-loaded', key: 'search:' + kind + ':' + text, offset: 0, total: total == null ? items.length : total, items: items }]);
 }
 const knob = (n) => { const out = []; for (let i = 0; i < n; i++) out.push({ type: 'cursor', sel: i + 1, top: Math.max(0, i + 1 - 5) }); return out; };
-const played = (items, title) => ({ type: 'played', queue: { key: 'k', title: title || 'Favourite tracks', tracks: items } });
+const played = (items, title) => ({ type: 'played', queue: { key: listKey(title), title: title || 'Favourite tracks', tracks: items } });
 const login = [status({ login: 'logged-out' }), { type: 'login-requested' }, { type: 'login-started', url: 'https://link.tidal.com/ABCDE', userCode: 'ABCDE', expiresIn: 300, now: NOW - 60000 },
     status({ login: 'login-pending', loginPending: { url: 'https://link.tidal.com/ABCDE', userCode: 'ABCDE', expiresAt: NOW + 240000 } })];
 
@@ -132,9 +140,9 @@ function cases() {
         ['library', [status()], {}],
         ['library-playing', [status({ player: player('playing') }), { type: 'cursor', sel: 6, top: 1 }], {}],
         ['library-offline', [status({ online: false }), { type: 'open-library' }], {}],
-        ['list-loading', [status(), { type: 'open-list', key: 'k', title: 'Playlists', kind: 'playlists', source: { cmd: 'playlists', params: {} } }], {}],
+        ['list-loading', [status(), { type: 'open-list', key: 'playlists', title: 'Playlists', kind: 'playlists', source: { cmd: 'playlists', params: {} } }], {}],
         ['list-empty', list('tracks', [], { title: 'Favourite tracks' }), {}],
-        ['list-failed', [status(), { type: 'open-list', key: 'k', title: 'Mixes', kind: 'mixes', source: { cmd: 'mixes', params: {} } }, { type: 'list-failed', key: 'k', code: 'timeout' }], {}],
+        ['list-failed', [status(), { type: 'open-list', key: 'mixes', title: 'Mixes', kind: 'mixes', source: { cmd: 'mixes', params: {} } }, { type: 'list-failed', key: 'mixes', code: 'timeout' }], {}],
         ['list-tracks', list('tracks', TRACKS, { total: 120 }).concat(knob(2)), { thumb: true }],
         ['list-tracks-playing', list('tracks', TRACKS, { total: 120 }).concat([status({ player: player('playing') }), played(TRACKS)], knob(2)), { thumb: true }],
         ['list-tracks-unavailable', list('tracks', TRACKS).concat([status({ player: player('playing') })], knob(4), [{ type: 'error', code: 'not-available', trackId: TRACKS[3].id }]), { now: NOW, thumb: true }],
@@ -248,6 +256,11 @@ module.exports = { cases: cases, render: render };
 
 if (require.main === module) {
     const golden = process.argv.indexOf('--golden') >= 0;
+    if (!golden && process.argv[3]) {
+        if (I.locales()[process.argv[3]] === undefined) throw new Error('no such language: ' + process.argv[3]);
+        I.setLanguage(process.argv[3]);
+        require(path.join(ROOT, 'kit', 'runtime', 'i18n')).use(I.language(), I.words());
+    }
     const out = golden ? path.join(ROOT, 'tests', 'golden') : path.resolve(process.argv[2] || path.join(ROOT, 'preview', 'screens'));
     try { fs.mkdirSync(path.dirname(out)); } catch (e) { /* there */ }
     try { fs.mkdirSync(out); } catch (e) { /* there */ }

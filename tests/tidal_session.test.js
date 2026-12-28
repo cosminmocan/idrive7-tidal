@@ -173,6 +173,20 @@ test('a refresh TIDAL answers with 5xx keeps the session: tidal-error', () => wi
     return rejects(env.tidal._get(ME(env), {}), 'tidal-error').then(() => assert.strictEqual(env.tidal.loggedIn(), true));
 }));
 
+test('a refused refresh that is not about the login keeps the session: tidal-error', () => withEnv({ loggedIn: true }, (env) => {
+    const token = '/auth/v1/oauth2/token';
+    env.fake.expireAccessTokens();
+    env.fake.fault({ path: token, status: 401, body: { error: 'invalid_client', error_description: 'x' } });
+    return rejects(env.tidal._get(ME(env), {}), 'tidal-error').then(() => {
+        assert.ok(env.tidal.loggedIn() && fs.existsSync(env.sessionFile), 'the client was refused');
+        env.fake.fault({ path: token, status: 400, body: '<html>a proxy</html>' });
+        return rejects(env.tidal._get(ME(env), {}), 'tidal-error');
+    }).then(() => {
+        assert.ok(env.tidal.loggedIn() && fs.existsSync(env.sessionFile), 'not an answer of TIDAL\'s');
+        return env.tidal._get(ME(env), {});
+    });
+}));
+
 test('a 401 again after the refresh is tidal-error, with one refresh only', () => withEnv({ loggedIn: true }, (env) => {
     env.fake.fault({ path: '/api/v1/' + ME(env), status: 401, times: 2, body: { status: 401, subStatus: 11003, userMessage: 'The token has expired.' } });
     return rejects(env.tidal._get(ME(env), {}), 'tidal-error').then((e) => {

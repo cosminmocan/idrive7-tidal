@@ -1,0 +1,44 @@
+# What `make test`, `make test-player`, `make test-video-player` and `make e2e` run, on every push and pull request.
+# Read-only, no secret; the actions pinned by commit. Releases stay on the owner's computer (make release).
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [node8, node-current]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: make test-${{ matrix.node }}
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [test-player, test-video-player, e2e]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # FFmpeg, built from its pinned archive: again only when a build.sh changes
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            native/tidal-player/build/ffmpeg
+            native/tidal-player/build/FFMPEG-LICENSE
+            native/tidal-video/build/ffmpeg
+            native/tidal-video/build/FFMPEG-LICENSE
+          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('native/*/build.sh', 'native/*/Dockerfile') }}
+      - run: make ${{ matrix.target }}

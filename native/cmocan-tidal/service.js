@@ -136,7 +136,9 @@ function createService(opts) {
         uid: NET_UID,
         clientEnv: {},
     }, opts || {});
-    const now = o.now;
+    const now = o.now;             // the time of day: the log, a login's end
+    // how long something took or waits (mono.js); a test's clock is both
+    const mono = o.mono || (opts && opts.now) || require('./mono');
     // every line: scrubbed (no token, no address's query), kept for the `log` command, then to the journal
     const lg = createLog({ now: now, out: o.log, sessionFile: path.join(o.stateDir, 'session.json') });
     const log = lg.log;
@@ -153,12 +155,13 @@ function createService(opts) {
 
     /* ---------- the client (internet uid): every request goes through it; tests may give a netx instead ---------- */
     const link = o.netx ? null : createClientLink({ fork: o.forkClient, file: o.clientPath || path.join(__dirname, 'client.js'),
-        env: o.clientEnv, uid: o.uid, leasePath: o.leasePath, log: log, restarts: o.restarts, now: now });
+        env: o.clientEnv, uid: o.uid, leasePath: o.leasePath, log: log, restarts: o.restarts, now: mono });
     const netx = o.netx || link.netx;
 
     /* ---------- TIDAL ---------- */
     const createTidal = o.createTidal || require('./lib/tidal').createTidal;
-    const tidal = createTidal({ netx: netx, sessionFile: path.join(o.stateDir, 'session.json'), coverDir: path.join(o.stateDir, 'covers') });
+    const tidal = createTidal({ netx: netx, sessionFile: path.join(o.stateDir, 'session.json'), coverDir: path.join(o.stateDir, 'covers'),
+        now: now, mono: mono, log: log });
 
     /* ---------- login ---------- */
     let login = null;        // a pending device login: { timer, until (ms since 1970), ms, url, userCode }
@@ -234,16 +237,16 @@ function createService(opts) {
         if (typeof tidal[kind] !== 'function' || !tidal.loggedIn()) return;
         const key = keyOf(kind, id);
         const was = lookups.get(key);
-        if (was && (was.pending || now() - was.at < LOOKUP_RETRY_MS)) return;
-        const e = { pending: true, at: now() };
+        if (was && (was.pending || mono() - was.at < LOOKUP_RETRY_MS)) return;
+        const e = { pending: true, at: mono() };
         lookups.delete(key);
         lookups.set(key, e);
         while (lookups.size > CACHE_LISTS) lookups.delete(lookups.keys().next().value);
         Promise.resolve().then(() => tidal[kind](id)).then((t) => {
-            e.pending = false; e.at = now();
+            e.pending = false; e.at = mono();
             if (t && t.id === id) remember(kind === 'video' ? Object.assign({}, t, { kind: 'video' }) : t);
         }, (err) => {
-            e.pending = false; e.at = now();
+            e.pending = false; e.at = mono();
             log(kind + ' ' + id + ': not looked up (' + ((err && (err.code || err.message)) || 'error') + ')');
         });
     }
@@ -271,7 +274,7 @@ function createService(opts) {
             audio: o.audio, log: log, onEvent: onEvent });
     }
     const pb = createPlayback({
-        tidal: tidal, netx: netx, log: log, now: now, retryWaits: o.retryWaits, outageMs: o.outageMs, segmentTries: o.segmentTries,
+        tidal: tidal, netx: netx, log: log, now: mono, retryWaits: o.retryWaits, outageMs: o.outageMs, segmentTries: o.segmentTries,
         quality: () => prefs.quality,
         videoHeight: videoHeight,
         trackInfo: trackInfo,
@@ -284,7 +287,7 @@ function createService(opts) {
     pb.restore(st.load('queue', { tracks: [], index: -1, position: 0 }));
 
     /* ---------- the heart (F1, favorite.js): the command, status.player.favorite; a change: that list asked again ---------- */
-    const fav = createFavorite({ tidal: tidal, log: log, now: now, forget: (kind) => forgetLists('favorites', kind) });
+    const fav = createFavorite({ tidal: tidal, log: log, now: mono, forget: (kind) => forgetLists('favorites', kind) });
 
     /* ---------- status ---------- */
     function player() { return fav.player(pb.status()); }
@@ -327,14 +330,14 @@ function createService(opts) {
             throw codeError('offline');
         };
         if (!leaseOnline(o.leasePath)) return stale();
-        if (kept && kept.value && now() - kept.at < cacheMs) return kept.value;
+        if (kept && kept.value && mono() - kept.at < cacheMs) return kept.value;
         if (kept && kept.pending) return kept.pending;
         const entry = kept || {};
         entry.pending = Promise.resolve().then(() => lists[r.cmd](r)).then((v) => {
             const a = { items: (v && Array.isArray(v.items)) ? v.items : [] };
             if (v && isInt(v.total)) a.total = v.total;
             a.items.forEach(remember);
-            entry.pending = null; entry.value = a; entry.at = now();
+            entry.pending = null; entry.value = a; entry.at = mono();
             return a;
         }, (e) => {
             entry.pending = null;
@@ -430,7 +433,7 @@ function createService(opts) {
 
     /** one request line -> Promise<answer> */
     function handleLine(line) {
-        lastReq = now();   // any line from the app: it is alive
+        lastReq = mono();   // any line from the app: it is alive
         let r;
         try { r = JSON.parse(line); } catch (e) { r = undefined; }
         const c = check(r);
@@ -484,14 +487,14 @@ function createService(opts) {
 
     /* ---------- start and end ---------- */
     let stopping = null;
-    let lastReq = now();
+    let lastReq = mono();
     let ticker = null;
     const watchMs = o.watchMs || WATCH_MS, idleMs = o.idleMs || IDLE_MS;
     /** the app's watch and the idle end; every tickMs */
     function tick() {
         if (stopping) return;
         online();
-        const quiet = now() - lastReq;
+        const quiet = mono() - lastReq;
         if (pb.active()) {
             if (quiet > watchMs) { log('the app has not asked for ' + Math.round(quiet / 1000) + ' s: stopping playback'); pb.stop(); }
             return;

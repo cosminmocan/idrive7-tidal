@@ -78,6 +78,7 @@ make -C native/tidal-video asan                  # build/out/tidal-video-asan: A
 | File | From |
 |---|---|
 | `src/player.cpp` | `native/tidal-player/src/player.cpp` of this repository (itself from aurelmarius/bmw-apps `native/tvh-player/src/player.cpp` @ `0976d16dda9be301d98b0253586d4c095160ac2b`, GPL-3.0-or-later): the sound path, control, ticks, root drop, errors. The video thread follows tvh-player's (same commit): the decoder fed one access unit per packet with its timestamp, a late picture decoded without VPP, each picture into the frame file on the clock. MPEG-TS input, the software decoder, the decoder choice, the frame file before the root drop, positions with `MGU_BASE_MS` are new. |
+| `../common/*.inc` | the parts both players have (the log, clock, sound queue, sound device, mix-down), taken out of both `player.cpp` |
 | `src/decoder_msdk.cpp`, `.h` | aurelmarius/bmw-apps `native/tvh-player/src/` @ `0976d16` (Robert Nisipeanu's waze-on-cluster decoder via JustAnotherPU's moonride and aurelm-emby, GPL-3.0-or-later); the HEVC plugin hook removed |
 | `src/nal_reader.cpp`, `.h` | the same, unchanged (moonride `a834a14`) |
 | `src/mgvf.cpp`, `.h` | the same (moonride `a834a14`); changed: `create()` before the root drop and `size()` after it, the format word, `i420_copy` |

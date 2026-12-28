@@ -578,6 +578,25 @@ def build_start_widget(spec, app_id, icon_src, out, pkg_out=None, language='en')
     return {'component': comp, 'layout': ui['containers']['500']['components'][str(WIDGET_COMPONENT_ID)]['cells']['Widget']['value']}
 
 
+def app_locales(adir):
+    """An app that follows the car's display language: its locales/<code>.json. {RHMI text file: {English: text}}"""
+    out = {}
+    d = os.path.join(adir, 'locales')
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        loc = json.load(open(os.path.join(d, f), encoding='utf-8'))
+        for name in loc['rhmiTexts']:
+            out[name] = loc['words']
+    return out
+
+
+def write_texts(folder, strings, locales):
+    """One text file for each language of the HMI, English where the app has no words for it."""
+    for lang in LANGS + [x for x in sorted(locales) if x not in LANGS]:
+        words = locales.get(lang, {})
+        with open(os.path.join(folder, lang + '.json'), 'w', encoding='utf-8', newline='\n') as f:
+            json.dump({k: words.get(v, v) for k, v in strings.items()}, f, ensure_ascii=False)
+
+
 def build(app_id, language='en', preview_only=False):
     language = normalize_language(language)
     if not preview_only and not all(os.path.isfile(os.path.join(SDK, name)) for name in ('index.js', 'package.json')):
@@ -646,6 +665,9 @@ def build(app_id, language='en', preview_only=False):
         elif f.endswith(('.wasm', '.wad')) or f in ('LICENSE', 'NOTICE'):
             # files the app reads as they are (doom: the game as WebAssembly, its data, its licences)
             shutil.copy(os.path.join(adir, f), os.path.join(src, 'javascript', f))
+        elif f == 'locales':
+            # the app's own languages, read as they are (app_locales)
+            shutil.copytree(os.path.join(adir, f), os.path.join(src, 'javascript', f))
         elif os.path.isdir(os.path.join(adir, f)):
             # data folders go along as one compressed file, read with kit/runtime/pack.js
             # (e.g. dtc_scanner/dtc_db, the fault text database -> dtc_db.pack)
@@ -774,8 +796,7 @@ def build(app_id, language='en', preview_only=False):
         os.makedirs(os.path.join(pr, 'uiDescriptions', h))
         open(os.path.join(pr, 'uiDescriptions', h, 'application.xml'), 'w', encoding='utf-8', newline='\n').write(x)
         json.dump(d, open(os.path.join(pr, 'uiDescriptions', h, 'uiDescription.json'), 'w', encoding='utf-8', newline='\n'), indent=1)
-    for lang in LANGS:
-        json.dump(strings, open(os.path.join(pr, 'variantGroups', 'Common', 'texts', lang + '.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
+    write_texts(os.path.join(pr, 'variantGroups', 'Common', 'texts'), strings, app_locales(adir))
     make_icon(spec, os.path.join(pr, 'variantGroups', 'Common', 'images', icon))
 
     ir = os.path.join(stage, 'rhmiData')

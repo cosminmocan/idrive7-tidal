@@ -31,20 +31,20 @@ function apply(s, out) {
 }
 function drawn(s, ui) { const cv = spyCanvas(); const info = S.draw(cv, theme, s, Object.assign({ now: 0 }, ui || {})); return { cv: cv, info: info }; }
 
-test('text: Romanian and other accented letters become plain ones; anything else becomes ?', () => {
-    assert.strictEqual(T.ascii('Știrile'), 'Stirile');
-    assert.strictEqual(T.ascii('ăâîșțĂÂÎȘȚ'), 'aaistAAIST');
-    assert.strictEqual(T.ascii('şţŞŢ'), 'stST', 'the cedilla forms too');
-    assert.strictEqual(T.ascii('S\u0326tiu ma\u0302ine, U\u0308ber'), 'Stiu maine, Uber', 'decomposed letters: the combining marks dropped (wave A)');
-    assert.strictEqual(T.ascii('Beyoncé, Motörhead, Sigur Rós, Dvořák, Łódź, Øresund'), 'Beyonce, Motorhead, Sigur Ros, Dvorak, Lodz, Oresund');
-    assert.strictEqual(T.ascii('Straße Ægir œuvre Þór ð'), 'Strasse AEgir oeuvre Thor d');
-    assert.strictEqual(T.ascii('Don’t “Stop” – now…'), 'Don\'t "Stop" - now...');
-    assert.strictEqual(T.ascii('東京 Москва 🎵'), '?? ?????? ?', 'one ? per character, also outside the BMP');
-    assert.strictEqual(T.ascii('plain ASCII 123 !@#'), 'plain ASCII 123 !@#');
-    assert.strictEqual(T.ascii('tab\there\nnew'), 'tab here new', 'control characters become spaces');
-    assert.strictEqual(T.ascii(null), '');
-    assert.strictEqual(T.ascii(undefined), '');
-    assert.strictEqual(T.ascii(42), '42');
+test('text: the accented letters the fonts have stay, others become plain ones; anything else becomes ?', () => {
+    assert.strictEqual(T.clean('Știrile'), 'Știrile');
+    assert.strictEqual(T.clean('ăâîșțĂÂÎȘȚ'), 'ăâîșțĂÂÎȘȚ');
+    assert.strictEqual(T.clean('şţŞŢ'), 'șțȘȚ', 'the cedilla forms as the comma ones');
+    assert.strictEqual(T.clean('S\u0326tiu ma\u0302ine, U\u0308ber'), 'Știu mâine, Über', 'decomposed letters: put together (wave A)');
+    assert.strictEqual(T.clean('Beyoncé, Motörhead, Sigur Rós, Dvořák, Łódź, Øresund'), 'Beyoncé, Motörhead, Sigur Rós, Dvorák, Lódz, Øresund');
+    assert.strictEqual(T.clean('Straße Ægir œuvre Þór ð'), 'Straße Ægir oeuvre Þór ð');
+    assert.strictEqual(T.clean('Don’t “Stop” – now…'), 'Don\'t "Stop" - now...');
+    assert.strictEqual(T.clean('東京 Москва 🎵'), '?? ?????? ?', 'one ? per character, also outside the BMP');
+    assert.strictEqual(T.clean('plain ASCII 123 !@#'), 'plain ASCII 123 !@#');
+    assert.strictEqual(T.clean('tab\there\nnew'), 'tab here new', 'control characters become spaces');
+    assert.strictEqual(T.clean(null), '');
+    assert.strictEqual(T.clean(undefined), '');
+    assert.strictEqual(T.clean(42), '42');
 });
 
 test('text: a title of 200 characters is cut with ... inside its column', () => {
@@ -56,7 +56,7 @@ test('text: a title of 200 characters is cut with ... inside its column', () => 
     assert.strictEqual(T.fit(cv, 'short', 24, 400), 'short');
     // drawn in a list: the title column holds it
     const { cv: c2 } = drawn(listOf([track(0, { title: 'Ş' + 'x'.repeat(199) })]));
-    const t = c2.texts.filter((x) => /^Sx+\.\.\.$/.test(x.s))[0];
+    const t = c2.texts.filter((x) => /^Șx+\.\.\.$/.test(x.s))[0];
     assert.ok(t, 'the title is cut and converted: ' + c2.all());
     assert.ok(c2.textWidth(t.s, t.size) <= 1500 - 140 - 60, 'inside the row, left of its time');
 });

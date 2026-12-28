@@ -5,7 +5,8 @@
  *
  * - the access token is refreshed when less than a minute is left (TOKEN_EXPIRY_MARGIN);
  * - a 401 causes one refresh and one retry; any number of requests that need a refresh at once share one;
- * - a refresh TIDAL refuses (400/401) deletes the session: 'login-expired';
+ * - a refresh TIDAL refuses (400/401) deletes the session: 'login-expired'; not when the answer is about our request
+ *   or the client (invalid_client, ...) or is not TIDAL's at all (no JSON): the login itself may be good;
  * - after a 429 (or TIDAL's abuse 403) nothing is sent until TIDAL's wait is over (tidalapi's backoff).
  *
  *   get(path, params) -> Promise<JSON>
@@ -17,6 +18,9 @@ const E = require('./errors');
 const H = require('./http');
 
 const EXPIRY_MARGIN_MS = 60 * 1000;
+/** RFC 6749's token errors that say nothing about the saved login: it is kept, the request fails with tidal-error */
+const NOT_THE_LOGIN = ['invalid_client', 'invalid_request', 'unauthorized_client', 'unsupported_grant_type', 'invalid_scope',
+    'server_error', 'temporarily_unavailable'];
 
 function createApi(ctx) {
     let refreshing = null;
@@ -43,7 +47,7 @@ function createApi(ctx) {
                 });
                 return undefined;
             }
-            if (res.status === 400 || res.status === 401) {
+            if ((res.status === 400 || res.status === 401) && j && NOT_THE_LOGIN.indexOf(j.error) < 0) {
                 if (ctx.session === s) ctx.dropSession();
                 throw E.tidalError('login-expired', 'TIDAL refused the saved login: ' + res.status + ' ' + ((j && (j.error_description || j.error)) || ''), { status: res.status });
             }
@@ -53,7 +57,7 @@ function createApi(ctx) {
     }
 
     function holdBack(err) {
-        if (err.code === 'rate-limited') backoffUntil = Math.max(backoffUntil, ctx.now() + err.retryAfter * 1000);
+        if (err.code === 'rate-limited') backoffUntil = Math.max(backoffUntil, ctx.mono() + err.retryAfter * 1000);
         return err;
     }
 
@@ -81,7 +85,7 @@ function createApi(ctx) {
     function call(path, params, w) {
         const s = ctx.session;
         if (!s) return Promise.reject(E.tidalError('not-logged-in', 'not logged in'));
-        const wait = backoffUntil - ctx.now();
+        const wait = backoffUntil - ctx.mono();
         if (wait > 0) return Promise.reject(E.tidalError('rate-limited', 'waiting as TIDAL asked', { retryAfter: Math.ceil(wait / 1000) }));
         let first = Promise.resolve();
         if (s.expiresAt - ctx.now() <= EXPIRY_MARGIN_MS) {

@@ -23,6 +23,7 @@
  * (its keyboard's rows, keyboard.js).
  * Node 8.9.4 syntax.
  */
+const I = require('./i18n');
 
 const Y0 = 92, ROW_H = 70, VISIBLE = 6;
 const SEARCH_Y0 = 114, SEARCH_ROW_H = 78, SEARCH_VISIBLE = 5;
@@ -48,6 +49,8 @@ const LIBRARY = [
     { label: 'Search', icon: 'search', act: { type: 'open-search' } },
 ];
 
+/** a list's or a queue's title: My music's own lists in the language in use, any other is TIDAL's */
+function titleOf(f) { const r = LIBRARY.filter((x) => x.act.key && x.act.key === f.key)[0]; return r ? I.t(r.label) : f.title; }
 function frameOf(s) { return s.stack.length ? s.stack[s.stack.length - 1] : null; }
 /** what the list's items are: search's results are of the kind searched for (videos are rows as tracks are) */
 function kindOf(f) {
@@ -109,7 +112,7 @@ function libraryRows(s) {
     return r;
 }
 
-function count(n, one, many) { return typeof n === 'number' && isFinite(n) && n >= 0 ? n + ' ' + (n === 1 ? one : many) : ''; }
+function count(n) { return typeof n === 'number' && isFinite(n) && n >= 0 ? I.n(n, '{0} track', '{0} tracks') : ''; }
 
 function rows(s) {
     if (s.screen === 'LIBRARY') return libraryRows(s).map((r, i) => ({ label: r.label, sub: '', right: r.value || '', icon: r.icon, kind: 'menu', index: i, acts: [r.act] }));
@@ -123,15 +126,15 @@ function rows(s) {
             const album = isObj(o.album) && typeof o.album.title === 'string' ? o.album.title : '';
             base.sub = [joinArtists(o.artists), album].filter(Boolean).join('  ·  ');
             base.off = offItem(s, f, o);
-            base.right = base.off ? 'Not available' : mmss(o.duration);
+            base.right = base.off ? I.t('Not available') : mmss(o.duration);
             base.video = isVideo(o);
             // (videos and tracks have separate ids at TIDAL: the kind must match too)
             base.playing = on != null && o.id === on && base.video === (s.player.track.kind === 'video');
         } else if (k === 'albums') {
             base.sub = joinArtists(o.artists);
-            base.right = count(o.numberOfTracks, 'track', 'tracks');
-        } else if (k === 'playlists') base.right = count(o.numberOfTracks, 'track', 'tracks');
-        else if (k === 'artists') base.sub = 'Artist';
+            base.right = count(o.numberOfTracks);
+        } else if (k === 'playlists') base.right = count(o.numberOfTracks);
+        else if (k === 'artists') base.sub = I.t('Artist');
         else if (f.kind === 'mixes') base.sub = typeof o.subTitle === 'string' ? o.subTitle : '';
         return base;
     });
@@ -205,6 +208,6 @@ function needMore(f) {
     return { key: f.key, cmd: f.source.cmd, params: params };
 }
 
-module.exports = { rows: rows, rowActs: rowActs, nextActs: nextActs, radioActs: radioActs, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
+module.exports = { titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, radioActs: radioActs, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
     playingId: playingId, joinArtists: joinArtists, kindOf: kindOf, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_ROW_H: SEARCH_ROW_H,
     SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, PAGED: PAGED };

@@ -39,7 +39,7 @@ e2e:
 .PHONY: app app-preview emu
 KIT_IMAGE = cmocan-tidal-kit
 KIT_IMAGE_MAKE = printf 'FROM node:22-slim\nRUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t $(KIT_IMAGE) - >/dev/null
-KIT_RUN = docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -v "$(CURDIR):/w" -w /w $(KIT_IMAGE)
+KIT_RUN = docker run --rm -u "$$(id -u):$$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$(CURDIR):/w" -w /w $(KIT_IMAGE)
 APP_BUILD = if [ -f oap-sdk/index.js ]; then python3 kit/tools/build.py cmocan_tidal; else python3 kit/tools/build.py --preview-only cmocan_tidal; fi
 
 app:
@@ -60,7 +60,7 @@ app-preview:
 EMU_LOGIN ?= logged-in
 emu:
 	@$(KIT_IMAGE_MAKE)
-	@docker run --rm $$(test -t 0 && echo -it) --name cmocan-tidal-emu -e PYTHONDONTWRITEBYTECODE=1 -e CMOCAN_TIDAL_SOCK=/tmp/cmocan-emu.sock -p 127.0.0.1:8077:8078 -v "$(CURDIR):/w" -w /w $(KIT_IMAGE) sh -c \
+	@docker run --rm $$(test -t 0 && echo -it) --name cmocan-tidal-emu -u "$$(id -u):$$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e CMOCAN_TIDAL_SOCK=/tmp/cmocan-emu.sock -p 127.0.0.1:8077:8078 -v "$(CURDIR):/w" -w /w $(KIT_IMAGE) sh -c \
 		'node -e "require(\"./tests/fakes/fake_service\").createFakeService({ socketPath: \"/tmp/cmocan-emu.sock\", state: { login: \"$(EMU_LOGIN)\" } })" & \
 		 exec node kit/tools/emu_forward.js 8078 8077 cmocan_tidal --port 8077'
 
@@ -93,11 +93,11 @@ test-video-player:
 # the install packages (task I2, docs/INSTALL.md): dist/idrive7-tidal/ (catalog.json, the tool kit, the app, its
 # icon), checked (check-target on the player inside, kingfisher, mgu-store's usb-repo, tests/dist.test.js); mgu-store
 # is cloned into build/mgu-store at a fixed commit (MGU_STORE=<a checkout> to use another, tools/dist.sh)
-dist: player
+dist: player video-player
 	@sh tools/dist.sh
 
 # dist/idrive7-tidal onto a USB stick for the car's Store: make usb STICK=/Volumes/<name>; or the published release:
-# make usb STICK=/Volumes/<name> FROM=github:<owner>/<repo> (asks for the read-only token)
+# make usb STICK=/Volumes/<name> FROM=github:<owner>/<repo> (asks for a token: only a private repository needs one)
 usb:
 	@sh tools/dist.sh usb "$(STICK)" "$(FROM)"
 

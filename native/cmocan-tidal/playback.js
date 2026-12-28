@@ -87,7 +87,7 @@ const destroy = (s) => { try { s.destroy(); } catch (e) { /* gone */ } };
 function createPlayback(opts) {
     const o = opts || {};
     const log = o.log || (() => {});
-    const now = o.now || Date.now;
+    const now = o.now || require('./mono');
     const waits = o.retryWaits || WAITS;
     const outageMs = o.outageMs || OUTAGE_MS;
     const streamTimeoutMs = o.streamTimeoutMs || STREAM_TIMEOUT_MS;
@@ -296,6 +296,7 @@ function createPlayback(opts) {
                     if (skip) { if (d.length <= skip) { skip -= d.length; return; } d = d.slice(skip); skip = 0; }
                     offset += d.length;
                     breakAt = null; tries = 0;
+                    refreshed = false;   // this address worked: a later expiry (a long pause) may ask again
                     if (!c.player.stdin.write(d) && !full) {
                         full = true;
                         s.pause();

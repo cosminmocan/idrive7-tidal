@@ -17,7 +17,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 REPO=${1:-$(git remote get-url origin | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')}
-NODE="docker run --rm -v $ROOT:/w -w /w node:22-slim node"
+NODE="docker run --rm -u $(id -u):$(id -g) -v $ROOT:/w -w /w node:22-slim node"
 OUT=dist/idrive7-tidal
 
 [ "$(git branch --show-current)" = main ] || { echo "release: switch to main first" >&2; exit 1; }
@@ -62,7 +62,7 @@ if [ "$bumped" = 1 ]; then
 
 Patch versions bumped by make release for the components whose packages changed.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
     git push -q origin main
 fi
 

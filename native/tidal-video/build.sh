@@ -61,8 +61,8 @@ if [ ! -f "$tarball" ]; then
     mv "$tarball.part" "$tarball"
 fi
 
-# only this folder is mounted: the build needs nothing outside it
-docker run --rm --platform "$PLATFORM" -v "$here:/n/tidal-video" -w /n/tidal-video -e B="$B" -e SIMD="$SIMD" \
+# only this folder and the parts both players share (../common) are mounted: the build needs nothing else
+docker run --rm --platform "$PLATFORM" -v "$here:/n/tidal-video" -v "$here/../common:/n/common:ro" -w /n/tidal-video -e B="$B" -e SIMD="$SIMD" \
     -e WHAT="$what" -e FF_REV="$ff_rev" -e FF_SHA256="$ff_sha256" -e FF_FLAGS_ID="$FF_FLAGS_ID" \
     -e OWNER="$(id -u):$(id -g)" "$BUILD_IMAGE" sh -c '
     set -e

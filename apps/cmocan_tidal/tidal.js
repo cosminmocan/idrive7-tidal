@@ -33,6 +33,7 @@
  * Node 8.9.4 syntax.
  */
 const path = require('path');
+const I = require('./i18n');
 const { createClient } = require('./client');
 const M = require('./model');
 const S = require('./screens');
@@ -60,6 +61,7 @@ const RM = require('./rowmenu');
 const LV = require('./lyricsview');
 const fs = require('fs');
 
+const HMI_IFACE = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';
 const W = 1600, H = 520;
 const POLL_MS = 1500;
 const TOAST_MS = 5000;
@@ -210,7 +212,7 @@ function createApp(ctx, kit) {
             if (!r.ok) return undefined;
             return ask('queue', { offset: 0, limit: 100 }).then((q) => {
                 const items = q.ok && Array.isArray(q.items) && !(q.offset > 0) ? q.items : (a.track ? [a.track] : []);
-                dispatch({ type: 'played', queue: { key: 'radio:' + a.trackId, title: 'Radio: ' + (a.title || 'Track ' + a.trackId), tracks: items } });
+                dispatch({ type: 'played', queue: { key: 'radio:' + a.trackId, title: I.t('Radio: {0}', a.title || I.t('Track {0}', a.trackId)), tracks: items } });
             });
         });
     }
@@ -352,7 +354,7 @@ function createApp(ctx, kit) {
                 const idle = !M.trackOn(s);
                 if (idle) audio.userPlay();
                 command('playNext', { itemId: a.itemId, kind: a.kind }).then((r) => {
-                    if (r.ok && !idle) dispatch({ type: 'notice', text: 'Plays next: ' + a.title });
+                    if (r.ok && !idle) dispatch({ type: 'notice', text: I.t('Plays next: {0}', a.title) });
                 });
                 return;
             }
@@ -440,6 +442,15 @@ function createApp(ctx, kit) {
     if (ctx.signals && ctx.signals.watch) {
         Promise.resolve().then(() => ctx.signals.watch(WHEEL_IFACE, '1', { statusSearchSwitch1: wheel.onSwitch }, log))
             .catch((e) => log.warn('steering wheel: ' + e));
+    }
+    // the words follow the car's display language; English until it says one
+    if (ctx.signals && ctx.signals.watch) {
+        Promise.resolve().then(() => ctx.signals.watch(HMI_IFACE, 'HMI_CID', { currentDisplayLanguage: (v) => {
+            if (!I.setHmiLanguage(v)) return;
+            log.info('language: ' + I.language());
+            if (kit.useWords) kit.useWords(I.language(), I.words());
+            render();
+        } }, log)).catch((e) => log.warn('display language: ' + e));
     }
     if (ctx.controller) {
         ctx.controller.onInput(createCcu(input));

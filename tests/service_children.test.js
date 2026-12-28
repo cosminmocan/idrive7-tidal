@@ -6,11 +6,13 @@
  * children before it ends.
  */
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const { test, run } = require('./lib/t');
 const P = require('./fakes/protocol');
-const { startService, until, alive, FAKE_PLAYER, ROOT } = require('./fakes/service_harness');
+const { startService, until, alive, FAKE_PLAYER, FAKE_NETX, ROOT } = require('./fakes/service_harness');
 const { createFileServer, pattern } = require('./fakes/fake_tidal_module');
 
 const { createPlayerProcess, AUDIO, RUN_AS, GROUPS } = require(path.join(ROOT, 'native', 'cmocan-tidal', 'player.js'));
@@ -90,6 +92,27 @@ test('a stream read slowly holds the download back (backpressure through the cli
     } finally { await h.close(); await files.close(); }
 });
 
+test('a stream nobody reads does not hold up another one', async () => {
+    const size = 12 * 1024 * 1024;
+    const files = await createFileServer({ size: size });
+    const h = await startService({ client: true });
+    try {
+        const slow = await h.svc.netx.openStream({ url: files.url('slow') });
+        slow.stream.pause();
+        await h.sleep(500);                    // the slow one is full by now
+        const fast = await h.svc.netx.openStream({ url: files.url('fast') });
+        let t = null;
+        const late = new Promise((resolve, reject) => { t = setTimeout(() => reject(new Error('the second stream is held up')), 8000); });
+        const got = await Promise.race([readAll(fast.stream), late]);
+        clearTimeout(t);
+        assert.ok(got.equals(pattern(0, size)), 'byte for byte');
+        const reading = readAll(slow.stream);
+        slow.stream.resume();
+        const rest = await reading;
+        assert.ok(rest.equals(pattern(0, size)), 'the slow one goes on where it was, byte for byte');
+    } finally { await h.close(); await files.close(); }
+});
+
 test('a client that dies is reported in status and started again', async () => {
     const h = await startService({ client: true, service: { restarts: { max: 3, windowMs: 60000, delayMs: 50 } } });
     try {
@@ -106,7 +129,7 @@ test('a client that dies is reported in status and started again', async () => {
     } finally { await h.close(); }
 });
 
-test('a client that keeps dying is started again at most N times in M minutes', async () => {
+test('a client that keeps dying is started again at most N times in M minutes quickly', async () => {
     const h = await startService({ client: true, service: { restarts: { max: 3, windowMs: 60000, delayMs: 20 },
         clientEnv: { CMOCAN_NETX: '/nonexistent/netx.js' } } });
     try {
@@ -117,6 +140,17 @@ test('a client that keeps dying is started again at most N times in M minutes', 
         assert.strictEqual(s.children.client.running, false);
         assert.strictEqual(s.children.client.restarts, 3);
     } finally { await h.close(); }
+});
+
+test('after that it is tried again now and then: once it works the service is whole again', async () => {
+    const flag = path.join(os.tmpdir(), 'netx-' + process.pid + '.js');   // the client's netx: not there at first
+    const h = await startService({ client: true, service: { restarts: { max: 2, windowMs: 60000, delayMs: 20, slowMs: 1500 }, clientEnv: { CMOCAN_NETX: flag } } });
+    try {
+        await until(() => h.status().then((s) => s.children.client.gaveUp), 8000, 'the service to give up');
+        fs.writeFileSync(flag, 'module.exports = require(' + JSON.stringify(FAKE_NETX) + ');');
+        const s = await until(() => h.status().then((x) => x.children.client.running && !x.children.client.gaveUp && x), 8000, 'it runs again');
+        assert.strictEqual(s.children.client.restarts, 3);
+    } finally { await h.close(); try { fs.unlinkSync(flag); } catch (e) { /* none */ } }
 });
 
 test('the service ends the client before it exits', async () => {

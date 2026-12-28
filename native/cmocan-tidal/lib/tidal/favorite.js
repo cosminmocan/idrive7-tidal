@@ -71,8 +71,8 @@ function createFavorite(ctx, api) {
                 n += items.length;
                 const total = isObj(json) && typeof json.totalNumberOfItems === 'number' ? json.totalNumberOfItems : null;
                 const end = !items.length || (total !== null ? offset + items.length >= total : false);
-                if (end) return { ids: ids, complete: true, at: ctx.now() };
-                if (n >= MAX_IDS) return { ids: ids, complete: false, at: ctx.now() };
+                if (end) return { ids: ids, complete: true, at: ctx.mono() };
+                if (n >= MAX_IDS) return { ids: ids, complete: false, at: ctx.mono() };
                 return step(offset + items.length);
             });
         }
@@ -90,7 +90,7 @@ function createFavorite(ctx, api) {
             throw E.tidalError('not-available', 'more favourites than read: not known');
         };
         const c = kept[kind];
-        if (c && c.ids && ctx.now() - c.at < KEEP_MS) return Promise.resolve(answer(c));
+        if (c && c.ids && ctx.mono() - c.at < KEEP_MS) return Promise.resolve(answer(c));
         if (!c || !c.pending) {
             const p = readIds(kind).then((v) => { kept[kind] = v; return v; }, (e) => { if (kept[kind] && kept[kind].pending === p) delete kept[kind]; throw e; });
             kept[kind] = { pending: p };

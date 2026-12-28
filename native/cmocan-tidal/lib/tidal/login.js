@@ -26,7 +26,7 @@ function createLogin(ctx) {
             const expiresIn = Math.max(1, Math.round(Number(j.expiresIn) || 300));
             const interval = Math.max(1, Math.round(Number(j.interval) || 5));
             const link = j.verificationUriComplete;
-            const now = ctx.now();
+            const now = ctx.mono();
             pending = {
                 deviceCode: j.deviceCode, expiresAt: now + expiresIn * 1000, intervalMs: interval * 1000,
                 nextPollAt: now + interval * 1000, tokens: null,
@@ -67,10 +67,10 @@ function createLogin(ctx) {
             }
             const err = String(j.error || '');
             if (err === 'authorization_pending') return { state: 'pending' };
-            if (err === 'slow_down') { p.intervalMs += SLOW_DOWN_MS; p.nextPollAt = ctx.now() + p.intervalMs; return { state: 'pending' }; }
+            if (err === 'slow_down') { p.intervalMs += SLOW_DOWN_MS; p.nextPollAt = ctx.mono() + p.intervalMs; return { state: 'pending' }; }
             if (err === 'expired_token' || err === 'invalid_grant') { if (pending === p) pending = null; return { state: 'expired' }; }
             if (err === 'access_denied') { if (pending === p) pending = null; return { state: 'denied' }; }
-            if (res.status === 429) p.nextPollAt = ctx.now() + E.retryAfter(res.headers, 60) * 1000;
+            if (res.status === 429) p.nextPollAt = ctx.mono() + E.retryAfter(res.headers, 60) * 1000;
             ctx.log('login: token poll answered ' + res.status + ' ' + err);
             return { state: 'pending' };
         }, (e) => { ctx.log('login: token poll failed: ' + e.message); return { state: 'pending' }; });
@@ -79,7 +79,7 @@ function createLogin(ctx) {
     function poll() {
         const p = pending;
         if (!p) return Promise.resolve({ state: ctx.loggedIn() ? 'authorized' : 'expired' });
-        const now = ctx.now();
+        const now = ctx.mono();
         if (now >= p.expiresAt) { pending = null; return Promise.resolve({ state: 'expired' }); }
         if (polling || now < p.nextPollAt) return Promise.resolve({ state: 'pending' });
         p.nextPollAt = now + p.intervalMs;
