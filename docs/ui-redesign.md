@@ -417,3 +417,4 @@ Not wanted (the owner): an artist page, TIDAL's own home page.
 | 4 | Shuffle on a long list, by touch | Hit at the first try; "Loading...", then a random track; the wheel's next stays in that list |
 | 5 | Add an album and an artist to the favourites, then remove them | TIDAL's phone app shows the same. "Can't change favourites": the QR login may not write; send a QR log |
 | 6 | Now playing: tap the artist, then BACK | The artist's tracks, then now playing |
+| 7 | Home screen: add the TIDAL widget, small and big; play, pause, skip; restart the car | It is in the widget list; the cover, title, artist and bar follow within a second or two; nothing is cut at the edges; a tap opens TIDAL. A placed widget makes the car start the app by itself: note whether the start of the car or the sound suffers |

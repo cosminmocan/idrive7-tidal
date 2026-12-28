@@ -37,7 +37,8 @@ service's start lines in the QR log, and the work of 2026-12-29:
   the steering wheel's; the HMI's left arrow puts the app away, the `hmiBack` trial is gone); a menu on every row
   (queue, radio, album, artist, favourites; Play and Shuffle for a whole list); a Shuffle button over track lists;
   favourite artists; the artist and the album on now playing open with a tap;
-- contract 6 (docs/PROTOCOL.md): `playLast`, `artistId`, favourite albums and artists, `favorite` without `on` reads.
+- contract 6 (docs/PROTOCOL.md): `playLast`, `artistId`, favourite albums and artists, `favorite` without `on` reads;
+- a home screen widget (`apps/cmocan_tidal/widget.js`), in its own commit: only the car can prove it.
 
 **Next:** the owner's car check of release 1 and a QR log (C0's storage lines decide C1); then `make release` and, in
 the car, each language once (Settings of the iDrive, the app open) and the car check at the end of docs/ui-redesign.md.
