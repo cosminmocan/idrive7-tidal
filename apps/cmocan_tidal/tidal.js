@@ -22,7 +22,9 @@
  * The queue view (F3, queueview.js): its rows are asked from the service (`queue`) when the model says so, scroll by
  * the knob and by a finger (a listtouch.js of their own), and a press or a tap sends `jump`. Play next: a finger held
  * on a track or video row of a list (listtouch.js hold) or the knob's long press opens the row's menu (rowmenu.js):
- * "Play next" sends `playNext` (the caption then says what plays next), "Radio" the track's radio (F6).
+ * "Play next" and "Add to queue" send `playNext` and `playLast` (the caption then says so), "Radio" the track's radio (F6).
+ * A whole list (Shuffle over a track list, Play and Shuffle in an album's, playlist's, mix's or artist's menu) is loaded in
+ * pages of 100, up to 1000 items, then `mode` {shuffle} and `play` are sent; anything else played meanwhile ends it.
  *
  *   const app = createApp(ctx, { socketPath, parked, setImage, decodeJpeg, pollMs, video, statIno, searchMs });
  *   app.state() / app.info()     the model's state, the last frame's hit areas
@@ -52,7 +54,6 @@ const { createCcu } = require('./ccu');
 const P = require('./pages');
 const { hookDisplay } = require('./kitfocus');
 const { hookVideoView } = require('./kitvideo');
-const { createHmiBack } = require('./hmiback');
 const V = require('./video');
 const { createDebounce } = require('./search');
 const NPB = require('./npbuttons');
@@ -216,6 +217,58 @@ function createApp(ctx, kit) {
             });
         });
     }
+    /**
+     * A whole list as the queue ({ type: 'play-list', key, title, source, shuffle }): the items on the screen when they are
+     * all there, else asked for. The mode first, so that the service makes the new queue in that order; "Play" turns a
+     * shuffle left on off. An older service without `mode` plays all the same.
+     */
+    const ALL_PAGE = 100;
+    let gathering = 0;
+    function gather(source, token) {
+        const items = [];
+        const page = (offset) => ask(source.cmd, Object.assign({}, source.params, { offset: offset, limit: ALL_PAGE }), SLOW_MS).then((a) => {
+            if (token !== gathering) return items;
+            if (!a.ok || !Array.isArray(a.items)) {
+                // what came before the page that failed is played
+                if (!items.length) dispatch({ type: 'error', code: a.ok ? 'bad-answer' : a.error, cmd: source.cmd });
+                return items.length ? items : null;
+            }
+            a.items.forEach((t) => items.push(t));
+            const next = offset + ALL_PAGE, more = typeof a.total === 'number' ? next < a.total : a.items.length >= ALL_PAGE;
+            return a.items.length && more && next < L.MAX_PLAY ? page(next) : items;
+        });
+        return page(0);
+    }
+    function playList(a) {
+        const token = ++gathering, wait = I.t('Loading...');
+        const f = s.stack.filter((x) => x.key === a.key)[0];
+        const whole = f && !f.loading && !f.error && f.items.length && typeof f.total === 'number' && f.items.length >= f.total;
+        if (!whole) dispatch({ type: 'notice', text: wait });
+        (whole ? Promise.resolve(f.items) : gather(a.source, token)).then((items) => {
+            if (token !== gathering || stopped) return undefined;
+            if (s.message === wait) dispatch({ type: 'dismiss' });
+            if (!items) return undefined;
+            const play = L.playAll(s, a, items, a.shuffle, kit.random);
+            if (!play) { dispatch({ type: 'notice', text: I.t('Nothing here can be played') }); return undefined; }
+            const same = !!(s.player && s.player.shuffle) === a.shuffle;
+            return (same ? Promise.resolve() : ask('mode', { shuffle: a.shuffle })).then(() => { if (token === gathering && !stopped) act(play); });
+        });
+    }
+    /** an item into the queue (`playNext`, `playLast`); with nothing on it plays (and has the speakers) */
+    function enqueue(cmd, a, done) {
+        const idle = !M.trackOn(s);
+        if (idle) audio.userPlay();
+        command(cmd, { itemId: a.itemId, kind: a.kind }).then((r) => {
+            if (r.ok) { if (!idle) dispatch({ type: 'notice', text: done }); } else if (r.error === 'bad-request') {
+                dispatch({ type: 'notice', text: s.player && s.player.queueLength >= L.MAX_PLAY ? I.t('The queue is full') : I.t(M.OLD_SERVICE_TEXT) });
+            }
+        });
+    }
+    /** a row's menu opened: whether that row is a favourite, when not known (its item then says Add or Remove) */
+    function askFavorite() {
+        const m = s.rowMenu, q = m && L.isFavorite(s, m.row) === null ? L.favItem(s, m.row) : null;
+        if (q) ask('favorite', q, SLOW_MS).then((r) => { if (r.ok) dispatch({ type: 'favorite-known', kind: q.kind, itemId: q.itemId, favorite: r.favorite }); });
+    }
     function load(f, offset) {
         const params = {};
         Object.keys(f.source.params || {}).forEach((k) => { params[k] = f.source.params[k]; });
@@ -272,7 +325,7 @@ function createApp(ctx, kit) {
     const lists = createListTouch({
         now: now, where: () => (info && info.list) || null, cursor: () => L.cursor(s), skip: () => L.skips(s),
         move: (c) => dispatch({ type: 'cursor', sel: c.sel, top: c.top }), changed: render, tap: (x, y) => input({ tap: { x: x, y: y } }),
-        // a finger held still on a track or video row: its menu, Play next and Radio (rowmenu.js)
+        // a finger held still on a row: its menu (rowmenu.js)
         hold: (x, y) => { const acts = N.input(s, info, { hold: { x: x, y: y } }); acts.forEach(act); return acts.length > 0; },
     });
     // the queue view's rows (F3): a finger scrolls them as a list; a tap jumps there
@@ -312,7 +365,10 @@ function createApp(ctx, kit) {
     /* ---------- acts: from screens (targets), nav (controller, taps), bar buttons, the wheel ---------- */
     function act(a) {
         if (!a || typeof a !== 'object') return;
+        if (['play', 'radio', 'jump', 'control'].indexOf(a.type) >= 0) gathering++;    // a list still loading to be played gives way
         switch (a.type) {
+            case 'play-list': playList(a); return;
+            case 'row-menu': dispatch(a); askFavorite(); return;
             case 'play': {
                 audio.userPlay();
                 // the screen stays (U1): the playing mark moves to the track; the list it came from is kept. A video
@@ -337,7 +393,7 @@ function createApp(ctx, kit) {
             // `then` (F1's heart): the answer goes back to the model as that event, errors and all
             case 'command': {
                 const sent = command(a.cmd, a.params, !!a.then);
-                if (a.then) sent.then((r) => dispatch({ type: a.then, cmd: a.cmd, params: a.params, answer: r }));
+                if (a.then) sent.then((r) => dispatch({ type: a.then, cmd: a.cmd, params: a.params, answer: r, say: a.say === true }));
                 return;
             }
             // the queue view (F3): play the item at that place of the queue; a row's own target (the kit's tap)
@@ -349,15 +405,9 @@ function createApp(ctx, kit) {
                 act({ type: 'jump', index: q.offset + a.index });
                 return;
             }
-            // Play next (F3): the item right after the one playing; with nothing on it plays (and has the speakers)
-            case 'play-next': {
-                const idle = !M.trackOn(s);
-                if (idle) audio.userPlay();
-                command('playNext', { itemId: a.itemId, kind: a.kind }).then((r) => {
-                    if (r.ok && !idle) dispatch({ type: 'notice', text: I.t('Plays next: {0}', a.title) });
-                });
-                return;
-            }
+            // Play next (F3): the item right after the one playing; Add to queue: at the queue's end
+            case 'play-next': enqueue('playNext', a, I.t('Plays next: {0}', a.title)); return;
+            case 'play-last': enqueue('playLast', a, I.t('Added to the queue: {0}', a.title)); return;
             case 'control':
                 if (a.cmd !== 'pause' && a.cmd !== 'stop') audio.userPlay();
                 command(a.cmd);
@@ -389,7 +439,8 @@ function createApp(ctx, kit) {
     function playPause() { const cmd = NP.playPause(s.player); if (cmd) act({ type: 'control', cmd: cmd }); }
     function barPress(id) {
         if (id === 'BTN_PLAY') playPause();
-        else if (id === 'BTN_NEXT' || id === 'BTN_PREVIOUS') act({ type: 'control', cmd: id === 'BTN_NEXT' ? 'next' : 'prev' });
+        else if (id === 'BTN_BACK') N.back(s).forEach(act);
+        else if (id === 'BTN_LIBRARY') act({ type: 'open-library' });
     }
     /** the app's header tabs: 0 LIBRARY (where the library was left), 1 NOW PLAYING (SETTINGS is the kit's) */
     function openTab(i) {
@@ -406,16 +457,15 @@ function createApp(ctx, kit) {
     }
 
     ctx.ui.onClick('BTN_PLAY', playPause);
-    ctx.ui.onClick('BTN_PREVIOUS', () => act({ type: 'control', cmd: 'prev' }));
-    ctx.ui.onClick('BTN_NEXT', () => act({ type: 'control', cmd: 'next' }));
+    ctx.ui.onClick('BTN_BACK', () => barPress('BTN_BACK'));
     ctx.ui.onClick('BTN_LIBRARY', () => act({ type: 'open-library' }));
     // the HMI's own bar (no GPU renderer: the knob goes along the bar's buttons, the picture takes no touch): Up,
-    // Down and Select stand in for the knob on the page, Library for the tab; where the kit runs the screen they are
-    // left out (its bar: PREVIOUS, PLAY / PAUSE, NEXT; LIBRARY is a tab there)
+    // Down and Select stand in for the knob on the page; where the kit runs the screen they are left out (its bar:
+    // BACK, PLAY / PAUSE, HOME; the LIBRARY tab goes back to where the library was left)
     ctx.ui.onClick('BTN_UP', () => input({ knob: -1 }));
     ctx.ui.onClick('BTN_DOWN', () => input({ knob: 1 }));
     ctx.ui.onClick('BTN_OK', () => input({ press: true }));
-    if (ctx.hideButton) ['BTN_UP', 'BTN_DOWN', 'BTN_OK', 'BTN_LIBRARY'].forEach((id) => ctx.hideButton(id));
+    if (ctx.hideButton) ['BTN_UP', 'BTN_DOWN', 'BTN_OK'].forEach((id) => ctx.hideButton(id));
 
     /* ---------- the car: speakers, volume, wheel, controller, touch ---------- */
     // one proxy per interface for the speakers and the volume (both use the audio manager)
@@ -464,17 +514,7 @@ function createApp(ctx, kit) {
     // a video's picture alone on the screen: the kit's header and bar out of the frame, the first touch only wakes (kitvideo.js)
     kv = hookVideoView(disp, { hidden: () => picShown && !controls.shown(), wake: () => { controls.wake(); render(); }, left: kit.video && kit.video.left });
     if (ctx.onTab) ctx.onTab((i) => { dispatch({ type: 'focus', area: 'page' }); openTab(i); });
-    // the HMI's back as "up one level" (a trial, the setting off by default: hmiback.js)
-    if (ctx.ui.onVisible && ctx.ui.open) {
-        const hb = createHmiBack({
-            enabled: () => ctx.settings.get('hmiBack') === true,
-            canPop: () => s.screen === 'LIST' || s.screen === 'NOW_PLAYING' || s.screen === 'ERROR',
-            pop: () => { log.info('HMI back: one level up'); dispatch({ type: 'back' }); },
-            reopen: () => Promise.resolve(ctx.ui.open('MAIN')).catch((e) => log.warn('HMI back: ' + e)),
-        });
-        ctx.ui.onVisible(hb.onVisible);
-        if (!ctx.ui.isVisible || ctx.ui.isVisible('MAIN')) hb.onVisible('MAIN', true);
-    }
+    // (the HMI's own left arrow closes the screen: the app is only put away, the music and the place in it stay)
 
     // Settings > QR log: the service's newest log lines go into the app's log first (svclog.js)
     createSvcLog({ ask: ask, log: log }).watch(ctx.display);

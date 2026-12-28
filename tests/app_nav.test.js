@@ -2,7 +2,7 @@
 /**
  * U1 (phase 2): one rule for the iDrive controller on every screen (docs/ui-redesign.md, section 2, and the owner's
  * decisions). The model (model.js) keeps where the controller is: on the page (a list's row, a message's choice,
- * the search's keys, kinds and results), on the bar (PREVIOUS, PLAY / PAUSE, NEXT), on the header's tabs (LIBRARY, NOW PLAYING,
+ * the search's keys, kinds and results), on the bar (BACK, PLAY / PAUSE, HOME), on the header's tabs (LIBRARY, NOW PLAYING,
  * SETTINGS) or on now playing's progress line; nav.js turns knob, press and push into model events and acts.
  *
  *   turn        moves inside the list (or along the bar, the tabs, the letters); stops at both ends, never leaves
@@ -31,7 +31,7 @@ function opened(s, key, kind, items, title) {
     return M.reduce(s, { type: 'list-loaded', key: key, offset: 0, total: items.length, items: items });
 }
 // what nav returns that is not the model's (main.js does these)
-const ACTS = ['leave', 'play', 'control', 'bar', 'tab', 'seek-step', 'seek-to', 'login-new', 'retry'];
+const ACTS = ['leave', 'play', 'play-list', 'control', 'bar', 'tab', 'seek-step', 'seek-to', 'login-new', 'retry'];
 /** the controller input ev on state s: model events applied, the rest returned as acts */
 function go(s, ev) {
     const acts = [];
@@ -71,7 +71,7 @@ test('turn: moves inside the list and stops at both ends; it never leaves into t
     let l = walk(loggedIn(), [{ knob: -3 }]);
     assert.deepStrictEqual([at(l), sel(l)], ['page', 0]);
     l = walk(l, [{ knob: 50 }]);
-    assert.deepStrictEqual([at(l), sel(l)], ['page', 5], 'Search is the last row while nothing plays (after Videos)');
+    assert.deepStrictEqual([at(l), sel(l)], ['page', 6], 'Videos is the last row while nothing plays (after Search)');
 });
 
 test('turn: a track that cannot be played is skipped', () => {
@@ -86,7 +86,7 @@ test('turn: a track that cannot be played is skipped', () => {
 });
 
 test('push left: back one level, on the row it was left on; from My music it leaves the app', () => {
-    let s = walk(loggedIn(), [{ knob: 2 }, { press: true }]);
+    let s = walk(loggedIn(), [{ knob: 3 }, { press: true }]);
     s = M.reduce(s, { type: 'list-loaded', key: M.top(s).key, offset: 0, total: 3, items: [{ uuid: 'a', title: 'A' }, { uuid: 'b', title: 'B' }, { uuid: 'c', title: 'C' }] });
     s = walk(s, [{ knob: 1 }, { press: true }]);                     // the playlist B
     assert.strictEqual(s.stack.length, 2);
@@ -95,7 +95,7 @@ test('push left: back one level, on the row it was left on; from My music it lea
     s = walk(s, [{ tilt: 'W' }]);
     assert.deepStrictEqual([s.screen, s.stack.length, sel(s), at(s)], ['LIST', 1, 1, 'page'], 'the playlists, on B');
     s = walk(s, [{ tilt: 'W' }]);
-    assert.deepStrictEqual([s.screen, sel(s), at(s)], ['LIBRARY', 2, 'page'], 'My music, on Playlists');
+    assert.deepStrictEqual([s.screen, sel(s), at(s)], ['LIBRARY', 3, 'page'], 'My music, on Playlists');
     assert.deepStrictEqual(go(s, { tilt: 'W' }).acts, [{ type: 'leave' }]);
     // the same from the bar and from the tabs: one level, not the top
     let b = walk(opened(opened(loggedIn(), 'a', 'albums', [{ id: 1, title: 'X' }]), 'b', 'tracks', TRACKS), [{ tilt: 'S' }]);
@@ -112,12 +112,12 @@ test('push down: the bar, first on PLAY / PAUSE, then the button it was left on;
     let s = walk(opened(loggedIn(), 'k', 'tracks', TRACKS), [{ knob: 2 }, { tilt: 'S' }]);
     assert.deepStrictEqual([at(s), s.focus.bar], ['bar', 1]);
     s = walk(s, [{ knob: -5 }]);
-    assert.strictEqual(s.focus.bar, 0, 'stops at PREVIOUS');
+    assert.strictEqual(s.focus.bar, 0, 'stops at BACK');
     s = walk(s, [{ knob: 9 }]);
-    assert.strictEqual(s.focus.bar, 2, 'stops at NEXT');
-    assert.deepStrictEqual(go(s, { press: true }).acts, [{ type: 'bar', id: 'BTN_NEXT' }]);
+    assert.strictEqual(s.focus.bar, 2, 'stops at HOME');
+    assert.deepStrictEqual(go(s, { press: true }).acts, [{ type: 'bar', id: 'BTN_LIBRARY' }]);
     assert.deepStrictEqual(go(walk(s, [{ knob: -1 }]), { press: true }).acts, [{ type: 'bar', id: 'BTN_PLAY' }]);
-    assert.deepStrictEqual(go(walk(s, [{ knob: -2 }]), { press: true }).acts, [{ type: 'bar', id: 'BTN_PREVIOUS' }]);
+    assert.deepStrictEqual(go(walk(s, [{ knob: -2 }]), { press: true }).acts, [{ type: 'bar', id: 'BTN_BACK' }]);
     s = walk(s, [{ tilt: 'S' }]);
     assert.strictEqual(at(s), 'bar', 'down from the bar: nothing');
     s = walk(s, [{ tilt: 'N' }]);
@@ -129,6 +129,11 @@ test('push down: the bar, first on PLAY / PAUSE, then the button it was left on;
 
 test('push up: the tabs (LIBRARY, NOW PLAYING, SETTINGS); the knob goes along them, a press opens one, push down returns', () => {
     let s = walk(opened(loggedIn(), 'k', 'tracks', TRACKS), [{ knob: 3 }, { tilt: 'N' }]);
+    assert.strictEqual(at(s), 'shuffle', 'a track list: its Shuffle button first');
+    assert.deepStrictEqual(go(s, { knob: 1 }).acts, []);
+    assert.deepStrictEqual([at(walk(s, [{ tilt: 'S' }])), sel(walk(s, [{ tilt: 'S' }]))], ['page', 3]);
+    assert.deepStrictEqual(go(s, { press: true }).acts.map((a) => [a.type, a.key, a.shuffle]), [['play-list', 'k', true]]);
+    s = walk(s, [{ tilt: 'N' }]);
     assert.deepStrictEqual([at(s), s.focus.tab], ['tabs', 0], 'on LIBRARY, the tab of the page shown');
     assert.strictEqual(sel(s), 3, 'the row stays');
     s = walk(s, [{ knob: 5 }]);

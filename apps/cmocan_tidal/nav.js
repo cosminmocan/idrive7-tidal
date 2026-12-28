@@ -9,21 +9,23 @@
  *       { press: true }  the knob pressed
  *       { tilt: 'N' | 'S' | 'E' | 'W' }   the controller pushed up / down / right / left
  *       { tap: { x, y } }                 a finger on the screen (the app's drawing px)
- *       { hold: { x, y } }                a finger held still on a list (listtouch.js, F3): on a track or video row
- *                                         (that row selected) its menu (rowmenu.js: Play next, Radio); elsewhere nothing
- *       { hold: true }                    the knob's long press (ccu.js): the same menu on a list's track or video row;
+ *       { hold: { x, y } }                a finger held still on a list (listtouch.js, F3): on a list's row
+ *                                         (that row selected) its menu (rowmenu.js); elsewhere nothing
+ *       { hold: true }                    the knob's long press (ccu.js): the same menu on a list's row;
  *                                         elsewhere (and in the menu) the press it was before
  *   info: what screens.draw returned for the frame on the screen (its hit areas), or null
  *
  * One rule on every screen (U1, docs/ui-redesign.md section 2). Where the controller is, is the model's focus:
  *   page      turn: along the list (stops at its ends, skips tracks that cannot be played) or a message's choices;
- *             press: choose; up: the tabs; down: the bar
+ *             press: choose; up: the tabs (a track list: its Shuffle button first); down: the bar
+ *   shuffle   a track list's Shuffle button, in its caption: press plays the whole list shuffled; up: the tabs; down:
+ *             back to the row
  *   search    (task S3) the page has three places. Its keys: turn steps key by key (reading order, stopping at both
  *             ends), up and down go to the key over and under (from the digits: the tabs; from the bottom row: the
  *             bar), press types, right: the results (none: the kinds). Its results: as a list, but up: the kinds,
  *             left: the keys. Its kinds (tracks, albums, ...): turn along them, press searches that kind, down: the
  *             results, left: the keys
- *   bar       PREVIOUS, PLAY / PAUSE, NEXT: turn along them, press presses; up: back to the page (now playing: its
+ *   bar       BACK (one level, as pushing left), PLAY / PAUSE, HOME (the library's first page): turn along them, press presses; up: back to the page (now playing: its
  *             button row, Q5; over a video's picture, which has no row: the progress line, when there is one)
  *   buttons   now playing's button row (Q5, npbuttons.js): favourite, shuffle, repeat, radio, lyrics, queue. Turn along
  *             them (stops at the ends, steps over one not enabled), press presses; up: the progress line (none: the
@@ -72,9 +74,11 @@ function tabOf(s) { return s.screen === 'NOW_PLAYING' ? 1 : 0; }
 const toTabs = (s) => [{ type: 'focus', area: 'tabs', tab: Math.min(tabOf(s), P.tabCount(s) - 1) }];
 const toBar = [{ type: 'focus', area: 'bar' }];
 
+/** one level back, from a top screen out of the app: pushed left, and the bar's BACK */
+function back(s) { return s.screen === 'LIST' || s.screen === 'NOW_PLAYING' || s.screen === 'ERROR' ? [{ type: 'back' }] : [{ type: 'leave' }]; }
 /** left and right, the same everywhere */
 function sideways(s, tilt) {
-    if (tilt === 'W') return s.screen === 'LIST' || s.screen === 'NOW_PLAYING' || s.screen === 'ERROR' ? [{ type: 'back' }] : [{ type: 'leave' }];
+    if (tilt === 'W') return back(s);
     if (s.screen === 'NOW_PLAYING') return s.queue ? [{ type: 'show-queue' }] : [];
     return M.trackOn(s) ? [{ type: 'open-now-playing' }] : [];
 }
@@ -88,9 +92,18 @@ function listPage(s, knob, tilt, press) {
     if (press) return count ? L.rowActs(s, cur.sel) : [];
     // search's results: the kinds are over them, the keys to their left
     const found = P.searchZone(s) === 'results';
-    if (tilt === 'N') return found ? [{ type: 'search-zone', zone: 'kinds' }] : toTabs(s);
+    if (tilt === 'N') return found ? [{ type: 'search-zone', zone: 'kinds' }] : M.canShuffle(s) ? [{ type: 'focus', area: 'shuffle' }] : toTabs(s);
     if (tilt === 'S') return toBar;
     if (tilt === 'W' && found) return [{ type: 'search-zone', zone: 'keys' }];
+    return sideways(s, tilt);
+}
+
+/** a track list's Shuffle button, over its rows */
+function shufflePlace(s, knob, tilt, press) {
+    if (knob) return [];
+    if (press) return L.shuffleActs(s);
+    if (tilt === 'N') return toTabs(s);
+    if (tilt === 'S') return [{ type: 'focus', area: 'page' }];
     return sideways(s, tilt);
 }
 
@@ -231,7 +244,7 @@ function tapInput(s, info, p) {
 }
 
 /**
- * a row's menu (F3's Play next and F6's Radio, rowmenu.js): a finger held on a row (p: that row selected first), or
+ * a row's menu (rowmenu.js): a finger held on a row (p: that row selected first), or
  * the knob's long press on the row it is on (p null; null back: not a row with a menu, the press it was)
  */
 function holdInput(s, info, p) {
@@ -261,6 +274,7 @@ function input(s, info, ev) {
         case 'tabs': return tabPlace(s, knob, tilt, press, info);
         case 'buttons': return buttonsPlace(s, knob, tilt, press);
         case 'queue': return queuePlace(s, knob, tilt, press);
+        case 'shuffle': return shufflePlace(s, knob, tilt, press);
         case 'menu': return menuPlace(s, knob, tilt, press);
         case 'progress': return progressPlace(s, knob, tilt, press, info);
         case 'scale': return scalePlace(s, knob, tilt, press);
@@ -272,4 +286,4 @@ function input(s, info, ev) {
     }
 }
 
-module.exports = { input: input, hitAt: hitAt, area: P.area, BAR: P.BAR };
+module.exports = { input: input, back: back, hitAt: hitAt, area: P.area, BAR: P.BAR };

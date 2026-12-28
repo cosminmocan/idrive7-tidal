@@ -20,7 +20,7 @@
  *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null; queueList: the same
  *           for the queue view's rows, queueview.js; rowMenu: a row's menu's plate, rowmenu.js)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
- *           'choice:0', 'progress', 'np-scale'; on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
+ *           'choice:0', 'progress', 'np-scale', 'shuffle'; on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
  *           there); barFocus: the controller is on now playing's progress line
  *   defaultAct(state, info)      what a press on the page's focused choice does
  *   palette(theme)               the colours drawn, all from the theme: text, dim, focus (theme.sel), plate, warn, off
@@ -112,6 +112,14 @@ const ICON = {
         cv.strokeRoundRect(x - s * 0.5, y - s * 0.36, s, s * 0.72, s * 0.12, 2.2, c);
         cv.quad([[x - s * 0.12, y - s * 0.18], [x + s * 0.2, y], [x + s * 0.2, y], [x - s * 0.12, y + s * 0.18]], c);
     },
+    /** an artist: a head over shoulders */
+    person(cv, x, y, s, c) {
+        cv.arc(x, y - s * 0.2, s * 0.2, s * 0.2 + 2.4, 0, 360, c);
+        const pts = [];
+        for (let i = 0; i <= 16; i++) { const a = Math.PI * i / 16; pts.push([x - Math.cos(a) * s * 0.42, y + s * 0.46 - Math.sin(a) * s * 0.32]); }
+        cv.stroke(pts, 2.4, c);
+    },
+    play(cv, x, y, s, c) { cv.quad([[x - s * 0.28, y - s * 0.4], [x + s * 0.42, y], [x + s * 0.42, y], [x - s * 0.28, y + s * 0.4]], c); },
     /* now playing's button row (Q5, npbuttons.js) */
     heartFilled(cv, x, y, s, c) {
         const k = s / 24, pts = [];
@@ -159,6 +167,13 @@ const ICON = {
         cv.line(x - s * 0.48, y + s * 0.04, x + s * 0.48, y + s * 0.04, 2.6, c);
         cv.line(x - s * 0.48, y + s * 0.32, x + s * 0.48, y + s * 0.32, 2.6, c);
     },
+    /** the queue's end: the play mark before the last line */
+    queueLast(cv, x, y, s, c) {
+        cv.line(x - s * 0.48, y - s * 0.32, x + s * 0.48, y - s * 0.32, 2.6, c);
+        cv.line(x - s * 0.48, y - s * 0.04, x + s * 0.48, y - s * 0.04, 2.6, c);
+        cv.quad([[x - s * 0.48, y + s * 0.12], [x - s * 0.22, y + s * 0.26], [x - s * 0.22, y + s * 0.26], [x - s * 0.48, y + s * 0.4]], c);
+        cv.line(x - s * 0.08, y + s * 0.26, x + s * 0.48, y + s * 0.26, 2.6, c);
+    },
     space(cv, x, y, s, c) { cv.stroke([[x - s * 0.4, y - s * 0.02], [x - s * 0.4, y + s * 0.22], [x + s * 0.4, y + s * 0.22], [x + s * 0.4, y - s * 0.02]], 2.4, c); },
     none() {},
 };
@@ -181,15 +196,27 @@ function cover(c, coverId, x, y, size, small) {
     return 'placeholder';
 }
 
-/** the caption line: the list's name (or a message, in the warning colour) and, on the right, where one is */
-function caption(c, left, right) {
-    const x = LAY.x, y = LAY.capY;
+/** the caption line: the list's name (or a message, in the warning colour) and, on the right, where one is; button: a
+ *  track list's Shuffle at its right end */
+function caption(c, left, right, button) {
+    const x = LAY.x, y = LAY.capY, bw = button ? shuffleButton(c) + 20 : 0;
     if (messageOn(c)) {
         ICON.warn(c.cv, x + 22, y - 9, 26, c.p.warn);
-        txt(c, I.t(c.s.message), x + 48, y, 24, c.p.warn, { w: right ? 1100 : 1400 });
-    } else if (left) txt(c, left, x + 8, y, 24, c.p.dim, { w: right ? 1000 : 1400 });
-    if (right) txt(c, right, x + LAY.w - 8, y, 22, c.p.dim, { align: 'right' });
+        txt(c, I.t(c.s.message), x + 48, y, 24, c.p.warn, { w: (right ? 1100 : 1400) - bw });
+    } else if (left) txt(c, left, x + 8, y, 24, c.p.dim, { w: (right ? 1000 : 1400) - bw });
+    if (right) txt(c, right, x + LAY.w - 8 - bw, y, 22, c.p.dim, { align: 'right' });
     c.cv.fillRect(x, LAY.y0 - 6, LAY.w, 1, c.p.line);
+}
+/** a track list's Shuffle button, between the kit's header and the first row; returns its width */
+function shuffleButton(c) {
+    const s = c.s, label = I.t('Shuffle'), h = 42, y = 41, w = Math.round(c.cv.textWidth(T.clean(label), 23, { literal: true })) + 76, x = LAY.x + LAY.w - w;
+    if (P.area(s) === 'shuffle') focusPlate(c, 'shuffle', x, y, w, h, h / 2);
+    else { c.cv.roundRect(x, y, w, h, h / 2, c.p.tile); c.cv.strokeRoundRect(x, y, w, h, h / 2, 1.5, c.p.line); }
+    ICON.shuffle(c.cv, x + 32, y + h / 2, 24, c.p.text);
+    txt(c, label, x + 54, y + 29, 23, c.p.text);
+    // (the target reaches a little further than the drawn button; with a row's menu open a tap only closes that)
+    target(c, { x: x - 24, y: 38, w: w + 24, h: LAY.y0 - 38, key: 'shuffle', act: s.rowMenu ? { type: 'row-menu-close' } : L.shuffleActs(s)[0] }, h / 2);
+    return w;
 }
 function scrollBar(c, first, vis, total, y0, h) {
     if (total <= vis) return;
@@ -260,7 +287,7 @@ function drawLibrary(c) {
 
 function drawList(c) {
     drawListPage(c);
-    // a track or video row's menu over it (wave A: Play next, Radio)
+    // a row's menu over it (rowmenu.js)
     if (c.s.rowMenu) RM.draw(c, { txt: txt, target: target, focusPlate: focusPlate, icons: ICON, alpha: alpha, area: P.area });
 }
 function drawListPage(c) {
@@ -268,7 +295,7 @@ function drawListPage(c) {
     if (f.kind === 'search') return drawSearch(c, f);
     const total = typeof f.total === 'number' && f.total > f.items.length ? f.total : f.items.length;
     const where = f.items.length ? I.t('{0} of {1}', Math.min(f.sel, f.items.length - 1) + 1, total) : '';
-    caption(c, L.titleOf(f), [f.stale ? I.t('Not up to date (offline)') : '', where].filter(Boolean).join(DOT));
+    caption(c, L.titleOf(f), [f.stale ? I.t('Not up to date (offline)') : '', where].filter(Boolean).join(DOT), M.canShuffle(s));
     if (!f.items.length) {
         if (f.loading) centredNote(c, I.t('Loading...'), 250);
         else if (f.error) centredNote(c, I.t('Could not load this list ({0}).', f.error), 250);
@@ -375,7 +402,7 @@ function progressLine(c, x, by, w) {
  * Controls hidden (tidal.js: 4 s of playing without a touch): nothing but the picture, and the whole view is one
  * target that asks for them. Controls shown (v.overlay, or a seek under way): the title, the artists, the scale
  * button and the progress line on a band over the picture's bottom; black and picture are then drawn inside v.clip
- * (the kit leaves the HMI's back column see-through). The header and the bar's PREVIOUS / PAUSE / NEXT are the kit's.
+ * (the kit leaves the HMI's back column see-through). The header and the bar's BACK / PAUSE / HOME are the kit's.
  */
 function drawVideo(c) {
     const s = c.s, cv = c.cv, p = s.player, tr = p.track, v = c.ui.video;
@@ -446,8 +473,8 @@ function drawNowPlaying(c) {
         return undefined;
     }
     txt(c, tr.title, x, 188, 54, c.p.text, { font: 'light', w: w });
-    txt(c, L.joinArtists(tr.artists), x, 238, 32, c.p.text, { w: w });
-    if (tr.album && tr.album.title) txt(c, tr.album.title, x, 274, 25, c.p.dim, { w: w });
+    link(c, 'np-artist', L.joinArtists(tr.artists), x, 238, 32, c.p.text, w, L.artistOf(tr), 200, 46);
+    if (tr.album && tr.album.title) link(c, 'np-album', tr.album.title, x, 274, 25, c.p.dim, w, L.albumOf(tr), 246, 44);
     // a video without its picture: why (the software path, the setting while driving), where an album would be
     else if (c.ui.videoNote) { ICON.film(cv, x + 14, 266, 26, c.p.dim); txt(c, I.t(c.ui.videoNote), x + 40, 274, 22, c.p.dim, { w: w - 40 }); }
     // the progress line (the finger, the controller pushed up onto it, the wheel held: seek.js)
@@ -461,6 +488,14 @@ function drawNowPlaying(c) {
         txt(c, n.title + (by2 ? DOT + by2 : ''), nx + nw, ny, 22, alpha(c.p.text, 0.8), { w: w - 238 - nw });
     }
     return undefined;
+}
+
+/** a line of now playing that a tap opens (the artist, the album): an arrow after it, its target from ty, th high */
+function link(c, key, s, x, y, size, color, w, act, ty, th) {
+    const used = txt(c, s, x, y, size, color, { w: act ? w - 40 : w });
+    if (!act) return;
+    ICON.chevron(c.cv, x + used + 20, y - size * 0.32, size * 0.7, c.p.dim);
+    target(c, { x: x - 12, y: ty, w: Math.max(200, used + 52), h: th, key: key, act: act }, 10);
 }
 
 const NP_LINE_Y = 318;

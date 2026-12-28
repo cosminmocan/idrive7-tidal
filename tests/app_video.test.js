@@ -104,14 +104,14 @@ test('play: `kinds` go with the ids whenever the list holds videos; a list of tr
 test('My music: a "Videos" row (favorites kind:videos) among the lists; "Now playing" stays the last row', () => {
     const s = M.reduce(M.initial(), status());
     const labels = L.rows(s).map((r) => r.label);
-    assert.deepStrictEqual(labels, ['Favourite tracks', 'Favourite albums', 'Playlists', 'Mixes', 'Videos', 'Search']);
-    const act = L.rowActs(s, 4)[0];
+    assert.deepStrictEqual(labels, ['Favourite tracks', 'Favourite albums', 'Favourite artists', 'Playlists', 'Mixes', 'Search', 'Videos']);
+    const act = L.rowActs(s, 6)[0];
     assert.strictEqual(act.type, 'open-list');
     assert.deepStrictEqual(act.source, { cmd: 'favorites', params: { kind: 'videos' } });
     assert.strictEqual(act.kind, 'tracks', 'its rows play as a track list does');
     const on = M.reduce(s, status(playing(TRACK)));
     assert.strictEqual(L.rows(on).pop().label, 'Now playing');
-    const cv = drawn(s).cv;
+    const cv = drawn(M.reduce(s, { type: 'cursor', sel: 6, top: 1 })).cv;
     assert.ok(cv.has('Videos'), cv.all());
 });
 
@@ -262,7 +262,7 @@ test('app: My music > Videos asks for favorites kind:videos; choosing a video pl
     const { ctx, app } = start(sock);
     try {
         await waitFor(() => app.state().screen === 'LIBRARY', 3000, 'LIBRARY');
-        app.act({ type: 'row', index: 4 });
+        app.act({ type: 'row', index: 6 });
         await waitFor(() => app.state().screen === 'LIST' && M.top(app.state()).items.length === 1, 3000, 'the videos');
         const fav = svc.requests.filter((r) => r.cmd === 'favorites').pop();
         assert.strictEqual(fav.kind, 'videos');

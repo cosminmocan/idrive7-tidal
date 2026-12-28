@@ -48,7 +48,7 @@ function coverPixels() {
 /* ---------- fixed data ---------- */
 const track = (i, o) => Object.assign({ id: 5000 + i, title: 'Track number ' + (i + 1), artists: ['Artist ' + (i % 7 + 1)], album: { id: 77, title: 'Album' }, coverId: null, duration: 150 + (i * 37) % 200, streamReady: true, explicit: false }, o || {});
 const TRACKS = [
-    track(0, { title: 'One More Time', artists: ['Daft Punk'], album: { id: 17927863, title: 'Discovery' }, coverId: COVER_ID, duration: 320 }),
+    track(0, { title: 'One More Time', artists: ['Daft Punk'], artistId: 8847, album: { id: 17927863, title: 'Discovery' }, coverId: COVER_ID, duration: 320 }),
     track(1, { title: 'Știrile de azi (ediția de seară)', artists: ['Ana Blandiană', 'Grigore Vieru'], duration: 241 }),
     track(2, { title: 'Ein sehr, sehr langer Titel, der niemals in eine Zeile passt, weil er immer weiter und weiter geht und nicht aufhört', artists: ['Die Ärzte'], duration: 199 }),
     track(3, { title: 'Not streamable here', artists: ['Somebody'], streamReady: false, duration: 180 }),
@@ -104,10 +104,10 @@ const LYRICS_PLAIN = { trackId: TRACKS[0].id, status: 'ready', lines: null, prov
         'hold the wheel and sing it loud, every mile a little song, and the radio plays on and on until the morning comes\n\nTurn the key and leave the town\nWe drive along the open road' };
 function from(events) { return events.reduce((s, e) => M.reduce(s, e), M.initial()); }
 /** My music's lists have their own keys (listview.js LIBRARY); an album's title is TIDAL's */
-const KEYS = { 'Favourite tracks': 'fav-tracks', 'Favourite albums': 'fav-albums', Playlists: 'playlists', Mixes: 'mixes', Videos: 'fav-videos' };
+const KEYS = { 'Favourite tracks': 'fav-tracks', 'Favourite albums': 'fav-albums', 'Favourite artists': 'fav-artists', Playlists: 'playlists', Mixes: 'mixes', Videos: 'fav-videos' };
 const listKey = (title) => KEYS[title || 'Favourite tracks'] || 'k';
 function list(kind, items, extra) {
-    return [status(), { type: 'open-list', key: listKey(extra && extra.title), title: extra && extra.title || 'Favourite tracks', kind: kind, source: { cmd: extra && extra.cmd || 'favorites', params: { kind: 'tracks' } } },
+    return [status(), { type: 'open-list', key: listKey(extra && extra.title), title: extra && extra.title || 'Favourite tracks', kind: kind, source: { cmd: extra && extra.cmd || 'favorites', params: { kind: extra && extra.of || 'tracks' } } },
         { type: 'list-loaded', key: listKey(extra && extra.title), offset: 0, total: extra && extra.total != null ? extra.total : items.length, items: items, stale: !!(extra && extra.stale) }];
 }
 /** search: the text typed key by key (the controller left on key `at`), and its results of a kind loaded */
@@ -138,7 +138,7 @@ function cases() {
         ['login-pending-restart', [status({ login: 'login-pending', loginPending: { url: 'https://link.tidal.com/KLMNO', userCode: 'KLMNO', expiresAt: NOW + 150000 } })], {}],
         ['login-failed', [status({ login: 'logged-out' }), { type: 'login-requested' }, { type: 'login-failed', code: 'tidal-error' }], {}],
         ['library', [status()], {}],
-        ['library-playing', [status({ player: player('playing') }), { type: 'cursor', sel: 6, top: 1 }], {}],
+        ['library-playing', [status({ player: player('playing') }), { type: 'cursor', sel: 7, top: 2 }], {}],
         ['library-offline', [status({ online: false }), { type: 'open-library' }], {}],
         ['list-loading', [status(), { type: 'open-list', key: 'playlists', title: 'Playlists', kind: 'playlists', source: { cmd: 'playlists', params: {} } }], {}],
         ['list-empty', list('tracks', [], { title: 'Favourite tracks' }), {}],
@@ -149,9 +149,13 @@ function cases() {
         ['list-tracks-bar-focus', list('tracks', TRACKS).concat(knob(2), [{ type: 'focus', area: 'bar' }]), {}],
         ['list-tracks-tabs-focus', list('tracks', TRACKS).concat(knob(2), [{ type: 'focus', area: 'tabs', tab: 1 }]), {}],
         ['list-tracks-stale', list('tracks', TRACKS, { stale: true }), {}],
-        // wave A: a track row's menu (a finger held on the row, or the knob's long press): Play next, Radio
+        // the Shuffle button in the caption, the controller on it
+        ['list-tracks-shuffle-focus', list('tracks', TRACKS, { total: 120 }).concat(knob(2), [{ type: 'focus', area: 'shuffle' }]), { thumb: true }],
+        // a row's menu (a finger held on the row, or the knob's long press): a track's six items, an album's
         ['list-tracks-row-menu', list('tracks', TRACKS, { total: 120 }).concat([status({ player: player('playing') }), played(TRACKS)], knob(2),
-            [{ type: 'row-menu', row: 2, items: ['next', 'radio'] }]), { thumb: true }],
+            [{ type: 'row-menu', row: 2, items: ['next', 'last', 'radio', 'album', 'artist', 'favorite'] }]), { thumb: true }],
+        ['list-albums-row-menu', list('albums', ALBUMS, { title: 'Favourite albums', of: 'albums' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'artist', 'favorite'] }, { type: 'row-menu-cursor', sel: 1 }]), { thumb: true }],
+        ['list-artists', list('artists', ARTISTS, { title: 'Favourite artists', of: 'artists' }).concat(knob(1)), { thumb: true }],
         ['list-albums', list('albums', ALBUMS, { title: 'Favourite albums' }).concat(knob(1)), { thumb: true }],
         ['list-playlists', list('playlists', PLAYLISTS, { title: 'Playlists', cmd: 'playlists' }).concat(knob(1)), {}],
         ['list-mixes', list('mixes', MIXES, { title: 'Mixes', cmd: 'mixes' }), {}],

@@ -1,5 +1,10 @@
 # An interface like BMW's own apps: the proposal (U1, step 1)
 
+> **Changed since (2026-12-29, the owner):** the bar is **BACK, PLAY / PAUSE, HOME** on every screen; next and previous
+> are the steering wheel's. The HMI's left arrow only puts the app away. The rules in force are in the last section,
+> "Back, Home and the row menus"; where the sections before it name PREVIOUS / NEXT or the back arrow trial, they
+> are the history.
+
 The owner, after the first install: "the app feels very homebrew, the design of it is a bit counter intuitive; could
 its interface resemble the original iDrive 7 apps more?"
 
@@ -382,3 +387,33 @@ other two the app draws the frame and the row, and `tools/ui-mock.js` sketches t
 | The views | Lyrics and Queue open in place of the title and the progress line; the cover, the row and the bar stay; the button of the view open is lit; pressed again (or push left) it closes |
 | Moved to make room | The title, artist and album 4 to 12 px higher, the progress line from 372 to 318, "Next" now on the times' line between them; a video's note ("Video picture needs the GPU renderer") where an album would be. Over a video's picture (V2) there is no row: its overlay stays as it is |
 | While driving | The row and both views work while driving (the owner's rule for this app) |
+
+## Back, Home and the row menus (2026-12-29)
+
+The owner: "we don't need previous / next buttons, as we can do that from the steering wheel and the left toggle; we do
+need a back button, a pause button and a home button. The left arrow would simply minimise the app."
+
+| | Rule |
+|---|---|
+| The bar | **BACK, PLAY / PAUSE, HOME**, the same on every screen (`BTN_BACK`, `BTN_PLAY`, `BTN_LIBRARY`; the kit draws it, `kit/runtime` is unchanged) |
+| BACK | One level up, exactly as the controller pushed left (`nav.js` back); on My music it leaves the app |
+| HOME | My music, on its first row, from anywhere; the lists opened are closed, the music plays on. The LIBRARY tab differs: it goes back to where the library was left |
+| The HMI's left arrow | Puts the app away: the music goes on, and the app opens again where it was. The trial that turned it into "one level up" (`hmiback.js` and its setting) is removed |
+| Next, previous | The steering wheel (short: skip, long: wind). In the queue view a press on a row jumps to it |
+| Shuffle | A button at the right end of a track list's caption, shown when the list has something to play. Push up from the rows: the button; again: the tabs. It loads the whole list (1000 at most) and plays it shuffled from a random track |
+| A row's menu | Opened by a finger held on the row or the controller's long press. A track or video: Play next, Add to queue, Radio (tracks), Go to album, Go to artist, Add to / Remove from favourites. An album, playlist, mix, artist: Play, Shuffle, Go to artist (albums), the favourites (albums, artists). Only what that row can do is offered; a list's own album or artist is left out. Rows of 70, never under the kit's header (`rowmenu.js` TOP) |
+| My music | Favourite tracks, albums, artists, Playlists, Mixes, Search; below them Videos, and Now playing while a track is loaded |
+| Now playing | A tap on the artist or the album opens it (a small arrow shows it can); back returns to now playing |
+
+Not wanted (the owner): an artist page, TIDAL's own home page.
+
+### Car check (what only the car can show)
+
+| # | Do | Expected |
+|---|---|---|
+| 1 | The bar | BACK, PAUSE, HOME; each acts, from the controller and by touch |
+| 2 | In a playlist tap the car's left arrow, open TIDAL again | The app was put away, the music played on, the playlist is shown again |
+| 3 | Hold a track with a finger, then the controller on another | The menu; all six items readable, none under the header |
+| 4 | Shuffle on a long list, by touch | Hit at the first try; "Loading...", then a random track; the wheel's next stays in that list |
+| 5 | Add an album and an artist to the favourites, then remove them | TIDAL's phone app shows the same. "Can't change favourites": the QR login may not write; send a QR log |
+| 6 | Now playing: tap the artist, then BACK | The artist's tracks, then now playing |

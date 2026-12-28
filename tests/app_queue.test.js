@@ -178,20 +178,22 @@ test('Play next acts: a track row -> playNext {itemId}, a video row -> kind vide
 });
 
 // (wave A: the hold opens the row's menu, rowmenu.js, where Play next is the first item: tests/app_rowmenu.test.js)
-test('nav: a finger held on a track row selects it and opens its menu (Play next first); held on an album row: nothing; the knob\'s long press too', () => {
+test('nav: a finger held on a track row selects it and opens its menu (Play next first); held on an album row: that row\'s; the knob\'s long press too', () => {
     const s = list([TRACK, VIDEO, TRACK]);
     const d = drawn(s);
     const r = d.info.hits.filter((h) => h.row === 1)[0];
     assert.deepStrictEqual(N.input(s, d.info, { hold: { x: r.x + 300, y: r.y + 20 } }),
-        [{ type: 'cursor', sel: 1, top: 0 }, { type: 'row-menu', row: 1, items: ['next'] }]);
+        [{ type: 'cursor', sel: 1, top: 0 }, { type: 'row-menu', row: 1, items: ['next', 'last', 'favorite'] }]);
     const al = list([ALBUM], 'albums'), da = drawn(al), ra = da.info.hits.filter((h) => h.row === 0)[0];
-    assert.deepStrictEqual(N.input(al, da.info, { hold: { x: ra.x + 300, y: ra.y + 20 } }), []);
+    assert.deepStrictEqual(N.input(al, da.info, { hold: { x: ra.x + 300, y: ra.y + 20 } }).map((a) => a.type), ['cursor', 'row-menu']);
     const on2 = ev(s, { type: 'cursor', sel: 2, top: 0 });
-    assert.deepStrictEqual(N.input(on2, null, { hold: true }), [{ type: 'row-menu', row: 2, items: ['next', 'radio'] }]);
+    assert.deepStrictEqual(N.input(on2, null, { hold: true }), [{ type: 'row-menu', row: 2, items: ['next', 'last', 'radio', 'album', 'artist', 'favorite'] }]);
     const m = ev(on2, N.input(on2, null, { hold: true })[0]);
     assert.deepStrictEqual(N.input(m, null, { press: true }), [{ type: 'row-menu-close' }, { type: 'play-next', itemId: TRACK.id, kind: 'track', title: TRACK.title }]);
     // elsewhere a long press is the press it was before
-    assert.deepStrictEqual(N.input(al, null, { hold: true }), N.input(al, null, { press: true }));
+    const lib = ev(s, { type: 'open-library' });
+    assert.strictEqual(lib.screen, 'LIBRARY');
+    assert.deepStrictEqual(N.input(lib, null, { hold: true }), N.input(lib, null, { press: true }));
 });
 
 test('ccu: the knob reported long-pressed at once (LANG_GEDRUECKT) is a hold; a short press that becomes long is only the press', () => {
