@@ -74,7 +74,7 @@ tidal.loginCancel()                       // stops a pending login: the next log
 tidal.logout()                            // -> Promise: session file and cover cache deleted; stops a pending login
 
 // lists: items are the objects of docs/PROTOCOL.md ("Objects"); total when TIDAL says
-tidal.favorites(kind, offset, limit)      // kind 'tracks' | 'albums' | 'videos' -> Promise<{ items, total }>
+tidal.favorites(kind, offset, limit)      // kind 'tracks' | 'albums' | 'artists' | 'videos' -> Promise<{ items, total }>
                                           //    (users/<id>/favorites/<kind>, newest first); 'videos': video items
                                           //    (kind: 'video'); another kind rejects with bad-request
 tidal.playlists(offset, limit)
@@ -117,8 +117,8 @@ Names fixed now so F1, F4, F5 and F6 can build in parallel; each task adds its o
 `tests/fakes/fake_tidal.js`, which already answers lyrics, radio and playbackinfo: docs/live-check-results.md, L5).
 
 ```js
-tidal.setFavorite(kind, id, on)           // F1. kind 'track' | 'video' -> Promise<true | false> (what it is now):
-                                          //    POST users/<uid>/favorites/<kind>s (trackIds / videoIds) or DELETE
+tidal.setFavorite(kind, id, on)           // F1. kind 'track' | 'video' | 'album' | 'artist' -> Promise<true | false> (what it is now):
+                                          //    POST users/<uid>/favorites/<kind>s (form trackIds / videoIds / albumId / artistId) or DELETE
                                           //    users/<uid>/favorites/<kind>s/<id>; 401 / 403: not-available
                                           //    (built: lib/tidal/favorite.js; a DELETE's 404 resolves false)
 tidal.isFavorite(kind, id)                // F1. -> Promise<boolean>: from the favourites' ids the module keeps (one

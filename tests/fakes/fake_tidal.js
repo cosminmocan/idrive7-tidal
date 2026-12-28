@@ -18,7 +18,8 @@
  *   POST users/<uid>/favorites/tracks|videos (form trackIds / videoIds, comma-separated; onArtifactNotFound FAIL: an
  *                                id not in the catalogue is a 404) adds them, newest first, to fake.data.favoriteTracks /
  *                                favoriteVideos; DELETE users/<uid>/favorites/tracks|videos/<id> takes one out (200 also
- *                                when it was not there). A refusal (the QR login not allowed to write): fake.fault({ method:
+ *                                when it was not there); albums (albumId, favoriteAlbums) and artists (artistId,
+ *                                favoriteArtists) the same. A refusal (the QR login not allowed to write): fake.fault({ method:
  *                                'POST', path: /favorites/, status: 403 }) (F1)
  *   fake.lyrics[trackId] = <answer or {status, body}>     // tracks/<id>/lyrics (else 404)
  *   fake.radio[trackId] = [trackIds] or {status, body}     // tracks/<id>/radio, paged (else 404)
@@ -104,6 +105,7 @@ function createFakeTidal(o) {
 
     const trackById = (id) => fake.data.tracks.filter((t) => t && t.id === Number(id))[0];
     const albumById = (id) => fake.data.albums.filter((a) => a && a.id === Number(id))[0];
+    const artistById = (id) => (fake.data.artists || []).filter((a) => a && a.id === Number(id))[0];
     const videoById = (id) => (fake.data.videos || []).filter((v) => v && v.id === Number(id))[0];
     /** [{ type, id }] -> the objects, each with its type as TIDAL's mixed lists give it */
     const media = (list) => (list || []).map((x) => ({ type: x.type, item: x.type === 'video' ? videoById(x.id) : trackById(x.id) })).filter((x) => x.item);
@@ -174,9 +176,10 @@ function createFakeTidal(o) {
     /** F1: a favourite added (POST, tidalapi user.py Favorites.add_track / add_video) or taken out (DELETE remove_*) */
     function favoriteWrite(req, res, sub, form) {
         const d = fake.data;
-        const FIELD = { tracks: ['trackIds', 'favoriteTracks', trackById], videos: ['videoIds', 'favoriteVideos', videoById] };
+        const FIELD = { tracks: ['trackIds', 'favoriteTracks', trackById], videos: ['videoIds', 'favoriteVideos', videoById],
+            albums: ['albumId', 'favoriteAlbums', albumById], artists: ['artistId', 'favoriteArtists', artistById] };
         let mm;
-        if (req.method === 'POST' && (mm = /^favorites\/(tracks|videos)$/.exec(sub))) {
+        if (req.method === 'POST' && (mm = /^favorites\/(tracks|videos|albums|artists)$/.exec(sub))) {
             const f = FIELD[mm[1]];
             const ids = String(form[f[0]] || '').split(',').filter(Boolean).map(Number);
             if (!ids.length || ids.some((x) => !(x > 0))) return apiError(res, 400, 1002, f[0] + ' is missing');
@@ -185,7 +188,7 @@ function createFakeTidal(o) {
             d[f[1]] = ids.slice().reverse().concat(list);
             return send(res, 200, '');
         }
-        if (req.method === 'DELETE' && (mm = /^favorites\/(tracks|videos)\/(\d+)$/.exec(sub))) {
+        if (req.method === 'DELETE' && (mm = /^favorites\/(tracks|videos|albums|artists)\/(\d+)$/.exec(sub))) {
             const f = FIELD[mm[1]];
             d[f[1]] = (d[f[1]] || []).filter((x) => x !== Number(mm[2]));
             return send(res, 200, '');
@@ -210,6 +213,7 @@ function createFakeTidal(o) {
             if (req.method === 'POST' || req.method === 'DELETE') return favoriteWrite(req, res, mm[2], form || {});
             if (mm[2] === 'favorites/tracks') return paged(res, q, (d.favoriteTracksItems || tracks(d.favoriteTracks)).map((t, i) => ({ created: '2024-01-0' + ((i % 9) + 1) + 'T00:00:00.000+0000', item: t })));
             if (mm[2] === 'favorites/videos') return paged(res, q, (d.favoriteVideos || []).map(videoById).filter(Boolean).map((v) => ({ created: '2024-01-01T00:00:00.000+0000', item: v })));
+            if (mm[2] === 'favorites/artists') return paged(res, q, (d.favoriteArtists || []).map(artistById).filter(Boolean).map((a) => ({ created: '2024-01-01T00:00:00.000+0000', item: a })));
             if (mm[2] === 'favorites/albums') return paged(res, q, d.favoriteAlbums.map(albumById).filter(Boolean).map((a) => ({ created: '2024-01-01T00:00:00.000+0000', item: a })));
             if (mm[2] === 'playlistsAndFavoritePlaylists') {
                 return paged(res, Object.assign({}, q, { limit: Math.min(50, Number(q.limit) || 0) }),

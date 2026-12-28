@@ -379,6 +379,22 @@ test('F2+F3: playNext with shuffle on goes right after the item playing; shuffle
     } finally { await r.pb.close(); }
 });
 
+test('playLast with shuffle on: last in the play order, and last in the made order once shuffle is off', async () => {
+    const r = rig();
+    try {
+        r.pb.play(TEN, 0);
+        r.pb.mode({ shuffle: true });
+        r.pb.next(); r.pb.next();
+        const x = playing(r.pb);
+        assert.strictEqual(r.pb.playLast(99, 'track'), 11);
+        assert.strictEqual(r.pb.playLast(98, 'video'), 12);
+        assert.deepStrictEqual([order(r.pb).slice(10), r.pb.playOrder().index, playing(r.pb)], [[99, 98], 2, x]);
+        r.pb.mode({ shuffle: false });
+        assert.deepStrictEqual(order(r.pb), TEN.concat([99, 98]));
+        assert.strictEqual(playing(r.pb), x);
+    } finally { await r.pb.close(); }
+});
+
 test('F2+F3: jump starts at once (no skip wait) and goes into the history: prev comes back to the item left', async () => {
     const r = rig();
     try {

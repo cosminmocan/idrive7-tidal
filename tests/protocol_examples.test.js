@@ -290,15 +290,29 @@ test('Q5: the seven new commands are in the contract, each with a valid sample r
     assert.deepStrictEqual(P.REPEAT_MODES, ['off', 'all', 'one']);
 });
 
-test('Q5 favorite: {kind track|video, itemId, on}; the answer says what it is now; anything else is refused', () => {
+test('Q5 favorite: {kind track|video|album|artist, itemId, on}; the answer says what it is now; anything else is refused', () => {
     assert.deepStrictEqual(req('favorite', { kind: 'track', itemId: 17927864, on: true }), []);
     assert.deepStrictEqual(req('favorite', { kind: 'video', itemId: 143792065, on: false }), []);
-    [{ itemId: 5, on: true }, { kind: 'album', itemId: 5, on: true }, { kind: 'track', on: true }, { kind: 'track', itemId: 0, on: true },
-        { kind: 'track', itemId: '5', on: true }, { kind: 'track', itemId: 5 }, { kind: 'track', itemId: 5, on: 'yes' }]
+    ['album', 'artist'].forEach((k) => assert.deepStrictEqual(req('favorite', { kind: k, itemId: 5, on: true }), []));
+    assert.deepStrictEqual(req('favorite', { kind: 'track', itemId: 5 }), [], 'contract 6: only read');
+    [{ itemId: 5, on: true }, { kind: 'mix', itemId: 5, on: true }, { kind: 'track', on: true }, { kind: 'track', itemId: 0, on: true },
+        { kind: 'track', itemId: '5', on: true }, { kind: 'track', itemId: 5, on: 'yes' }]
         .forEach((p) => assert.ok(req('favorite', p).length > 0, JSON.stringify(p)));
     assert.deepStrictEqual(okAns('favorite', { favorite: true }), []);
     assert.ok(okAns('favorite', {}).length > 0, 'favorite is required in the answer');
     assert.ok(okAns('favorite', { favorite: null }).length > 0, 'the answer knows: true or false');
+});
+
+test('contract 6: playLast, favourite artists, artistId on tracks and albums', () => {
+    assert.ok(P.COMMANDS.indexOf('playLast') >= 0);
+    assert.deepStrictEqual(req('playLast', { itemId: 5, kind: 'video' }), []);
+    assert.ok(req('playLast', {}).length > 0);
+    assert.deepStrictEqual(okAns('playLast', { queueLength: 3 }), []);
+    assert.deepStrictEqual(req('favorites', { kind: 'artists' }), []);
+    const list = (it) => okAns('favorites', { total: 1, offset: 0, items: [it] });
+    assert.deepStrictEqual(list({ id: 8847, name: 'Daft Punk', coverId: null }), []);
+    assert.deepStrictEqual(list(Object.assign({}, S3_TRACK, { artistId: 8847 })), []);
+    assert.ok(list(Object.assign({}, S3_TRACK, { artistId: 'x' })).length > 0);
 });
 
 test('Q5 status.player.favorite: true, false, null (not known) or absent (a service before contract 5)', () => {

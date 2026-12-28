@@ -57,13 +57,13 @@ const NET_UID = 13150;    // component.json "uids": the only uid of this tool mg
 
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
     'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'mode', 'log', 'exit',
-    'queue', 'jump', 'playNext', 'radio',
+    'queue', 'jump', 'playNext', 'playLast', 'radio',
     'favorite', 'lyrics'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
 const KINDS = ['track', 'video'];
-const FAVORITE_KINDS = ['tracks', 'albums', 'videos'];
+const FAVORITE_KINDS = ['tracks', 'albums', 'artists', 'videos'];
 const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const { REPEATS } = require('./playback');
@@ -79,6 +79,8 @@ const ID_TEXT = /^[A-Za-z0-9_-]{1,64}$/;
 function paging(r) {
     return (r.offset === undefined || (isInt(r.offset) && r.offset >= 0)) && (r.limit === undefined || (isInt(r.limit) && r.limit >= 1 && r.limit <= 100));
 }
+/** an item for the queue (playNext, playLast) */
+function queueItem(r) { return isInt(r.itemId) && r.itemId >= 1 && (r.kind === undefined || KINDS.indexOf(r.kind) >= 0); }
 const PARAMS = {
     favorites: (r) => FAVORITE_KINDS.indexOf(r.kind) >= 0 && paging(r),
     playlists: paging,
@@ -101,7 +103,8 @@ const PARAMS = {
     // contract 5 (F3): the queue
     queue: paging,
     jump: (r) => isInt(r.index) && r.index >= 0 && r.index < 1000,
-    playNext: (r) => isInt(r.itemId) && r.itemId >= 1 && (r.kind === undefined || KINDS.indexOf(r.kind) >= 0),
+    playNext: queueItem,
+    playLast: queueItem,   // contract 6
     favorite: validFavorite,
 };
 /** the request's id (or null), and whether it is a valid request */
@@ -357,6 +360,13 @@ function createService(opts) {
             if (e.pending) cache.delete(key); else e.at = -Infinity;
         });
     }
+    /** playNext and playLast: the item is there (TIDAL asked once for one not seen), then put(id, kind) */
+    function enqueue(r, put) {
+        needLogin();
+        const kind = r.kind || 'track';
+        return QI.confirm(r.itemId, kind, { known: (id, k) => tracks.get(keyOf(k, id)), lookUp: (id, k) => tidal[k](id), remember: remember })
+            .then(() => ({ queueLength: put(r.itemId, kind) }));
+    }
     const handlers = {
         status: () => ({ state: status() }),
         // a login-start while one is pending (or being started) answers that one
@@ -419,12 +429,9 @@ function createService(opts) {
         // it, an item put right after the one playing (looked up once when the service has not seen it: not-found)
         queue: (r) => QI.answer(pb.page(r.offset || 0, r.limit || 50), (id, kind) => tracks.get(keyOf(kind, id)) || null),
         jump: (r) => { needLogin(); if (!pb.jump(r.index)) throw codeError('bad-request', 'no item ' + r.index + ' in the queue'); return {}; },
-        playNext: (r) => {
-            needLogin();
-            const kind = r.kind || 'track';
-            return QI.confirm(r.itemId, kind, { known: (id, k) => tracks.get(keyOf(k, id)), lookUp: (id, k) => tidal[k](id), remember: remember })
-                .then(() => ({ queueLength: pb.playNext(r.itemId, kind) }));
-        },
+        playNext: (r) => enqueue(r, pb.playNext),
+        // contract 6: the same at the queue's end
+        playLast: (r) => enqueue(r, pb.playLast),
         lyrics: require('./lyrics').createLyricsCommand({ tidal: tidal, needLogin: needLogin }),   // F5: lyrics.js, its own cache
         exit: () => { log('exit: asked by the app'); setTimeout(() => stop(0), 50); return {}; },
         favorite: (r) => fav.command(r),

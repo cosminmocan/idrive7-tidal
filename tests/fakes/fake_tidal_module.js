@@ -4,7 +4,7 @@
  *
  *   createFakeTidal(cfg)(opts)   a createTidal: (opts { netx, sessionFile, coverDir }) -> the tidal module's object.
  *                                cfg (the test's knobs, may be changed while the test runs):
- *                                  library: { favorites: { tracks: [], albums: [], videos: [] }, playlists: [], playlist: { <uuid>: [] },
+ *                                  library: { favorites: { tracks: [], albums: [], artists: [], videos: [] }, playlists: [], playlist: { <uuid>: [] },
  *                                             album: { <id>: [] }, mixes: [], mix: { <id>: [] }, search: [] (tracks) or { <kind>: [] },
  *                                             artist: { <id>: [] } (an artist's tracks),
  *                                             tracks: { <id>: track } (what track(id) finds), videos: { <id>: video } (video(id)),
@@ -117,12 +117,13 @@ function createFakeTidal(cfg) {
             // F1: the account's favourites, as the real module changes and reads them
             setFavorite: (kind, id, on) => call('setFavorite', [kind, id, on], () => {
                 needLogin(); needNet();
-                if (kind !== 'track' && kind !== 'video') throw err('bad-request');
+                if (['track', 'video', 'album', 'artist'].indexOf(kind) < 0) throw err('bad-request');
                 const favs = cfg.library = cfg.library || {};
                 favs.favorites = favs.favorites || {};
                 const k = kind + 's';
                 const list = (favs.favorites[k] || []).filter((x) => x.id !== id);
-                if (on) list.unshift((favs[k] || {})[id] || (kind === 'video' ? video(id) : track(id)));
+                if (on) list.unshift((favs[k] || {})[id] || (kind === 'video' ? video(id) : kind === 'album' ? { id: id, title: 'Album ' + id, artists: [], coverId: null, numberOfTracks: 1 }
+                    : kind === 'artist' ? { id: id, name: 'Artist ' + id, coverId: null } : track(id)));
                 return new Promise((r) => setTimeout(r, cfg.favoriteDelayMs || 0)).then(() => { favs.favorites[k] = list; return on; });
             }),
             isFavorite: (kind, id) => call('isFavorite', [kind, id], () => {

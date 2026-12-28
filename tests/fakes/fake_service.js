@@ -9,9 +9,9 @@
  *   svc.answer = (req) => answerObject | undefined   // optional override per request
  *   await svc.close();   // ends connections, removes the socket
  *
- * Contract 5 (Q5), simple behaviour for the app's tests: `play`, `jump`, `playNext` and `radio` set svc.queue
+ * Contracts 5 (Q5) and 6, simple behaviour for the app's tests: `play`, `jump`, `playNext`, `playLast` and `radio` set svc.queue
  * ({ items, index }: the play order) and status.player (playing the item, favorite from svc.favorites); `queue` pages
- * it; `favorite` keeps svc.favorites['track:<id>' | 'video:<id>']; `mode` sets svc.mode and status.player's shuffle
+ * it; `favorite` keeps svc.favorites['<kind>:<id>'] (without `on`: only read); `mode` sets svc.mode and status.player's shuffle
  * and repeat (no reordering); `lyrics` answers svc.lyrics[trackId] (TRACK: timed, LYRICS_PLAIN_ID: plain, else none);
  * `prefs` keeps normalize. Items it does not know are made up as the contract says ("Track <id>").
  */
@@ -22,8 +22,8 @@ const MAX_LINE = 64 * 1024;
 const P = require('./protocol');
 
 const TRACK = { id: 17927864, title: 'One More Time', artists: ['Daft Punk'], album: { id: 17927863, title: 'Discovery' },
-    coverId: '24f52ab0-e7d6-414d-a650-20a4c686aa57', duration: 320, streamReady: true, explicit: false };
-const ALBUM = { id: 17927863, title: 'Discovery', artists: ['Daft Punk'], coverId: TRACK.coverId, numberOfTracks: 14 };
+    coverId: '24f52ab0-e7d6-414d-a650-20a4c686aa57', duration: 320, streamReady: true, explicit: false, artistId: 8847 };
+const ALBUM = { id: 17927863, title: 'Discovery', artists: ['Daft Punk'], coverId: TRACK.coverId, numberOfTracks: 14, artistId: 8847 };
 const PLAYLIST = { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', title: 'Road trip', numberOfTracks: 42, coverId: null };
 const VIDEO = { kind: 'video', id: 143792065, title: 'Around the World', artists: ['Daft Punk'], album: null,
     coverId: 'a1b2c3d4-0000-4000-8000-000000000001', duration: 175, streamReady: true, explicit: false };
@@ -51,7 +51,7 @@ function defaultState() {
 }
 
 /* ---------- contract 5 ---------- */
-const itemKey = (kind, id) => (kind === 'video' ? 'video:' : 'track:') + id;
+const itemKey = (kind, id) => (kind || 'track') + ':' + id;
 /** the item as the contract's object: one the fake knows, else made up ("Track <id>") */
 function itemOf(id, kind) {
     const known = [TRACK, VIDEO].concat(RADIO).filter((t) => t.id === id && (t.kind || 'track') === (kind || 'track'))[0];
@@ -83,11 +83,11 @@ function contract5(svc, r, ok) {
             if (r.index >= q.items.length) return bad('past the queue\'s end');
             playAt(svc, r.index);
             return ok();
-        case 'playNext': {
+        case 'playNext': case 'playLast': {
             const it = itemOf(r.itemId, r.kind);
             if (!q.items.length) { svc.queue = { items: [it], index: 0 }; playAt(svc, 0); return ok({ queueLength: 1 }); }
             if (q.items.length >= 1000) return bad('the queue is full');
-            q.items.splice(q.index + 1, 0, it);
+            q.items.splice(r.cmd === 'playLast' ? q.items.length : q.index + 1, 0, it);
             svc.state.player = Object.assign({}, svc.state.player, { queueLength: q.items.length });
             return ok({ queueLength: q.items.length });
         }
@@ -97,6 +97,7 @@ function contract5(svc, r, ok) {
             return ok({ queueLength: svc.queue.items.length });
         case 'favorite': {
             const k = itemKey(r.kind, r.itemId);
+            if (r.on === undefined) return ok({ favorite: !!svc.favorites[k] });
             if (r.on) svc.favorites[k] = true; else delete svc.favorites[k];
             const t = svc.state.player.track;
             if (t && itemKey(t.kind, t.id) === k) svc.state.player = Object.assign({}, svc.state.player, { favorite: r.on });
@@ -128,7 +129,7 @@ function cannedAnswer(svc, r) {
             return ok({ url: svc.state.loginPending.url, userCode: 'ABCDE', expiresIn: 300 });
         case 'login-cancel': if (svc.state.login === 'login-pending') { svc.state.login = 'logged-out'; svc.state.loginPending = null; } return ok();
         case 'logout': svc.state.login = 'logged-out'; svc.state.loginPending = null; return ok();
-        case 'favorites': return items(r.kind === 'albums' ? [ALBUM] : r.kind === 'videos' ? [VIDEO] : [TRACK]);
+        case 'favorites': return items([({ albums: ALBUM, artists: ARTIST, videos: VIDEO })[r.kind] || TRACK]);
         case 'playlists': return items([PLAYLIST]);
         case 'mixes': return items([MIX]);
         case 'search': return items([({ albums: ALBUM, artists: ARTIST, playlists: PLAYLIST, videos: VIDEO })[r.kind] || TRACK]);
