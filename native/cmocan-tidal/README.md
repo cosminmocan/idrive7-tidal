@@ -59,10 +59,10 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   (F2's `insertAt`: with shuffle off later it stays after that item), and is kept in `queue.json`; an empty queue, or
   one played to its end, becomes that item and plays; a stopped queue gets it without starting. An item the service has
   not seen is looked up once (`not-found`); offline it goes in all the same.
-- **The children**: the client is started again when it dies, at most 5 times in 10 minutes (then
-  `status.children.client.gaveUp`); a new player starts only once the one before has ended (it holds the sound
+- **The children**: the client is started again when it dies, 5 times in 10 minutes at once, then every
+  2 minutes (`status.children.client.gaveUp` until it runs again); a new player starts only once the one before has ended (it holds the sound
   device). When the service ends, the player and the client are ended first (quit, SIGTERM, SIGKILL).
-- **Limits** (`systemd/cmocan-tidal.service`): `LimitCORE=1`, `MemoryLimit=160M`, `CPUQuota=100%`, `TasksMax=32`,
+- **Limits** (`systemd/cmocan-tidal.service`): `LimitCORE=1`, `MemoryLimit=256M`, `CPUQuota=200%` (video), `TasksMax=32`,
   `Nice=5`, idle I/O, `StartLimitBurst=10` in 600 s, `Restart=on-failure`, no `+` commands. Node with
   `--max-old-space-size=64`. The player is in `crashNames`.
 

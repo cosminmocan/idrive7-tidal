@@ -8,6 +8,7 @@
  * can be held against docs/ui-mock/a-*.png.
  *
  *   node tools/screens.js [outDir]     every picture as <outDir>/screen-<name>.png (default preview/screens)
+ *   node tools/screens.js <outDir> <de|es|ro|zh-CN>   the same in that language
  *   node tools/screens.js --golden     the same into tests/golden/ (after the owner approved them), and the
  *                                      .new.png files left by tests/app_screens.test.js removed
  *   require('./tools/screens').cases() -> [{ name, state, ui }];  render(case) -> kit Canvas (1600 x 520)
@@ -20,10 +21,14 @@ const { Recorder, play, setImage } = require(path.join(ROOT, 'kit', 'runtime', '
 const { Canvas } = require(path.join(ROOT, 'kit', 'runtime', 'canvas'));
 const themes = require(path.join(ROOT, 'kit', 'runtime', 'themes'));
 const APP = path.join(ROOT, 'apps', 'cmocan_tidal');
+const I = require(path.join(APP, 'i18n'));
+const fonts = require(path.join(ROOT, 'kit', 'runtime', 'fonts'));
 const M = require(path.join(APP, 'model'));
 const S = require(path.join(APP, 'screens'));
 const P = require(path.join(APP, 'pages'));
 const MOCK = require(path.join(ROOT, 'tools', 'ui-mock'));
+
+require(path.join(APP, 'text')).useGlyphs((cp) => fonts.covers('cjk', cp));   // as main.js
 
 const W = 1600, H = 520, NOW = 100000;
 const COVER_ID = '24f52ab0-e7d6-414d-a650-20a4c686aa57', COVER_IMAGE = 900, COVER_SIZE = 400;
@@ -43,7 +48,7 @@ function coverPixels() {
 /* ---------- fixed data ---------- */
 const track = (i, o) => Object.assign({ id: 5000 + i, title: 'Track number ' + (i + 1), artists: ['Artist ' + (i % 7 + 1)], album: { id: 77, title: 'Album' }, coverId: null, duration: 150 + (i * 37) % 200, streamReady: true, explicit: false }, o || {});
 const TRACKS = [
-    track(0, { title: 'One More Time', artists: ['Daft Punk'], album: { id: 17927863, title: 'Discovery' }, coverId: COVER_ID, duration: 320 }),
+    track(0, { title: 'One More Time', artists: ['Daft Punk'], artistId: 8847, album: { id: 17927863, title: 'Discovery' }, coverId: COVER_ID, duration: 320 }),
     track(1, { title: 'Știrile de azi (ediția de seară)', artists: ['Ana Blandiană', 'Grigore Vieru'], duration: 241 }),
     track(2, { title: 'Ein sehr, sehr langer Titel, der niemals in eine Zeile passt, weil er immer weiter und weiter geht und nicht aufhört', artists: ['Die Ärzte'], duration: 199 }),
     track(3, { title: 'Not streamable here', artists: ['Somebody'], streamReady: false, duration: 180 }),
@@ -98,9 +103,12 @@ const LYRICS_PLAIN = { trackId: TRACKS[0].id, status: 'ready', lines: null, prov
     plain: 'Turn the key and leave the town\nWe drive along the open road\nthe city lights behind us now\n\nOne more time, the night is ours\n' +
         'hold the wheel and sing it loud, every mile a little song, and the radio plays on and on until the morning comes\n\nTurn the key and leave the town\nWe drive along the open road' };
 function from(events) { return events.reduce((s, e) => M.reduce(s, e), M.initial()); }
+/** My music's lists have their own keys (listview.js LIBRARY); an album's title is TIDAL's */
+const KEYS = { 'Favourite tracks': 'fav-tracks', 'Favourite albums': 'fav-albums', 'Favourite artists': 'fav-artists', Playlists: 'playlists', Mixes: 'mixes', Videos: 'fav-videos' };
+const listKey = (title) => KEYS[title || 'Favourite tracks'] || 'k';
 function list(kind, items, extra) {
-    return [status(), { type: 'open-list', key: 'k', title: extra && extra.title || 'Favourite tracks', kind: kind, source: { cmd: extra && extra.cmd || 'favorites', params: { kind: 'tracks' } } },
-        { type: 'list-loaded', key: 'k', offset: 0, total: extra && extra.total != null ? extra.total : items.length, items: items, stale: !!(extra && extra.stale) }];
+    return [status(), { type: 'open-list', key: listKey(extra && extra.title), title: extra && extra.title || 'Favourite tracks', kind: kind, source: { cmd: extra && extra.cmd || 'favorites', params: { kind: extra && extra.of || 'tracks' } } },
+        { type: 'list-loaded', key: listKey(extra && extra.title), offset: 0, total: extra && extra.total != null ? extra.total : items.length, items: items, stale: !!(extra && extra.stale) }];
 }
 /** search: the text typed key by key (the controller left on key `at`), and its results of a kind loaded */
 const keys = (text, at) => text.split('').map((ch) => ({ type: 'key', key: ch })).concat([{ type: 'focus', key: at }]);
@@ -109,7 +117,7 @@ function found(text, at, kind, items, total) {
         { type: 'list-loaded', key: 'search:' + kind + ':' + text, offset: 0, total: total == null ? items.length : total, items: items }]);
 }
 const knob = (n) => { const out = []; for (let i = 0; i < n; i++) out.push({ type: 'cursor', sel: i + 1, top: Math.max(0, i + 1 - 5) }); return out; };
-const played = (items, title) => ({ type: 'played', queue: { key: 'k', title: title || 'Favourite tracks', tracks: items } });
+const played = (items, title) => ({ type: 'played', queue: { key: listKey(title), title: title || 'Favourite tracks', tracks: items } });
 const login = [status({ login: 'logged-out' }), { type: 'login-requested' }, { type: 'login-started', url: 'https://link.tidal.com/ABCDE', userCode: 'ABCDE', expiresIn: 300, now: NOW - 60000 },
     status({ login: 'login-pending', loginPending: { url: 'https://link.tidal.com/ABCDE', userCode: 'ABCDE', expiresAt: NOW + 240000 } })];
 
@@ -130,20 +138,24 @@ function cases() {
         ['login-pending-restart', [status({ login: 'login-pending', loginPending: { url: 'https://link.tidal.com/KLMNO', userCode: 'KLMNO', expiresAt: NOW + 150000 } })], {}],
         ['login-failed', [status({ login: 'logged-out' }), { type: 'login-requested' }, { type: 'login-failed', code: 'tidal-error' }], {}],
         ['library', [status()], {}],
-        ['library-playing', [status({ player: player('playing') }), { type: 'cursor', sel: 6, top: 1 }], {}],
+        ['library-playing', [status({ player: player('playing') }), { type: 'cursor', sel: 7, top: 2 }], {}],
         ['library-offline', [status({ online: false }), { type: 'open-library' }], {}],
-        ['list-loading', [status(), { type: 'open-list', key: 'k', title: 'Playlists', kind: 'playlists', source: { cmd: 'playlists', params: {} } }], {}],
+        ['list-loading', [status(), { type: 'open-list', key: 'playlists', title: 'Playlists', kind: 'playlists', source: { cmd: 'playlists', params: {} } }], {}],
         ['list-empty', list('tracks', [], { title: 'Favourite tracks' }), {}],
-        ['list-failed', [status(), { type: 'open-list', key: 'k', title: 'Mixes', kind: 'mixes', source: { cmd: 'mixes', params: {} } }, { type: 'list-failed', key: 'k', code: 'timeout' }], {}],
+        ['list-failed', [status(), { type: 'open-list', key: 'mixes', title: 'Mixes', kind: 'mixes', source: { cmd: 'mixes', params: {} } }, { type: 'list-failed', key: 'mixes', code: 'timeout' }], {}],
         ['list-tracks', list('tracks', TRACKS, { total: 120 }).concat(knob(2)), { thumb: true }],
         ['list-tracks-playing', list('tracks', TRACKS, { total: 120 }).concat([status({ player: player('playing') }), played(TRACKS)], knob(2)), { thumb: true }],
         ['list-tracks-unavailable', list('tracks', TRACKS).concat([status({ player: player('playing') })], knob(4), [{ type: 'error', code: 'not-available', trackId: TRACKS[3].id }]), { now: NOW, thumb: true }],
         ['list-tracks-bar-focus', list('tracks', TRACKS).concat(knob(2), [{ type: 'focus', area: 'bar' }]), {}],
         ['list-tracks-tabs-focus', list('tracks', TRACKS).concat(knob(2), [{ type: 'focus', area: 'tabs', tab: 1 }]), {}],
         ['list-tracks-stale', list('tracks', TRACKS, { stale: true }), {}],
-        // wave A: a track row's menu (a finger held on the row, or the knob's long press): Play next, Radio
+        // the Shuffle button in the caption, the controller on it
+        ['list-tracks-shuffle-focus', list('tracks', TRACKS, { total: 120 }).concat(knob(2), [{ type: 'focus', area: 'shuffle' }]), { thumb: true }],
+        // a row's menu (a finger held on the row, or the knob's long press): a track's six items, an album's
         ['list-tracks-row-menu', list('tracks', TRACKS, { total: 120 }).concat([status({ player: player('playing') }), played(TRACKS)], knob(2),
-            [{ type: 'row-menu', row: 2, items: ['next', 'radio'] }]), { thumb: true }],
+            [{ type: 'row-menu', row: 2, items: ['next', 'last', 'radio', 'album', 'artist', 'favorite'] }]), { thumb: true }],
+        ['list-albums-row-menu', list('albums', ALBUMS, { title: 'Favourite albums', of: 'albums' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'artist', 'favorite'] }, { type: 'row-menu-cursor', sel: 1 }]), { thumb: true }],
+        ['list-artists', list('artists', ARTISTS, { title: 'Favourite artists', of: 'artists' }).concat(knob(1)), { thumb: true }],
         ['list-albums', list('albums', ALBUMS, { title: 'Favourite albums' }).concat(knob(1)), { thumb: true }],
         ['list-playlists', list('playlists', PLAYLISTS, { title: 'Playlists', cmd: 'playlists' }).concat(knob(1)), {}],
         ['list-mixes', list('mixes', MIXES, { title: 'Mixes', cmd: 'mixes' }), {}],
@@ -248,6 +260,11 @@ module.exports = { cases: cases, render: render };
 
 if (require.main === module) {
     const golden = process.argv.indexOf('--golden') >= 0;
+    if (!golden && process.argv[3]) {
+        if (I.locales()[process.argv[3]] === undefined) throw new Error('no such language: ' + process.argv[3]);
+        I.setLanguage(process.argv[3]);
+        require(path.join(ROOT, 'kit', 'runtime', 'i18n')).use(I.language(), I.words());
+    }
     const out = golden ? path.join(ROOT, 'tests', 'golden') : path.resolve(process.argv[2] || path.join(ROOT, 'preview', 'screens'));
     try { fs.mkdirSync(path.dirname(out)); } catch (e) { /* there */ }
     try { fs.mkdirSync(out); } catch (e) { /* there */ }

@@ -4,7 +4,7 @@
  * 0.9.0 the car needs. Runs in the root service (service.js); its netx goes through client.js, the tool's internet
  * uid (docs/INTERNAL-API.md, "Where each part runs"). Node 8.9.4.
  *
- *   const tidal = createTidal({ netx, sessionFile, coverDir });   // tests: baseUrls, now, pageSize, coverCacheBytes
+ *   const tidal = createTidal({ netx, sessionFile, coverDir });   // log; tests: baseUrls, now, mono, pageSize, coverCacheBytes
  *   tidal.loggedIn() / loginStart() / loginPoll() / loginCancel() / logout()
  *   tidal.favorites(kind, offset, limit) / playlists / playlist / album / mixes / mix / search -> { items, total }
  *   tidal.track(trackId) -> track (GET tracks/<id>; not-found when TIDAL has none)
@@ -38,7 +38,8 @@ function createTidal(o) {
     const ctx = {
         netx: opts.netx,
         baseUrls: Object.assign({}, C.BASE_URLS, opts.baseUrls || {}),
-        now: opts.now || Date.now,
+        now: opts.now || Date.now,                                  // the time of day: the session's expiry
+        mono: opts.mono || opts.now || require('../mono'),          // how long to wait, how old (mono.js)
         log: opts.log || function () {},
         session: store.load(),
     };

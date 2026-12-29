@@ -159,6 +159,22 @@ test('the name is resolved by the lease\'s DNS server, not the system\'s', () =>
     }).then(() => { env.done(); return closeServer(server); });
 });
 
+test('an address that takes no connection is not kept: the name is looked up again', () => {
+    const server = tlsServer((req, res) => res.end('hi'));
+    let env;
+    const asked = () => env.dns.queries.filter((q) => q.name === 'tidal.test' && q.type === 1).length;
+    return listen(server).then((port) => setup(['tidal.test']).then((e) => {
+        env = e;
+        return closeServer(server).then(() => expectCode(env.netx.request({ url: 'https://tidal.test:' + port + '/' }), 'offline'));
+    })).then(() => {
+        assert.strictEqual(asked(), 1);
+        return expectCode(env.netx.openStream({ url: 'https://tidal.test:1/' }), 'offline');
+    }).then(() => {
+        assert.strictEqual(asked(), 2);
+        return expectCode(env.netx.openStream({ url: 'https://tidal.test:1/' }), 'offline');
+    }).then(() => { assert.strictEqual(asked(), 3); env.done(); });
+});
+
 test('a name the DNS server does not know is offline', () => {
     let env;
     return setup([]).then((e) => {

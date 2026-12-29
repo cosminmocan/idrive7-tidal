@@ -155,19 +155,19 @@ test('drawn, plain: a line too long for the box is wrapped, not cut', () => {
 const RO = 'Știu că mâine ținem drumul spre țărm, în zori';
 const RO_NFD = 'Știu că mâine ținem drumul spre țărm, în zori';
 const DE_NFD = 'Über die Brücke fährt ein müder Bär';
-test('letters: a Romanian line (precomposed or decomposed) and German umlauts are drawn in plain letters, never "?" (timed, lit and not, and plain)', () => {
-    const RO_ASCII = 'Stiu ca maine tinem drumul spre tarm, in zori', DE_ASCII = 'Uber die Brucke fahrt ein muder Bar';
+test('letters: a Romanian line (precomposed or decomposed) and German umlauts are drawn with their letters, both forms alike, never "?" (timed, lit and not, and plain)', () => {
+    const RO_DRAWN = 'Știu că mâine ținem drumul spre țărm, în zori', DE_DRAWN = 'Über die Brücke fährt ein müder Bär';
     const lines = [{ ms: 0, text: '' }, { ms: 20000, text: RO }, { ms: 25000, text: RO_NFD }, { ms: 30000, text: DE_NFD }, { ms: 300000, text: '' }];
     const timed = Object.assign({}, TIMED, { lines: lines });
     [21, 26, 31].forEach((sec) => {
         const d = drawn(open(), { position: sec, lyrics: timed });
         const all = words(d).map((t) => t.s);
         assert.ok(!all.some((x) => x.indexOf('?') >= 0), 'no "?" at ' + sec + ' s: ' + all.join(' | '));
-        assert.deepStrictEqual(lit(d).map((t) => t.s), [sec === 31 ? DE_ASCII : RO_ASCII], 'the lit line at ' + sec + ' s');
+        assert.deepStrictEqual(lit(d).map((t) => t.s), [sec === 31 ? DE_DRAWN : RO_DRAWN], 'the lit line at ' + sec + ' s');
     });
     const d = drawn(open(), { lyrics: Object.assign({}, PLAIN, { plain: RO + '\n' + RO_NFD + '\n' + DE_NFD }) });
     const w = words(d).map((t) => t.s);
-    assert.deepStrictEqual(w.slice(0, 3), [RO_ASCII, RO_ASCII, DE_ASCII], w.join(' | '));
+    assert.deepStrictEqual(w.slice(0, 3), [RO_DRAWN, RO_DRAWN, DE_DRAWN], w.join(' | '));
 });
 
 test('controller: up from the button row with plain lyrics the controller is on the words; the knob scrolls them (lyrics-scroll), never a seek', () => {

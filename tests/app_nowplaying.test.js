@@ -36,23 +36,23 @@ function playing(state, extra) {
 function drawn(s, ui) { const cv = spyCanvas(); const info = S.draw(cv, theme, s, Object.assign({ now: 0 }, ui || {})); return { cv: cv, info: info }; }
 const btn = (info, cmd) => info.hits.filter((h) => h.button && h.act && h.act.cmd === cmd)[0];
 
-test('now playing shows the cover place, the title and artists (converted), the times; no controls of its own (U1: the bar has them)', () => {
+test('now playing shows the cover place, the title and artists with their letters, the times; no controls of its own (U1: the bar has them)', () => {
     const { cv, info } = drawn(playing(), { position: 42.5, duration: 320 });
-    assert.ok(cv.has('Stirile de azi'), cv.all());
-    assert.ok(cv.has('Ana Blandiana, Grigore'), cv.all());
+    assert.ok(cv.has('Știrile de azi'), cv.all());
+    assert.ok(cv.has('Ana Blandiană, Grigore'), cv.all());
     assert.ok(cv.has('Discovery'), 'the album');
     assert.ok(cv.has('0:42') && cv.has('5:20'), cv.all());
     assert.strictEqual(info.hits.filter((h) => h.button).length, 0);
     assert.ok(!btn(info, 'prev') && !btn(info, 'pause') && !btn(info, 'next'));
 });
 
-test('each control sends the right command (U1: the bar\'s PREVIOUS, PLAY / PAUSE, NEXT, the knob along them); play / pause follows the state', () => {
+test('each control sends the right command (U1: the bar\'s BACK, PLAY / PAUSE, HOME, the knob along them); play / pause follows the state', () => {
     const s = playing();
     assert.deepStrictEqual(N.input(s, null, { press: true }), [{ type: 'bar', id: 'BTN_PLAY' }], 'the controller starts on play / pause');
     assert.deepStrictEqual(N.input(s, null, { knob: 1 }), [{ type: 'focus', area: 'bar', bar: 2 }]);
-    const next = M.reduce(s, { type: 'focus', area: 'bar', bar: 2 }), prev = M.reduce(s, { type: 'focus', area: 'bar', bar: 0 });
-    assert.deepStrictEqual(N.input(next, null, { press: true }), [{ type: 'bar', id: 'BTN_NEXT' }]);
-    assert.deepStrictEqual(N.input(prev, null, { press: true }), [{ type: 'bar', id: 'BTN_PREVIOUS' }]);
+    const home = M.reduce(s, { type: 'focus', area: 'bar', bar: 2 }), back = M.reduce(s, { type: 'focus', area: 'bar', bar: 0 });
+    assert.deepStrictEqual(N.input(home, null, { press: true }), [{ type: 'bar', id: 'BTN_LIBRARY' }]);
+    assert.deepStrictEqual(N.input(back, null, { press: true }), [{ type: 'bar', id: 'BTN_BACK' }]);
     ['playing', 'buffering', 'loading'].forEach((st) => assert.strictEqual(NP.playPause(playing(st).player), 'pause', st));
     ['paused', 'error'].forEach((st) => assert.strictEqual(NP.playPause(playing(st).player), 'resume', st));
     assert.strictEqual(NP.playPause(null), null, 'nothing to play');

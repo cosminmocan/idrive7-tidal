@@ -20,7 +20,7 @@
  *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null; queueList: the same
  *           for the queue view's rows, queueview.js; rowMenu: a row's menu's plate, rowmenu.js)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
- *           'choice:0', 'progress', 'np-scale'; on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
+ *           'choice:0', 'progress', 'np-scale', 'shuffle'; on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
  *           there); barFocus: the controller is on now playing's progress line
  *   defaultAct(state, info)      what a press on the page's focused choice does
  *   palette(theme)               the colours drawn, all from the theme: text, dim, focus (theme.sel), plate, warn, off
@@ -32,6 +32,7 @@
 const QR = require('./qr');
 const V = require('./video');
 const T = require('./text');
+const I = require('./i18n');
 const L = require('./listview');
 const NP = require('./nowplaying');
 const M = require('./model');
@@ -69,7 +70,7 @@ function str(v) { return v == null ? '' : String(v); }
 function txt(c, s, x, y, size, color, o) {
     const opts = { literal: true, font: (o && o.font) || 'label', align: (o && o.align) || 'left' };
     if (o && o.spacing) opts.spacing = o.spacing;
-    const v = o && o.w ? T.fit(c.cv, s, size, o.w, opts.font) : T.ascii(s);
+    const v = o && o.w ? T.fit(c.cv, s, size, o.w, opts.font) : T.clean(s);
     c.cv.text(v, x, y, size, color, opts);
     return c.cv.textWidth(v, size, opts);
 }
@@ -111,6 +112,14 @@ const ICON = {
         cv.strokeRoundRect(x - s * 0.5, y - s * 0.36, s, s * 0.72, s * 0.12, 2.2, c);
         cv.quad([[x - s * 0.12, y - s * 0.18], [x + s * 0.2, y], [x + s * 0.2, y], [x - s * 0.12, y + s * 0.18]], c);
     },
+    /** an artist: a head over shoulders */
+    person(cv, x, y, s, c) {
+        cv.arc(x, y - s * 0.2, s * 0.2, s * 0.2 + 2.4, 0, 360, c);
+        const pts = [];
+        for (let i = 0; i <= 16; i++) { const a = Math.PI * i / 16; pts.push([x - Math.cos(a) * s * 0.42, y + s * 0.46 - Math.sin(a) * s * 0.32]); }
+        cv.stroke(pts, 2.4, c);
+    },
+    play(cv, x, y, s, c) { cv.quad([[x - s * 0.28, y - s * 0.4], [x + s * 0.42, y], [x + s * 0.42, y], [x - s * 0.28, y + s * 0.4]], c); },
     /* now playing's button row (Q5, npbuttons.js) */
     heartFilled(cv, x, y, s, c) {
         const k = s / 24, pts = [];
@@ -158,6 +167,13 @@ const ICON = {
         cv.line(x - s * 0.48, y + s * 0.04, x + s * 0.48, y + s * 0.04, 2.6, c);
         cv.line(x - s * 0.48, y + s * 0.32, x + s * 0.48, y + s * 0.32, 2.6, c);
     },
+    /** the queue's end: the play mark before the last line */
+    queueLast(cv, x, y, s, c) {
+        cv.line(x - s * 0.48, y - s * 0.32, x + s * 0.48, y - s * 0.32, 2.6, c);
+        cv.line(x - s * 0.48, y - s * 0.04, x + s * 0.48, y - s * 0.04, 2.6, c);
+        cv.quad([[x - s * 0.48, y + s * 0.12], [x - s * 0.22, y + s * 0.26], [x - s * 0.22, y + s * 0.26], [x - s * 0.48, y + s * 0.4]], c);
+        cv.line(x - s * 0.08, y + s * 0.26, x + s * 0.48, y + s * 0.26, 2.6, c);
+    },
     space(cv, x, y, s, c) { cv.stroke([[x - s * 0.4, y - s * 0.02], [x - s * 0.4, y + s * 0.22], [x + s * 0.4, y + s * 0.22], [x + s * 0.4, y - s * 0.02]], 2.4, c); },
     none() {},
 };
@@ -180,15 +196,27 @@ function cover(c, coverId, x, y, size, small) {
     return 'placeholder';
 }
 
-/** the caption line: the list's name (or a message, in the warning colour) and, on the right, where one is */
-function caption(c, left, right) {
-    const x = LAY.x, y = LAY.capY;
+/** the caption line: the list's name (or a message, in the warning colour) and, on the right, where one is; button: a
+ *  track list's Shuffle at its right end */
+function caption(c, left, right, button) {
+    const x = LAY.x, y = LAY.capY, bw = button ? shuffleButton(c) + 20 : 0;
     if (messageOn(c)) {
         ICON.warn(c.cv, x + 22, y - 9, 26, c.p.warn);
-        txt(c, c.s.message, x + 48, y, 24, c.p.warn, { w: right ? 1100 : 1400 });
-    } else if (left) txt(c, left, x + 8, y, 24, c.p.dim, { w: right ? 1000 : 1400 });
-    if (right) txt(c, right, x + LAY.w - 8, y, 22, c.p.dim, { align: 'right' });
+        txt(c, I.t(c.s.message), x + 48, y, 24, c.p.warn, { w: (right ? 1100 : 1400) - bw });
+    } else if (left) txt(c, left, x + 8, y, 24, c.p.dim, { w: (right ? 1000 : 1400) - bw });
+    if (right) txt(c, right, x + LAY.w - 8 - bw, y, 22, c.p.dim, { align: 'right' });
     c.cv.fillRect(x, LAY.y0 - 6, LAY.w, 1, c.p.line);
+}
+/** a track list's Shuffle button, between the kit's header and the first row; returns its width */
+function shuffleButton(c) {
+    const s = c.s, label = I.t('Shuffle'), h = 42, y = 41, w = Math.round(c.cv.textWidth(T.clean(label), 23, { literal: true })) + 76, x = LAY.x + LAY.w - w;
+    if (P.area(s) === 'shuffle') focusPlate(c, 'shuffle', x, y, w, h, h / 2);
+    else { c.cv.roundRect(x, y, w, h, h / 2, c.p.tile); c.cv.strokeRoundRect(x, y, w, h, h / 2, 1.5, c.p.line); }
+    ICON.shuffle(c.cv, x + 32, y + h / 2, 24, c.p.text);
+    txt(c, label, x + 54, y + 29, 23, c.p.text);
+    // (the target reaches a little further than the drawn button; with a row's menu open a tap only closes that)
+    target(c, { x: x - 24, y: 38, w: w + 24, h: LAY.y0 - 38, key: 'shuffle', act: s.rowMenu ? { type: 'row-menu-close' } : L.shuffleActs(s)[0] }, h / 2);
+    return w;
 }
 function scrollBar(c, first, vis, total, y0, h) {
     if (total <= vis) return;
@@ -201,7 +229,7 @@ function scrollBar(c, first, vis, total, y0, h) {
 function menuRow(c, y, row, focused) {
     const cv = c.cv, x = LAY.x, mid = y + LAY.rowH / 2;
     (ICON[row.icon] || ICON.none)(cv, x + 46, mid, 30, c.p.text);
-    txt(c, row.label, x + 92, mid + 11, 30, c.p.text, { w: 700 });
+    txt(c, I.t(row.label), x + 92, mid + 11, 30, c.p.text, { w: 700 });
     if (row.right) txt(c, row.right, x + LAY.w - 56, mid + 8, 23, c.p.dim, { align: 'right', w: 620 });
     ICON.chevron(cv, x + LAY.w - 28, mid, 24, focused ? c.p.text : c.p.dim);
 }
@@ -215,7 +243,7 @@ function mediaRow(c, y, row) {
     }
     cover(c, row.coverId, x + 68, y + 9, 52, true);
     if (off) c.cv.fillRect(x + 68, y + 9, 52, 52, alpha(c.p.bg, 0.6));
-    const timeW = row.right ? c.cv.textWidth(T.ascii(row.right), 22, { literal: true }) : 0;
+    const timeW = row.right ? c.cv.textWidth(T.clean(row.right), 22, { literal: true }) : 0;
     const tx = x + 140, rightW = (row.right ? timeW + 40 : 20) + (row.video ? 40 : 0);
     const w = x + LAY.w - 24 - rightW - tx;
     txt(c, row.label, tx, y + 31, 27, c1, { w: w });
@@ -253,25 +281,25 @@ function centredNote(c, text, y) { txt(c, text, W / 2, y, 26, c.p.dim, { align: 
 
 /* ---------- the screens ---------- */
 function drawLibrary(c) {
-    caption(c, 'My music', c.s.offlineBrowse ? 'Offline: lists from before' : null);
+    caption(c, I.t('My music'), c.s.offlineBrowse ? I.t('Offline: lists from before') : null);
     drawRows(c, L.rows(c.s), L.cursor(c.s), LAY.y0, L.VISIBLE, onPage(c));
 }
 
 function drawList(c) {
     drawListPage(c);
-    // a track or video row's menu over it (wave A: Play next, Radio)
+    // a row's menu over it (rowmenu.js)
     if (c.s.rowMenu) RM.draw(c, { txt: txt, target: target, focusPlate: focusPlate, icons: ICON, alpha: alpha, area: P.area });
 }
 function drawListPage(c) {
     const s = c.s, f = M.top(s);
     if (f.kind === 'search') return drawSearch(c, f);
     const total = typeof f.total === 'number' && f.total > f.items.length ? f.total : f.items.length;
-    const where = f.items.length ? (Math.min(f.sel, f.items.length - 1) + 1) + ' of ' + total : '';
-    caption(c, f.title, [f.stale ? 'Not up to date (offline)' : '', where].filter(Boolean).join(DOT));
+    const where = f.items.length ? I.t('{0} of {1}', Math.min(f.sel, f.items.length - 1) + 1, total) : '';
+    caption(c, L.titleOf(f), [f.stale ? I.t('Not up to date (offline)') : '', where].filter(Boolean).join(DOT), M.canShuffle(s));
     if (!f.items.length) {
-        if (f.loading) centredNote(c, 'Loading...', 250);
-        else if (f.error) centredNote(c, 'Could not load this list (' + f.error + ').', 250);
-        else centredNote(c, 'Nothing here yet.', 250);
+        if (f.loading) centredNote(c, I.t('Loading...'), 250);
+        else if (f.error) centredNote(c, I.t('Could not load this list ({0}).', f.error), 250);
+        else centredNote(c, I.t('Nothing here yet.'), 250);
         return;
     }
     drawRows(c, L.rows(s), L.cursor(s), LAY.y0, L.VISIBLE, onPage(c));
@@ -286,8 +314,8 @@ function drawSearch(c, f) {
 function drawMessage(c, m) {
     const x = 150, cv = c.cv;
     if (m.icon === 'warn') ICON.warn(cv, x + 32, 156, 68, c.p.warn);
-    txt(c, m.title, x + 96, 176, 50, c.p.text, { font: 'light', w: 1300 });
-    (m.lines || []).forEach((l, i) => txt(c, l, x + 96, 228 + i * 36, 26, c.p.dim, { w: 1300 }));
+    txt(c, I.t(m.title), x + 96, 176, 50, c.p.text, { font: 'light', w: 1300 });
+    (m.lines || []).forEach((l, i) => txt(c, I.t(l), x + 96, 228 + i * 36, 26, c.p.dim, { w: 1300 }));
     choices(c, m.choices, x + 76, 282 + Math.max(0, (m.lines || []).length - 1) * 36, 760);
 }
 function choices(c, list, x, y0, w) {
@@ -296,7 +324,7 @@ function choices(c, list, x, y0, w) {
         const y = y0 + i * LAY.rowH, focused = onPage(c) && i === sel;
         if (focused) focusPlate(c, 'choice:' + i, x, y + 3, w, LAY.rowH - 6, 10);
         else c.cv.fillRect(x + 8, y + LAY.rowH - 1, w - 16, 1, c.p.hair);
-        txt(c, ch.label, x + 24, y + 46, 30, c.p.text, { w: w - 80 });
+        txt(c, I.t(ch.label), x + 24, y + 46, 30, c.p.text, { w: w - 80 });
         ICON.chevron(c.cv, x + w - 28, y + LAY.rowH / 2, 24, focused ? c.p.text : c.p.dim);
         target(c, { x: x, y: y, w: w, h: LAY.rowH, key: 'choice:' + i, act: ch.act }, 10);
     });
@@ -307,20 +335,20 @@ function shortHost(url) { return str(url).replace(/^[a-z]+:\/\//i, '').replace(/
 /** the login: the QR code on the left, two numbered steps and the code on the right, "New code" */
 function drawLogin(c) {
     const s = c.s, l = s.login, cv = c.cv, box = 404, x = 56 + box + 64;
-    txt(c, 'Sign in to TIDAL', x, 134, 50, c.p.text, { font: 'light' });
-    if (s.message) txt(c, s.message, x, 170, 22, c.p.warn, { w: 980 });
+    txt(c, I.t('Sign in to TIDAL'), x, 134, 50, c.p.text, { font: 'light' });
+    if (s.message) txt(c, I.t(s.message), x, 170, 22, c.p.warn, { w: 980 });
     const m = P.message(s), offer = (y) => choices(c, m.choices, x + 36, y, 420);
-    const two = (a, b) => { txt(c, a, x, 216, 27, c.p.text, { w: 980 }); txt(c, b, x, 258, 22, c.p.dim, { w: 980 }); offer(300); };
+    const two = (a, b) => { txt(c, I.t(a), x, 216, 27, c.p.text, { w: 980 }); txt(c, I.t(b), x, 258, 22, c.p.dim, { w: 980 }); offer(300); };
     if (l && l.failed) return two('Could not get a login code.', 'Try again in a moment.');
-    if (!l || l.requesting || (!l.url && !l.expired)) { txt(c, 'Getting a code...', x, 216, 27, c.p.dim); return undefined; }
+    if (!l || l.requesting || (!l.url && !l.expired)) { txt(c, I.t('Getting a code...'), x, 216, 27, c.p.dim); return undefined; }
     if (l.denied) return two('The login was refused on the phone.', 'Get a new code to try again.');
     if (l.expired) return two('The code expired.', 'Get a new one and scan it with your phone.');
-    txt(c, '1', x, 196, 27, c.p.dim); txt(c, 'Scan the code with your phone\'s camera', x + 40, 196, 27, c.p.text, { w: 940 });
-    txt(c, '2', x, 240, 27, c.p.dim); txt(c, 'Or open  ' + shortHost(l.url) + '  and enter this code', x + 40, 240, 27, c.p.text, { w: 940 });
+    txt(c, '1', x, 196, 27, c.p.dim); txt(c, I.t('Scan the code with your phone\'s camera'), x + 40, 196, 27, c.p.text, { w: 940 });
+    txt(c, '2', x, 240, 27, c.p.dim); txt(c, I.t('Or open  {0}  and enter this code', shortHost(l.url)), x + 40, 240, 27, c.p.text, { w: 940 });
     txt(c, l.userCode, x + 40, 330, 64, c.p.text, { font: 'bold', spacing: 10, w: 940 });
     if (c.ui.now && l.expiresAt) {
         const left = Math.max(0, Math.ceil((l.expiresAt - c.ui.now) / 60000));
-        txt(c, 'The code is valid for ' + left + ' more minute' + (left === 1 ? '' : 's') + '.', x + 40, 376, 22, c.p.dim);
+        txt(c, I.n(left, 'The code is valid for {0} more minute.', 'The code is valid for {0} more minutes.'), x + 40, 376, 22, c.p.dim);
     }
     offer(405);
     const q = QR.matrix(l.url);
@@ -345,7 +373,7 @@ function nextOf(s) {
 /** the list it plays from, while it is the one playing */
 function sourceOf(s) {
     const p = s.player, q = s.queue;
-    return q && p && p.track && q.tracks.some((t) => t && t.id === p.track.id) ? q.title : '';
+    return q && p && p.track && q.tracks.some((t) => t && t.id === p.track.id) ? L.titleOf(q) : '';
 }
 
 /** the progress line from x, w wide at by: position, length, the controller's highlight on it, the finger's hit area */
@@ -374,7 +402,7 @@ function progressLine(c, x, by, w) {
  * Controls hidden (tidal.js: 4 s of playing without a touch): nothing but the picture, and the whole view is one
  * target that asks for them. Controls shown (v.overlay, or a seek under way): the title, the artists, the scale
  * button and the progress line on a band over the picture's bottom; black and picture are then drawn inside v.clip
- * (the kit leaves the HMI's back column see-through). The header and the bar's PREVIOUS / PAUSE / NEXT are the kit's.
+ * (the kit leaves the HMI's back column see-through). The header and the bar's BACK / PAUSE / HOME are the kit's.
  */
 function drawVideo(c) {
     const s = c.s, cv = c.cv, p = s.player, tr = p.track, v = c.ui.video;
@@ -394,7 +422,7 @@ function drawVideo(c) {
     if (messageOn(c)) {
         cv.fillRect(edge.x, 0, edge.w, 60, alpha(c.p.bg, 0.8));
         ICON.warn(cv, 70, 27, 24, c.p.warn);
-        txt(c, s.message, 94, 38, 23, c.p.warn, { w: W - 160 });
+        txt(c, I.t(s.message), 94, 38, 23, c.p.warn, { w: W - 160 });
     }
     if (shown) {
         const x = 96, w = W - 2 * x, top = H - 176;
@@ -403,9 +431,9 @@ function drawVideo(c) {
         const bw = 176, bh = 50, bx = x + w - bw, by = top + 14;
         if (P.area(s) === 'scale') focusPlate(c, 'np-scale', bx, by, bw, bh, bh / 2);
         else { cv.roundRect(bx, by, bw, bh, bh / 2, c.p.tile); cv.strokeRoundRect(bx, by, bw, bh, bh / 2, 1.5, c.p.line); }
-        txt(c, V.MODE_LABELS[V.mode(v.mode)], bx + bw / 2, by + 33, 23, c.p.text, { align: 'center' });
+        txt(c, I.t(V.MODE_LABELS[V.mode(v.mode)]), bx + bw / 2, by + 33, 23, c.p.text, { align: 'center' });
         target(c, { x: bx, y: by, w: bw, h: bh, key: 'np-scale', act: { type: 'video-scale' } }, bh / 2);
-        const state = NP_STATE[p.state] || '', tw = w - bw - 40;
+        const state = I.t(NP_STATE[p.state] || ''), tw = w - bw - 40;
         const used = txt(c, tr.title, x, top + 50, 38, c.p.text, { font: 'light', w: state ? tw - 160 : tw });
         if (state) txt(c, state, x + used + 28, top + 48, 23, c.p.dim);
         txt(c, L.joinArtists(tr.artists), x, top + 84, 24, c.p.dim, { w: tw });
@@ -426,11 +454,11 @@ function drawNowPlaying(c) {
     const quality = NP.qualityText(p.quality);
     if (messageOn(c)) {
         ICON.warn(cv, x + 14, 107, 24, c.p.warn);
-        txt(c, s.message, x + 38, 116, 23, c.p.warn, { w: w - 240 });
-    } else if (p.state === 'error') txt(c, NP.errorText(p.error), x, 116, 23, c.p.warn, { w: w - 200 });
+        txt(c, I.t(s.message), x + 38, 116, 23, c.p.warn, { w: w - 240 });
+    } else if (p.state === 'error') txt(c, I.t(NP.errorText(p.error)), x, 116, 23, c.p.warn, { w: w - 200 });
     else if (!s.npView) {
-        const where = p.queueLength > 0 && p.queueIndex >= 0 ? (p.queueIndex + 1) + ' of ' + p.queueLength : '';
-        const cap = [NP_STATE[p.state] || '', sourceOf(s), where].filter(Boolean).join(DOT);
+        const where = p.queueLength > 0 && p.queueIndex >= 0 ? I.t('{0} of {1}', p.queueIndex + 1, p.queueLength) : '';
+        const cap = [I.t(NP_STATE[p.state] || ''), sourceOf(s), where].filter(Boolean).join(DOT);
         if (cap) txt(c, cap, x, 116, 23, c.p.dim, { w: w - 200 });
     }
     if (quality) txt(c, quality, r, 116, 22, c.p.dim, { align: 'right' });
@@ -445,21 +473,29 @@ function drawNowPlaying(c) {
         return undefined;
     }
     txt(c, tr.title, x, 188, 54, c.p.text, { font: 'light', w: w });
-    txt(c, L.joinArtists(tr.artists), x, 238, 32, c.p.text, { w: w });
-    if (tr.album && tr.album.title) txt(c, tr.album.title, x, 274, 25, c.p.dim, { w: w });
+    link(c, 'np-artist', L.joinArtists(tr.artists), x, 238, 32, c.p.text, w, L.artistOf(tr), 200, 46);
+    if (tr.album && tr.album.title) link(c, 'np-album', tr.album.title, x, 274, 25, c.p.dim, w, L.albumOf(tr), 246, 44);
     // a video without its picture: why (the software path, the setting while driving), where an album would be
-    else if (c.ui.videoNote) { ICON.film(cv, x + 14, 266, 26, c.p.dim); txt(c, c.ui.videoNote, x + 40, 274, 22, c.p.dim, { w: w - 40 }); }
+    else if (c.ui.videoNote) { ICON.film(cv, x + 14, 266, 26, c.p.dim); txt(c, I.t(c.ui.videoNote), x + 40, 274, 22, c.p.dim, { w: w - 40 }); }
     // the progress line (the finger, the controller pushed up onto it, the wheel held: seek.js)
     progressLine(c, x, NP_LINE_Y, w);
     // the next track, on the times' line between them
     const n = nextOf(s);
     if (n) {
         const ny = NP_LINE_Y + 42, nx = x + 120;
-        txt(c, 'Next', nx, ny, 22, c.p.dim);
+        const nw = Math.max(62, txt(c, I.t('Next'), nx, ny, 22, c.p.dim) + 14);
         const by2 = L.joinArtists(n.artists);
-        txt(c, n.title + (by2 ? DOT + by2 : ''), nx + 62, ny, 22, alpha(c.p.text, 0.8), { w: w - 300 });
+        txt(c, n.title + (by2 ? DOT + by2 : ''), nx + nw, ny, 22, alpha(c.p.text, 0.8), { w: w - 238 - nw });
     }
     return undefined;
+}
+
+/** a line of now playing that a tap opens (the artist, the album): an arrow after it, its target from ty, th high */
+function link(c, key, s, x, y, size, color, w, act, ty, th) {
+    const used = txt(c, s, x, y, size, color, { w: act ? w - 40 : w });
+    if (!act) return;
+    ICON.chevron(c.cv, x + used + 20, y - size * 0.32, size * 0.7, c.p.dim);
+    target(c, { x: x - 12, y: ty, w: Math.max(200, used + 52), h: th, key: key, act: act }, 10);
 }
 
 const NP_LINE_Y = 318;
@@ -477,7 +513,7 @@ function buttonRow(c) {
         else if (b.enabled) c.cv.roundRect(px, R.y, pw, R.h, 14, c.p.hair);
         const ic = !b.enabled ? c.p.off : b.on ? c.p.text : c.p.soft, lc = !b.enabled ? c.p.offDim : b.on ? c.p.text : c.p.dim;
         (ICON[b.icon] || ICON.none)(c.cv, mid, R.y + 32, 34, ic);
-        txt(c, b.label, mid, R.y + 70, 20, lc, { align: 'center', w: pw - 8 });
+        txt(c, I.t(b.label), mid, R.y + 70, 20, lc, { align: 'center', w: pw - 8 });
         if (b.on) c.cv.roundRect(mid - 14, R.y + 78, 28, 3, 1.5, c.p.text);
         target(c, { x: sx, y: R.y, w: R.slot, h: R.h, key: 'np-btn:' + b.id, act: { type: 'np-button', id: b.id } }, 14);
     });
@@ -492,7 +528,7 @@ function drawVolume(c, v) {
     const bx = x + 40, bw = pw - 200;
     cv.roundRect(bx, cy - 5, bw, 10, 5, c.p.track);
     if (!v.muted && level > 0) cv.roundRect(bx, cy - 5, Math.max(10, bw * level), 10, 5, c.p.text);
-    const label = v.muted ? 'Mute' : typeof v.volume === 'number' ? String(Math.round(v.volume)) : '-';
+    const label = v.muted ? I.t('Mute') : typeof v.volume === 'number' ? String(Math.round(v.volume)) : '-';
     cv.text(label, x + pw - 40, cy + 12, 34, v.muted ? c.p.dim : c.p.text, { align: 'right', font: 'bold', literal: true });
 }
 

@@ -39,6 +39,17 @@ function artistsOf(o) {
     if (!names.length && isObj(o.artist) && text(o.artist.name)) names.push(text(o.artist.name));
     return names;
 }
+/** the first named artist's id (the one artistsOf names first), for "Go to artist"; null when TIDAL gives none */
+function artistIdOf(o) {
+    const first = (Array.isArray(o.artists) ? o.artists : []).filter((a) => isObj(a) && text(a.name))[0];
+    const a = first || (isObj(o.artist) && text(o.artist.name) ? o.artist : null);
+    return a ? posInt(a.id) : null;
+}
+/** out with artistId when there is one (optional in the contract) */
+function withArtist(out, o) {
+    const id = artistIdOf(o);
+    return id ? Object.assign(out, { artistId: id }) : out;
+}
 
 function track(t) {
     if (!isObj(t)) return null;
@@ -49,13 +60,13 @@ function track(t) {
     const version = text(t.version);
     if (version && title.indexOf(version) < 0) title += ' (' + version + ')';
     const album = isObj(t.album) && posInt(t.album.id) ? { id: t.album.id, title: text(t.album.title) } : null;
-    return {
+    return withArtist({
         id: id, title: title, artists: artistsOf(t), album: album,
         coverId: isObj(t.album) && text(t.album.cover) ? text(t.album.cover) : null,
         duration: Math.max(0, Math.round(Number(t.duration) || 0)),
         streamReady: t.streamReady === true && t.allowStreaming !== false,
         explicit: t.explicit === true,
-    };
+    }, t);
 }
 
 /** a video (tidalapi media.py Video.parse_video): type "Music Video" in mixed lists */
@@ -63,13 +74,13 @@ function video(v) {
     if (!isObj(v)) return null;
     const id = posInt(v.id);
     if (!id) return null;
-    return {
+    return withArtist({
         kind: 'video', id: id, title: titleOf(v), artists: artistsOf(v), album: null,
         coverId: text(v.imageId) || null,
         duration: Math.max(0, Math.round(Number(v.duration) || 0)),
         streamReady: v.streamReady === true && v.allowStreaming !== false,
         explicit: v.explicit === true,
-    };
+    }, v);
 }
 
 /**
@@ -91,7 +102,7 @@ function wrapped(w) { return isObj(w) ? media(w.item, w.type) : null; }
 
 function album(a) {
     if (!isObj(a) || !posInt(a.id)) return null;
-    return { id: a.id, title: titleOf(a), artists: artistsOf(a), coverId: text(a.cover) || null, numberOfTracks: countOf(a.numberOfTracks) };
+    return withArtist({ id: a.id, title: titleOf(a), artists: artistsOf(a), coverId: text(a.cover) || null, numberOfTracks: countOf(a.numberOfTracks) }, a);
 }
 
 /** an artist (tidalapi artist.py): its picture's id is a cover id (resources.tidal.com/images, 320 x 320 exists) */
@@ -175,9 +186,9 @@ function createLibrary(ctx, api, o) {
     const me = () => 'users/' + ctx.session.userId + '/';
     const needLogin = () => (ctx.session ? null : Promise.reject(E.tidalError('not-logged-in', 'not logged in')));
 
-    const FAVORITES = { tracks: track, albums: album, videos: video };
+    const FAVORITES = { tracks: track, albums: album, artists: artist, videos: video };
     function favorites(kind, offset, limit) {
-        if (!FAVORITES.hasOwnProperty(kind)) return bad('kind must be tracks, albums or videos');
+        if (!FAVORITES.hasOwnProperty(kind)) return bad('kind must be tracks, albums, artists or videos');
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
         return needLogin() || paged(me() + 'favorites/' + kind, { order: 'DATE', orderDirection: 'DESC' }, pg, unwrap('item'), FAVORITES[kind]);

@@ -61,7 +61,7 @@ const DNS_ENTRY = /^\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?$/;
 function createNetx(o) {
     const opts = o || {};
     const leasePath = opts.leasePath || LEASE;
-    const now = opts.now || Date.now;
+    const now = opts.now || require('../mono');
     const connectMs = opts.connectTimeoutMs || DEFAULT_CONNECT_MS;
     const dnsCache = {};
     let ca = null;
@@ -185,11 +185,11 @@ function createNetx(o) {
                 clearTimeout(timer);
                 if (err) { try { req.abort(); } catch (e) { /* gone */ } rejectP(err); } else resolveP(val);
             };
-            const arm = (ms, what) => {
+            const arm = (ms, what, connecting) => {
                 clearTimeout(timer);
-                timer = setTimeout(() => finish(netError('offline', what + ' (' + host + ', ' + ms + ' ms)')), ms);
+                timer = setTimeout(() => { if (connecting) delete dnsCache[host]; finish(netError('offline', what + ' (' + host + ', ' + ms + ' ms)')); }, ms);
             };
-            arm(Math.min(timeoutMs, connectMs), 'could not connect in time');
+            arm(Math.min(timeoutMs, connectMs), 'could not connect in time', true);
             try {
                 req = (isTls ? https : http).request(options(u, r.method, headers, fresh ? false : agentFor(isTls)), (res) => {
                     gotResponse = true;
@@ -231,6 +231,7 @@ function createNetx(o) {
                 const err = wrap(e, host);
                 // a kept-alive connection the server had closed: one more try, on a fresh connection
                 if (reused && !gotResponse && !fresh) err.retryable = true;
+                else if (!gotResponse) delete dnsCache[host];   // the address may be dead: looked up again next time
                 finish(err);
             });
             req.end(body);
@@ -266,11 +267,11 @@ function createNetx(o) {
                 opened = true; ended = true; stop(); rejectP(err);
             };
             pt._destroy = (err, cb) => { if (!ended) { ended = true; stop(); } cb(err); };
-            const arm = (ms, what) => {
+            const arm = (ms, what, connecting) => {
                 clearTimeout(timer);
-                timer = setTimeout(() => failOpen(netError('offline', what + ' (' + host + ', ' + ms + ' ms)')), ms);
+                timer = setTimeout(() => { if (connecting) delete dnsCache[host]; failOpen(netError('offline', what + ' (' + host + ', ' + ms + ' ms)')); }, ms);
             };
-            arm(Math.min(timeoutMs, connectMs), 'could not connect in time');
+            arm(Math.min(timeoutMs, connectMs), 'could not connect in time', true);
             try {
                 req = (isTls ? https : http).request(options(u, 'GET', Object.assign({}, r.headers || {}), false), (res) => {
                     const loc = res.headers.location;
@@ -315,7 +316,7 @@ function createNetx(o) {
             req.on('socket', (sock) => {
                 sock.once(isTls ? 'secureConnect' : 'connect', () => { if (!opened) arm(timeoutMs, 'the server did not answer in time'); });
             });
-            req.on('error', (e) => failOpen(wrap(e, host)));
+            req.on('error', (e) => { if (!opened) delete dnsCache[host]; failOpen(wrap(e, host)); });
             req.end();
         });
     }

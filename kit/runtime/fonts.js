@@ -30,9 +30,11 @@ function get(name, size, text) {
     if (text && /[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff]/.test(text)) name = 'korean';
     else if (text && /[\u3000-\u9fff\uff00-\uffef]/.test(text)) name = 'cjk';
     else if (text && /[\u0400-\u04ff]/.test(text)) name = 'cyrillic';
-    const fam = family(name) || family('label');
+    let fam = family(name) || family('label');
     if (!fam) return null;
     let best = null;
+    // the cjk atlas has few characters in its large size: only a size with every one of the text's
+    if (name === 'cjk') { const whole = fam.filter((f) => covered(f, text)); if (whole.length) fam = whole; }
     for (const f of fam) if (f.size >= size && (!best || f.size < best.size)) best = f;
     if (!best) best = fam[fam.length - 1];
     if (!best.alpha) best.alpha = zlib.inflateSync(Buffer.from(best._alpha, 'base64'));
@@ -85,10 +87,14 @@ function piece(f, cp) {
 /** Whether a family's atlas is there (get() falls back to 'label' for one that isn't). */
 function has(name) { return !!family(name); }
 
+function covered(f, text) { for (const ch of text) if (!f.glyphs[ch.codePointAt(0)]) return false; return true; }
+/** Whether a family draws code point cp, in any size. */
+function covers(name, cp) { return (family(name) || []).some((f) => !!f.glyphs[cp]); }
+
 function measure(f, s) {
     let w = 0;
     for (const ch of s) { const g = f.glyphs[ch.codePointAt(0)] || f.glyphs[63]; if (g) w += g[6]; }
     return w;
 }
 
-module.exports = { get, has, measure, piece, PIECE_H };
+module.exports = { get, has, covers, measure, piece, PIECE_H };

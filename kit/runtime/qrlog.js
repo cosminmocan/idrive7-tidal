@@ -198,7 +198,7 @@ function qrLogSheet(opts) {
             // the text and the buttons on the right
             const tx = x0 + box + 50, tw = 1600 - 40 - tx;
             r.text(o.title || 'QR log', tx, TOP + 46, 34, t.text, { font: 'bold' });
-            r.text('Page ' + (st.page + 1) + ' of ' + st.list.length, tx, TOP + 92, 26, t.text);
+            r.text('Page ' + (st.page + 1) + ' / ' + st.list.length, tx, TOP + 92, 26, t.text);
             const help = o.help || ['Take a photo of every page and add', 'the photos to your issue on GitHub.', 'The newest lines are on page 1.'];
             // (a phone's QR reader shows gibberish after the first line: the log is compressed, we decode the photos)
             help.forEach((h, i) => r.text(h, tx, TOP + 138 + i * 32, 22, t.dim));

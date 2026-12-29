@@ -45,7 +45,7 @@ test('radio: tracks/<id>/radio, the track itself first, as the contract\'s track
     return env.tidal.radio(SEED).then((r) => {
         assert.deepStrictEqual(r.items.map((t) => t.id), RADIO);
         assert.strictEqual(r.items[0].title, 'One More Time');
-        assert.deepStrictEqual(Object.keys(r.items[0]).sort(), ['album', 'artists', 'coverId', 'duration', 'explicit', 'id', 'streamReady', 'title']);
+        assert.deepStrictEqual(Object.keys(r.items[0]).sort(), ['album', 'artistId', 'artists', 'coverId', 'duration', 'explicit', 'id', 'streamReady', 'title']);
         const c = calls(env, 'tracks/' + SEED + '/radio');
         assert.strictEqual(c.length, 1);
         assert.strictEqual(c[0].query.offset, '0');
