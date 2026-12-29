@@ -95,6 +95,32 @@ test('a bump whose "from" is not what the files say is refused (nothing is writt
     assert.ok(/const VERSION = '0\.1\.0';/.test(fs.readFileSync(path.join(d, 'native/cmocan-tidal/service.js'), 'utf8')));
 });
 
+const LOG = '# Changelog\n\nIntro.\n\n## Unreleased\n\n### What\'s new\n\n- A bar.\n\n### Bug fixes\n\n- A fix,\n  on two lines.\n\n## App 0.1.0, service 0.1.0 (2026-01-01)\n\n### Bug fixes\n\n- Old.\n';
+const V = { app: '0.1.1', tool: '0.1.2' };
+test('changelog: the Unreleased entries go under the versions and the date; the release page is those entries only', () => {
+    const s = R.stamp(LOG, V, '2026-12-29');
+    assert.ok(s.indexOf('Intro.\n\n## Unreleased\n\n## App 0.1.1, service 0.1.2 (2026-12-29)\n\n### What\'s new\n\n- A bar.\n') > 0, s);
+    assert.ok(s.indexOf('  on two lines.\n\n## App 0.1.0, service 0.1.0 (2026-01-01)') > 0, s);
+    assert.strictEqual(R.stamp(s, V, '2026-12-30'), s, 'nothing Unreleased: as it was');
+    const n = R.notes(s, V);
+    assert.ok(/^## App 0\.1\.1, service 0\.1\.2 \(2026-12-29\)\n/.test(n) && n.indexOf('- A bar.') > 0 && n.indexOf('- A fix,') > 0 && n.indexOf('- Old.') < 0, n);
+});
+test('changelog: no page without entries for these versions; entries outside the two groups, an empty group, a version used before: refused', () => {
+    assert.throws(() => R.notes(LOG, V), /0\.1\.1, service 0\.1\.2: not there/);
+    const un = (b) => () => R.stamp('## Unreleased\n\n' + b + '\n', V, '2026-12-29');
+    assert.throws(un('Text only.'), /no entry/);
+    assert.throws(un('- Loose.'), /outside/);
+    assert.throws(un('### Other\n\n- X.'), /Other/);
+    assert.throws(un('### What\'s new\n\n- X.\n\n### Bug fixes'), /Bug fixes" is empty/);
+    assert.throws(() => R.stamp(LOG, { app: '0.1.0', tool: '0.1.0' }, '2026-12-29'), /already has/);
+    assert.throws(() => R.stamp(LOG, V, 'today'), /yyyy-mm-dd/);
+});
+test('the repository\'s own changelog can be released', () => {
+    const text = fs.readFileSync(path.join(__dirname, '..', 'CHANGELOG.md'), 'utf8');
+    assert.ok(/^## Unreleased$/m.test(text));
+    R.stamp(text, { app: '99.0.0', tool: '99.0.0' }, '2026-12-29');
+});
+
 test('the repository\'s own version files agree with each other', () => {
     const root = path.join(__dirname, '..');
     const v = R.versions(root);

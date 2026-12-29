@@ -13,6 +13,8 @@
  *   node tools/release.js plan <dist catalog.json> <published catalog.json | none>   prints the plan as JSON
  *   node tools/release.js apply '<json plan>'                                        applies it to this checkout
  *   node tools/release.js versions                                                   prints the versions
+ *   node tools/release.js stamp <yyyy-mm-dd>   CHANGELOG.md: its Unreleased entries go under this checkout's versions
+ *   node tools/release.js notes                prints the release page: those versions' entries (refused without any)
  */
 const fs = require('fs');
 const path = require('path');
@@ -112,7 +114,52 @@ function apply(root, b) {
     writes.forEach((w) => fs.writeFileSync(path.join(root, FILES[w[0]]), w[1]));
 }
 
-module.exports = { unchanged: unchanged, plan: plan, apply: apply, versions: versions, compare: compare, nextPatch: nextPatch };
+/* ---------- the changelog: every release says what is new and what is fixed ---------- */
+
+const UNRELEASED = '## Unreleased', GROUPS = ['### What\'s new', '### Bug fixes'];
+const CHANGELOG_URL = 'https://github.com/cosminmocan/idrive7-tidal/blob/main/CHANGELOG.md';
+const heading = (v) => '## App ' + v.app + ', service ' + v.tool;
+
+/** the text under the first heading for which is(line) holds, or null */
+function section(text, is) {
+    const lines = text.split('\n'), at = lines.findIndex((l) => /^## /.test(l) && is(l));
+    if (at < 0) return null;
+    let end = at + 1;
+    while (end < lines.length && !/^## /.test(lines[end])) end++;
+    return { at: at, end: end, lines: lines, body: lines.slice(at + 1, end).join('\n').trim() };
+}
+/** every entry under "What's new" or "Bug fixes", neither of them empty; else why not */
+function wrong(body) {
+    let group = null, n = 0;
+    const count = {};
+    body.split('\n').forEach((l) => {
+        if (/^#/.test(l)) { group = l; count[l] = 0; } else if (/^- \S/.test(l)) { n++; if (group) count[group]++; else count.none = 1; }
+    });
+    if (!n) return 'no entry';
+    if (count.none) return 'an entry outside "What\'s new" and "Bug fixes"';
+    const bad = Object.keys(count).filter((g) => GROUPS.indexOf(g) < 0 || !count[g])[0];
+    return bad ? '"' + bad + '" is empty or not one of ' + GROUPS.join(', ') : null;
+}
+/** the changelog with its Unreleased entries under the versions and the date; unchanged when there are none */
+function stamp(text, v, date) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(date)) throw new Error('date ' + date + ' is not yyyy-mm-dd');
+    const s = section(text, (l) => l === UNRELEASED);
+    if (!s || !s.body) return text;
+    const why = wrong(s.body);
+    if (why) throw new Error('CHANGELOG.md, Unreleased: ' + why);
+    if (section(text, (l) => l.indexOf(heading(v) + ' (') === 0)) throw new Error('CHANGELOG.md already has ' + heading(v).slice(3) + ': its Unreleased entries need a new version');
+    return s.lines.slice(0, s.at).concat([UNRELEASED, '', heading(v) + ' (' + date + ')', '', s.body, ''], s.lines.slice(s.end)).join('\n');
+}
+/** the release page for these versions */
+function notes(text, v) {
+    const s = section(text, (l) => l.indexOf(heading(v) + ' (') === 0);
+    const why = s ? wrong(s.body) : 'not there';
+    if (why) throw new Error('CHANGELOG.md, ' + heading(v).slice(3) + ': ' + why);
+    return s.lines[s.at] + '\n\n' + s.body + '\n\n[All changes](' + CHANGELOG_URL + ')\n\n---\n\nThe car\'s Store reads this release (`catalog.json`). To install: '
+        + 'Store → Settings → Add source → `cosminmocan/idrive7-tidal` → Releases.\n';
+}
+
+module.exports = { stamp: stamp, notes: notes, unchanged: unchanged, plan: plan, apply: apply, versions: versions, compare: compare, nextPatch: nextPatch };
 
 if (require.main === module) {
     const argv = process.argv.slice(2);
@@ -126,6 +173,11 @@ if (require.main === module) {
             JSON.parse(argv[1]).sort((a, b) => (a.id === TOOL ? -1 : b.id === TOOL ? 1 : 0)).forEach((b) => {
                 apply(root, b); console.log(b.id + ': ' + b.from + ' -> ' + b.to);
             });
+        } else if (argv[0] === 'stamp' && argv.length === 2) {
+            const f = path.join(root, 'CHANGELOG.md');
+            fs.writeFileSync(f, stamp(fs.readFileSync(f, 'utf8'), versions(root), argv[1]));
+        } else if (argv[0] === 'notes' && argv.length === 1) {
+            process.stdout.write(notes(fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'), versions(root)));
         } else if (argv[0] === 'unchanged' && argv.length === 3) {
             console.log(unchanged(readJson(argv[1]), argv[2] === 'none' ? null : readJson(argv[2])) ? 'yes' : 'no');
         } else if (argv[0] === 'versions' && argv.length === 1) {

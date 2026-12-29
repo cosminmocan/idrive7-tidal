@@ -4,6 +4,7 @@
 # layout, patch versions bumped automatically, nothing secret ever leaves this computer.
 #
 #   1. refuses unless on main, with a clean tree, level with origin/main: what is published is what is committed;
+#   1a. refuses without a changelog entry (tools/changelog-check.sh): every release says what is new and what is fixed;
 #   1b. the release gate (tools/release-gate.sh, task T1): make test, test-player, test-video-player and e2e as
 #      x86-64, the car's CPU; refuses if any fails, before anything is asked of GitHub, built or published;
 #   2. make dist, and the published catalog.json (none before the first release);
@@ -11,8 +12,9 @@
 #      gets the next patch (builds are byte-identical, so "differs" means "changed"); applied, rebuilt, planned
 #      again until nothing more changes (a new service version changes the app's requirement, so the app follows);
 #   4. nothing changed since the published release: stops, nothing is published;
-#   5. a bump: make test, then a commit "Release ..." (pre-commit scan) and a push (pre-push scan);
-#   6. tools/publish-catalog.sh, which scans exactly what it uploads before uploading.
+#   5. CHANGELOG.md's Unreleased entries go under the new versions; make test, then a commit "Release ..." (pre-commit scan) and a push (pre-push scan);
+#   6. tools/publish-catalog.sh, which scans exactly what it uploads before uploading, and shows those entries on
+#      the release page.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -25,6 +27,7 @@ OUT=dist/idrive7-tidal
 git fetch -q origin main
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "release: main is not level with origin/main" >&2; exit 1; }
 
+sh tools/changelog-check.sh || { echo "release: refused: no changelog entry; nothing was published" >&2; exit 1; }
 sh tools/release-gate.sh || { echo "release: refused: the tests failed as x86-64 (the car's CPU); nothing was published" >&2; exit 1; }
 
 PUB=build/published-catalog.json
@@ -54,10 +57,12 @@ if [ -f "$PUB" ] && [ "$bumped" = 0 ]; then
     [ "$same" = yes ] && { echo "release: nothing changed since the published release: nothing to publish"; exit 0; }
 fi
 
-if [ "$bumped" = 1 ]; then
+$NODE tools/release.js stamp "$(date +%F)"
+$NODE tools/release.js notes > build/release-notes.md
+if [ -n "$(git status --porcelain)" ]; then
     make test
     v=$($NODE tools/release.js versions)
-    git add native/cmocan-tidal/component.json native/cmocan-tidal/service.js apps/cmocan_tidal/app.json
+    git add CHANGELOG.md native/cmocan-tidal/component.json native/cmocan-tidal/service.js apps/cmocan_tidal/app.json
     git commit -q -m "Release: $v
 
 Patch versions bumped by make release for the components whose packages changed.
