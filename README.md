@@ -30,6 +30,8 @@ A personal, unofficial project. Not affiliated with TIDAL or BMW.
 Through the [MGU Store](https://github.com/robertnisipeanu/mgu-store) on the head unit: add this repository as a
 source and install **TIDAL**. The Store installs the **TIDAL service** with it. Details: [docs/INSTALL.md](docs/INSTALL.md).
 
+What changed in each release: [CHANGELOG.md](CHANGELOG.md).
+
 ## How it's built
 
 | Part | Where | What |

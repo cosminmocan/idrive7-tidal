@@ -1,0 +1,30 @@
+# Changelog
+
+What changes for whoever drives with it. Every release needs an entry: write it under "Unreleased", in plain words,
+under "What's new" or "Bug fixes". `make release` refuses without one, puts the versions and the date over it, and
+shows it on the release page. Releases before 0.1.5 are in the git history only.
+
+## Unreleased
+
+### What's new
+
+- The bar at the bottom is Back, Play / Pause and Home on every screen. Next and previous are on the steering wheel.
+- The car's left arrow puts the app away. The music plays on, and the app opens again where you left it.
+- Hold a track (a finger, or the controller) for its menu: Play next, Add to queue, Radio, Go to album, Go to artist,
+  add to or remove from favourites.
+- Hold an album, playlist, mix or artist to play or shuffle all of it. Albums and artists can also be favourites.
+- A Shuffle button over every track list.
+- Favourite artists in My music.
+- Now playing: tap the artist or the album to open it.
+- A widget for the home screen: what plays, with its cover and progress. Not tried in a car yet.
+- The app follows the car's language: German, Romanian, Spanish and Simplified Chinese, else English. Titles keep their
+  accents, and common Chinese characters are shown.
+
+### Bug fixes
+
+- A temporary TIDAL error no longer logs you out.
+- The part that talks to TIDAL is always started again after a failure; it used to be given up after a few.
+- A long pause or a slow connection no longer ends a track when its address expires more than once.
+- Waiting times are right when the car's clock jumps.
+- A track that is fully loaded no longer holds up the next download.
+- The QR log always has the service's start lines.

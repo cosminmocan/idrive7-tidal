@@ -149,6 +149,10 @@ These apply to every task below.
    cloning; `make test-hooks` checks them). Every finding is assessed in
    `docs/SECRETS.md` before anything is committed or pushed. Never commit or
    push with `--no-verify`.
+9. **Every release has a changelog** (the owner, 2026-12-29): what is new and
+   what is fixed, in plain words, under "Unreleased" in `CHANGELOG.md`, written
+   with the change itself. `make release` refuses without it and shows it on
+   the release page.
 
 ### Safety rules that must each have a test
 

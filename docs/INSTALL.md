@@ -81,6 +81,10 @@ make release          # on main, clean, level with GitHub
 (both through the secret-scan hooks), then publishes with `tools/publish-catalog.sh`. When nothing changed since the
 published release it stops and publishes nothing.
 
+**Changelog.** Every release says what is new and what is fixed: the entries under "Unreleased" in `CHANGELOG.md`.
+Without one `make release` refuses before anything else; else it puts the versions and the date over them, and they
+become the text of the release page. The car's Store does not show them (its catalog has no field for it).
+
 The publishing step makes the release `catalog` the first time (not "latest", not a draft), uploads the two packages
 and the icon, then writes and uploads `catalog.json` with each artifact's API address, and removes assets it no
 longer names. **Before any upload** it scans exactly what goes up with kingfisher (`tools/scan-dist.sh`: every file,

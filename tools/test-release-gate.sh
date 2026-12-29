@@ -7,7 +7,8 @@
 #   1. the gate alone runs the four targets in order, each with ARCH=amd64 even when ARCH=arm64 is set, and passes;
 #   2. the gate alone fails (exit 1, naming the target) when one fails, and runs nothing after it;
 #   3. release.sh with a failing gate refuses: non-zero, "refused", gh never called, nothing built, committed, pushed;
-#   4. release.sh with a passing gate goes on to the release (the first gh call), the gate having run first.
+#   4. release.sh with a passing gate goes on to the release (the first gh call), the gate having run first;
+#   5. without a changelog entry release.sh refuses before the gate; one for the versions in the checkout will do.
 # make is replaced by RELEASE_GATE_MAKE (a stub here that fails the target named in FAIL_AT); gh, make and docker
 # are stubs that only write down that they were called: nothing is ever published. PATH is cut to the stubs and
 # /usr/bin:/bin, so the real gh cannot be reached.
@@ -41,7 +42,8 @@ fresh() { rm -rf "$LOG"; mkdir -p "$LOG"; }
 git init -q --bare "$T/remote.git"
 git init -q -b main "$T/repo" || exit 1
 mkdir -p "$T/repo/tools"
-cp "$ROOT/tools/release.sh" "$ROOT/tools/release-gate.sh" "$ROOT/tools/arch.sh" "$T/repo/tools/" 2>/dev/null
+cp "$ROOT/tools/release.sh" "$ROOT/tools/release-gate.sh" "$ROOT/tools/arch.sh" "$ROOT/tools/changelog-check.sh" "$T/repo/tools/" 2>/dev/null
+printf '# Changelog\n\n## Unreleased\n\n- X.\n' > "$T/repo/CHANGELOG.md"
 (cd "$T/repo" && git add -A && git -c user.name=test -c user.email=test@example.invalid -c core.hooksPath=/dev/null commit -q -m scratch \
     && git remote add origin "$T/remote.git" && git push -q origin main) >/dev/null 2>&1 || { echo "FAIL  the scratch repository"; exit 1; }
 head0=$(git -C "$T/repo" rev-parse HEAD)
@@ -78,6 +80,19 @@ fresh
 check "4. the gate passes: the four ran first" "$(tr '\n' ',' < "$LOG/gate-make")" \
     "ARCH=amd64 test,ARCH=amd64 test-player,ARCH=amd64 test-video-player,ARCH=amd64 e2e,"
 has "4. then the release goes on (asks gh what is published)" "$LOG/gh" "release view catalog"
+
+echo "-- no release without a changelog entry"
+printf '# Changelog\n\n## Unreleased\n\n## App 0.1.0, service 0.1.0 (2026-01-01)\n\n- Old.\n' > "$T/repo/CHANGELOG.md"
+(cd "$T/repo" && git add -A && git -c user.name=test -c user.email=test@example.invalid -c core.hooksPath=/dev/null commit -q -m empty && git push -q origin main) >/dev/null 2>&1
+fresh
+(cd "$T/repo" && PATH="$SAFE_PATH" sh tools/release.sh test/test) > "$LOG/out" 2>&1
+check "5. nothing under Unreleased: make release exits non-zero" "$([ $? -ne 0 ] && echo nonzero || echo 0)" nonzero
+has "5. it says why" "$LOG/out" "refused: no changelog entry"
+absent "5. the gate never ran" "$LOG/gate-make"
+absent "5. gh never called" "$LOG/gh"
+mkdir -p "$T/repo/apps/cmocan_tidal" "$T/repo/native/cmocan-tidal"
+echo '  "version": "0.1.0",' | tee "$T/repo/apps/cmocan_tidal/app.json" > "$T/repo/native/cmocan-tidal/component.json"
+sh "$T/repo/tools/changelog-check.sh"; check "5. these versions have their entry already (a release run again): passes" $? 0
 
 [ "$failed" -eq 0 ] && echo "== release gate: all passed" || echo "== release gate: $failed failed"
 [ "$failed" -eq 0 ]
