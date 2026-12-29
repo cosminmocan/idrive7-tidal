@@ -36,6 +36,7 @@
  *   pb.playNext(id, kind) -> the queue's new length; the item right after the one playing (the newest first), through
  *                           insertAt (shuffle off later puts it after the item playing in the made order too); an
  *                           empty queue, or one played to its end: [item], played. A full queue (MAX_QUEUE): bad-request
+ *   pb.playLast(id, kind) -> the same at the queue's end: last in the play order and in the made order
  *   pb.status()             the contract's status.player (plus `skipped`: the tracks passed over, and why; `video`:
  *                           the picture { file, width, height } once the video player says it is open, else null)
  *   pb.active()             loading, playing, buffering or paused
@@ -75,7 +76,7 @@ const PLAYLIST_MAX_BYTES = 1024 * 1024;
 const DEFAULT_VIDEO_HEIGHT = 720;
 const ACTIVE = ['loading', 'playing', 'buffering', 'paused'];
 const REPEATS = ['off', 'all', 'one'];
-const MAX_QUEUE = 1000;                  // play's limit; playNext past it is refused
+const MAX_QUEUE = 1000;                  // play's limit; playNext and playLast past it are refused
 const HISTORY_KEPT = MAX_QUEUE;          // the queue's own limit
 
 function codeError(code, message) { const e = new Error(message || code); e.code = code; return e; }
@@ -87,7 +88,7 @@ const destroy = (s) => { try { s.destroy(); } catch (e) { /* gone */ } };
 function createPlayback(opts) {
     const o = opts || {};
     const log = o.log || (() => {});
-    const now = o.now || Date.now;
+    const now = o.now || require('./mono');
     const waits = o.retryWaits || WAITS;
     const outageMs = o.outageMs || OUTAGE_MS;
     const streamTimeoutMs = o.streamTimeoutMs || STREAM_TIMEOUT_MS;
@@ -296,6 +297,7 @@ function createPlayback(opts) {
                     if (skip) { if (d.length <= skip) { skip -= d.length; return; } d = d.slice(skip); skip = 0; }
                     offset += d.length;
                     breakAt = null; tries = 0;
+                    refreshed = false;   // this address worked: a later expiry (a long pause) may ask again
                     if (!c.player.stdin.write(d) && !full) {
                         full = true;
                         s.pause();
@@ -529,11 +531,11 @@ function createPlayback(opts) {
         history.push(slots[i]);
         if (history.length > HISTORY_KEPT) history.shift();
     }
-    /** for F3's playNext: one item into place i of the play order (in the made order: after the item before it) */
-    function insertAt(i, id, kind) {
+    /** one item into place i of the play order; in the made order: after the item before it (playNext), or last (playLast) */
+    function insertAt(i, id, kind, last) {
         const sl = nextSlot++;
         const after = i > 0 ? made.indexOf(slots[i - 1]) : -1;
-        made.splice(after + 1, 0, sl);
+        made.splice(last ? made.length : after + 1, 0, sl);
         tracks.splice(i, 0, id); kinds.splice(i, 0, kind === 'video' ? 'video' : 'track'); slots.splice(i, 0, sl);
         if (index >= i) { index++; if (cur) cur.index = index; }
         saveQueue();
@@ -667,17 +669,19 @@ function createPlayback(opts) {
         startTrack(i, 'jump');
         return true;
     }
-    function playNext(id, kind) {
-        const k = kind === 'video' ? 'video' : 'track';
+    function playNext(id, kind) { return enqueue(id, kind, false); }
+    function playLast(id, kind) { return enqueue(id, kind, true); }
+    function enqueue(id, kind, last) {
+        const k = kind === 'video' ? 'video' : 'track', what = last ? 'play last: ' : 'play next: ';
         if (!tracks.length || (ended && !cur)) {
-            log('play next: ' + k + ' ' + id + ', a new queue');
+            log(what + k + ' ' + id + ', a new queue');
             play([id], 0, [k]);
             return 1;
         }
         if (tracks.length >= MAX_QUEUE) throw codeError('bad-request', 'the queue is full (' + MAX_QUEUE + ')');
-        const at = Math.max(0, index) + 1;
-        insertAt(at, id, k);
-        log('play next: ' + k + ' ' + id + ' (' + (at + 1) + ' of ' + tracks.length + ')');
+        const at = last ? tracks.length : Math.max(0, index) + 1;
+        insertAt(at, id, k, last);
+        log(what + k + ' ' + id + ' (' + (at + 1) + ' of ' + tracks.length + ')');
         return tracks.length;
     }
 
@@ -714,7 +718,7 @@ function createPlayback(opts) {
         players: () => ({ running: pl.running > 0, exits: pl.exits, lastExit: pl.lastExit }),
         queue: () => ({ tracks: tracks.slice(), index: index, position: cur ? cur.position : 0 }),
         // the queue in play order (F2) and F3's queue, jump and playNext over it
-        playOrder: playOrder, page: page, jump: jump, playNext: playNext,
+        playOrder: playOrder, page: page, jump: jump, playNext: playNext, playLast: playLast,
     };
 }
 

@@ -30,11 +30,12 @@
  *     lc.scroll(steps)    plain lyrics: SCROLL_ROWS rows a step, kept inside the words
  *     lc.touch(phase, x, y)   for ctx.onTouch (listtouch.js firstTaker): a finger down on plain words drags them
  * Rule R1: any answer is cleaned (lines with whole ms and text, in time order; plain text; the provider), never trusted.
- * Letters: every word drawn goes through text.js (as titles do: screens.js txt and T.ascii in the wrapping and the
+ * Letters: every word drawn goes through text.js (as titles do: screens.js txt and T.clean in the wrapping and the
  * width of the lit line), so lyrics with diacritics (Romanian ă â î ș ț, German umlauts, decomposed or not) show
  * their plain letters, never "?", in the kit's ASCII fonts.
  * Node 8.9.4 syntax.
  */
+const I = require('./i18n');
 const M = require('./model');
 const P = require('./pages');
 const T = require('./text');
@@ -75,7 +76,7 @@ function credit(provider) {
     if (typeof provider !== 'string' || !provider.trim()) return '';
     const p = provider.trim();
     const name = p === p.toUpperCase() ? p.charAt(0) + p.slice(1).toLowerCase() : p;
-    return 'Lyrics: ' + name;
+    return I.t('Lyrics: {0}', name);
 }
 
 /** plain text in rows that fit w (words wrapped; a blank line stays a blank row); the last result kept */
@@ -87,14 +88,8 @@ function wrapRows(cv, text, size, w) {
     const width = (s) => cv.textWidth(s, size, o);
     const rows = [];
     text.replace(/\r/g, '').split('\n').forEach((para) => {
-        const words = T.ascii(para).split(/\s+/).filter(Boolean);
-        if (!words.length) { rows.push(''); return; }
-        let line = '';
-        words.forEach((wd) => {
-            const next = line ? line + ' ' + wd : wd;
-            if (!line || width(next) <= w) line = next; else { rows.push(line); line = wd; }
-        });
-        rows.push(line);
+        const lines = T.wrap(para, w, width);
+        if (lines.length) lines.forEach((l) => rows.push(l)); else rows.push('');
     });
     wrapped = { key: key, rows: rows };
     return rows;
@@ -104,7 +99,7 @@ function wrapRows(cv, text, size, w) {
 function draw(c, box, h) {
     const s = c.s, cv = c.cv, p = s.player, tr = p && p.track;
     if (!tr) return;
-    h.txt(c, 'Lyrics' + h.DOT + tr.title, box.x, box.y + 40, 23, c.p.dim, { w: box.w - 200 });
+    h.txt(c, I.t('Lyrics') + h.DOT + tr.title, box.x, box.y + 40, 23, c.p.dim, { w: box.w - 200 });
     const L = c.ui.lyrics;
     const g = { top: box.y + 52, bottom: box.y + box.h - 20, cy: box.y + 180, lineY: box.y + box.h - 8, lw: box.w - CREDIT_W };
     const video = tr.kind === 'video';
@@ -119,7 +114,7 @@ function draw(c, box, h) {
     if (plain) drawPlain(c, box, h, g, mine);
     else if (timed) drawTimed(c, box, h, g, mine.lines, pos);
     else {
-        const msg = video ? TEXT.video : !mine || mine.status === 'loading' ? TEXT.loading : mine.status === 'failed' ? TEXT.failed : TEXT.none;
+        const msg = I.t(video ? TEXT.video : !mine || mine.status === 'loading' ? TEXT.loading : mine.status === 'failed' ? TEXT.failed : TEXT.none);
         h.txt(c, msg, box.x, g.cy, SIZE, c.p.dim, { w: g.lw });
     }
     thinLine(c, box, h, g, pos, !plain);
@@ -155,7 +150,7 @@ function drawTimed(c, box, h, g, lines, pos) {
         const l = lines[j], on = j === cur && l.text !== '';
         let size = SIZE;
         if (on) {
-            const v = T.ascii(l.text);
+            const v = T.clean(l.text);
             size = CUR_SIZES.filter((z) => cv.textWidth(v, z, { font: 'light', literal: true }) <= g.lw)[0] || CUR_SIZES[CUR_SIZES.length - 1];
         }
         const color = on ? (a < 1 ? h.alpha(c.p.text, a) : c.p.text) : h.alpha(c.p.dim, (j < cur ? 0.7 : 1) * a);

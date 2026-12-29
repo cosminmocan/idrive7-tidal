@@ -1,7 +1,7 @@
 'use strict';
 /**
  * D2: the app's state machine, apps/cmocan_tidal/model.js: one pure function (state, event) -> state for the
- * screens NO_SERVICE, OFFLINE, LOGIN, LIBRARY, LIST, NOW_PLAYING, ERROR. No drawing and no require in it.
+ * screens NO_SERVICE, OFFLINE, LOGIN, LIBRARY, LIST, NOW_PLAYING, ERROR. No drawing in it, and only i18n.js required.
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -39,9 +39,24 @@ test('the screens are the seven named ones; the model starts on NO_SERVICE, conn
     assert.strictEqual(s.starting, true);
 });
 
-test('model.js requires nothing (no kit, no SDK) and does not change the state or event it is given', () => {
-    assert.ok(!/require\s*\(/.test(SRC), 'model.js has a require');
+test('model.js requires i18n.js only (no kit, no SDK) and does not change the state or event it is given', () => {
+    assert.deepStrictEqual(SRC.match(/require\s*\([^)]*\)/g), ["require('./i18n')"], 'what model.js requires');
     go(M.initial(), LOGGED_IN, { type: 'open-list', key: 'k', title: 'T', kind: 'tracks', source: { cmd: 'mixes' } }, { type: 'back' });
+});
+
+test('open-library (HOME): the library\'s first page and first row, from a deep list, now playing or the library itself', () => {
+    const list = (k) => ({ type: 'open-list', key: k, title: k, kind: 'tracks', source: { cmd: 'mixes' } });
+    const home = (s) => {
+        const h = M.reduce(s, { type: 'open-library' });
+        assert.deepStrictEqual([h.screen, h.stack.length, h.library, h.focus.area], ['LIBRARY', 0, { sel: 0, top: 0 }, 'page']);
+    };
+    const deep = go(M.initial(), LOGGED_IN, { type: 'cursor', sel: 3, top: 0 }, list('a'), list('b'), { type: 'focus', area: 'bar', bar: 2 });
+    assert.strictEqual(deep.stack.length, 2);
+    home(deep);
+    home(go(deep, { type: 'open-now-playing' }));
+    home(go(M.initial(), LOGGED_IN, { type: 'cursor', sel: 3, top: 0 }, { type: 'focus', area: 'bar', bar: 2 }));
+    const out = go(M.initial(), { type: 'no-service' });
+    assert.strictEqual(M.reduce(out, { type: 'open-library' }), out, 'not logged in: nothing');
 });
 
 test('no service: NO_SERVICE with a message, also after having been connected', () => {

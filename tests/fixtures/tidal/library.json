@@ -72,6 +72,7 @@
   },
   "favoriteTracks": [77777703, 17927864, 17927865, 58990486, 77777701, 77777702, 17927866],
   "favoriteAlbums": [17927863, 58990485, 77777700],
+  "favoriteArtists": [8847, 5555001],
   "mixes": [
     {"id": "0123456789abcdef0123456789abcd", "title": "My Mix 1", "subTitle": "Daft Punk, Justice", "shortSubtitle": "Daft Punk",
      "mixType": "DISCOVERY_MIX", "contentBehavior": "UNRESTRICTED", "sharingImages": null, "detailImages": {},

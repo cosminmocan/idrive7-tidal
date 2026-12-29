@@ -12,6 +12,7 @@
  */
 const { withAlpha } = require('./canvas');
 const { list, pill } = require('./sheet');
+const { t: tr } = require('./i18n');
 const G = require('./gauges');
 
 const W = 1600, TOP = 46, BOTTOM = 512, CONFIRM_MS = 5000;
@@ -22,10 +23,11 @@ const STEPS = { start: 'while starting', background: 'in its background work', s
 const WHO = { user: 'You', app: 'The app', rollback: 'Went back', reset: 'Reset to defaults', safe: 'Safe mode reset' };
 
 function wrap(r, s, size, w, max) {
-    const words = String(s).split(/\s+/), out = [];
+    // (translated whole, before it is cut in lines; Chinese has no spaces: between any two characters)
+    const words = tr(s).match(/\s*(?:[\u3000-\u9fff\uff00-\uffef][、。，；：）]*|[^\s\u3000-\u9fff\uff00-\uffef]+)/g) || [], out = [];
     let line = '';
-    words.forEach((wd) => {
-        const tryLine = line ? line + ' ' + wd : wd;
+    words.forEach((part) => {
+        const wd = part.trim(), tryLine = line ? line + (part !== wd ? ' ' : '') + wd : wd;
         if (r.textWidth(tryLine, size) > w && line) { out.push(line); line = wd; } else line = tryLine;
     });
     if (line) out.push(line);
@@ -118,7 +120,7 @@ function valueText(settings, key, v) {
 }
 function changeText(settings, c) {
     const s = settings.item && settings.item(c.key);
-    return (s ? s.label : c.key) + ': ' + valueText(settings, c.key, c.from) + ' > ' + valueText(settings, c.key, c.to);
+    return tr(s ? s.label : c.key) + ': ' + tr(valueText(settings, c.key, c.from)) + ' > ' + tr(valueText(settings, c.key, c.to));
 }
 
 function historySheet(settings) {
@@ -131,7 +133,7 @@ function historySheet(settings) {
             shown().forEach((x) => {
                 const e = x.e, more = e.changes.length > 1 ? ' (+' + (e.changes.length - 1) + ' more)' : '';
                 const live = armed === x.i && Date.now() - armedAt < CONFIRM_MS;
-                out.push({ label: when(e.at) + '   ' + (WHO[e.by] || e.by) + ':  ' + changeText(settings, e.changes[0]) + more,
+                out.push({ label: when(e.at) + '   ' + tr(WHO[e.by] || e.by) + ':  ' + changeText(settings, e.changes[0]) + more,
                     value: live ? 'Press again to go back' : 'Go back to before this', color: live ? RED : null });
             });
             return out;

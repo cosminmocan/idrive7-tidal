@@ -1,7 +1,8 @@
 'use strict';
 /**
- * model.js - the app's state machine: reduce(state, event) -> state. Pure: no drawing, no I/O, no require; the
- * state it is given is never changed (a new one is returned; the same object when nothing changes).
+ * model.js - the app's state machine: reduce(state, event) -> state. Pure: no drawing, no I/O; the
+ * state it is given is never changed (a new one is returned; the same object when nothing changes). Messages with a
+ * title or a number in them are made in the language in use (i18n.js, all it requires).
  *
  * Screens: NO_SERVICE (the tool is missing or not answering), OFFLINE (no internet), LOGIN (the QR code), LIBRARY
  * (favourites, playlists, mixes, search), LIST (a stack of lists: tracks, albums, playlists, mixes, results),
@@ -26,7 +27,7 @@
  *                             'kinds' (chip: which one)
  *   driving {moving}          the car's speed (kept; search works while moving too: the owner, 2026-11-28)
  *   focus {area, bar, tab, row, key}   where the controller is (U1): area 'page' (a list's row, a message's choice,
- *                             search's keys), 'bar' (bar: 0 PREVIOUS, 1 PLAY / PAUSE, 2 NEXT), 'tabs' (tab: 0 LIBRARY,
+ *                             search's keys), 'shuffle' (a track list's Shuffle button, in its caption), 'bar' (bar: 0 BACK, 1 PLAY / PAUSE, 2 HOME), 'tabs' (tab: 0 LIBRARY,
  *                             1 NOW PLAYING, then SETTINGS), 'progress' (now playing's progress line), 'scale' (a video's
  *                             scale button over its picture, V2); row: a message page's choice; key: the search key's
  *                             index (keyboard.js)
@@ -43,10 +44,11 @@
  *   queue-loaded {offset, total, index, items}   an answer to `queue`: from `want` it replaces the rows (the controller on
  *                             the item after the playing one), right after them it adds a page; else ignored
  *   queue-failed {code}       queue-cursor {sel, top}   (the knob, a finger)
+ *   favorite-known {kind, itemId, favorite}   whether an item is a favourite (asked when its row's menu opens): favKnown
  *   A status naming another item playing, another length or shuffle while the view is open asks for it again (the
  *   rows on the screen stay until the answer)
  *   notice {text}             a short line in the caption (Play next: what plays next)
- *   (wave A) a track or video row's menu (rowmenu.js: "Play next", "Radio"), opened by a finger held on the row or the
+ *   (wave A) a row's menu (rowmenu.js), opened by a finger held on the row or the
  *   knob's long press: rowMenu { key, row, top, items, sel } over the list; the controller is in it (area 'menu')
  *   row-menu {row, items}     opens it on row `row` of the list shown (items: ROW_MENU_ITEMS, the ones that row offers)
  *   row-menu-cursor {sel}     row-menu-close    (back closes it too, and so does anything that moves the list or
@@ -57,12 +59,15 @@
  *                             list of that kind in the stack is loaded again when shown; an error puts the heart back
  *                             with a short note (FAV_NOTE; offline, busy, no answer: their own words; an old service's
  *                             bad-request: nothing), the screen staying (no-service and the login still lead away)
+ *                             say (a row's menu): a note says what was done, or that an old service cannot
+ * open-list on now playing (a tap on the artist or the album): back from that list goes to now playing again.
  * A new screen or another list puts the controller on the page (now playing: on PLAY / PAUSE in the bar).
  * played {queue: {key, title, tracks}}: a track was started from a list; the screen stays (the owner's decision);
  * a video (contract 4) goes to now playing (open-now-playing, sent by tidal.js): videos are watched.
  * status.player.video (the picture's frame file, contract 4) is kept as player.video, or null.
  * Node 8.9.4 syntax.
  */
+const I = require('./i18n');
 
 const SCREENS = ['NO_SERVICE', 'OFFLINE', 'LOGIN', 'LIBRARY', 'LIST', 'NOW_PLAYING', 'ERROR'];
 const LOGINS = ['logged-out', 'login-pending', 'logged-in'];
@@ -75,11 +80,11 @@ const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const SEARCH_ZONES = ['keys', 'results', 'kinds'];
 const KEY_START = 10;       // Q (keyboard.js START)
 const MAX_KEYS = 64;
-const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons', 'queue'];
+const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons', 'queue', 'shuffle'];
 const NP_VIEWS = ['lyrics', 'queue'];
 const NP_BUTTONS = 6;       // npbuttons.js IDS
 const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
-const ROW_MENU_ITEMS = ['next', 'radio'];   // rowmenu.js: Play next, Radio
+const ROW_MENU_ITEMS = ['play', 'shuffle', 'next', 'last', 'radio', 'album', 'artist', 'favorite'];   // rowmenu.js ITEMS
 const BAR_BUTTONS = 3;
 
 const NO_RADIO_TEXT = 'No radio for this track';
@@ -105,6 +110,7 @@ const ERRORS = {
 const UNKNOWN_ERROR = { screen: null, message: 'Something went wrong' };
 // F1: the heart's change failed (TIDAL refused it: the QR login may not be allowed to write)
 const FAV_NOTE = 'Can\'t change favourites';
+const OLD_SERVICE_TEXT = 'The TIDAL service needs an update';
 const FAV_OWN_WORDS = ['offline', 'rate-limited', 'busy', 'timeout', 'disconnected'];
 const FAV_LEAVE = ['no-service', 'not-logged-in', 'login-expired'];
 
@@ -125,6 +131,7 @@ function initial() {
         npQueue: null,
         rowMenu: null,
         favPending: null,
+        favKnown: {},
         queue: null,
         errorCode: null,
     };
@@ -150,6 +157,7 @@ function cleanTrack(t) {
         streamReady: t.streamReady !== false, explicit: t.explicit === true,
     };
     if (t.kind === 'video') o.kind = 'video';
+    if (isNum(t.artistId)) o.artistId = t.artistId;
     return o;
 }
 // the frame file a video's picture is in, as mgu-render takes it: /dev/shm/mgu-video-<name>, letters, digits, - _ .
@@ -202,11 +210,11 @@ function onSkipped(before, n) {
     fresh.forEach((k) => { u[k.id] = true; });
     let r = assign(n, { unavailable: u });
     if (!was) return r;
-    const k = fresh[0], why = SKIP_REASON[k.error] || 'could not be played', title = titleOf(n, k.id);
+    const k = fresh[0], why = I.t(SKIP_REASON[k.error] || 'could not be played'), title = titleOf(n, k.id);
     let text;
-    if (fresh.length > 1) text = 'Skipped ' + fresh.length + ' tracks that could not be played';
-    else if (title) text = 'Skipped: ' + title + ' (' + why + ')';
-    else text = 'Skipped 1 track (' + why + ')';
+    if (fresh.length > 1) text = I.n(fresh.length, 'Skipped {0} track that could not be played', 'Skipped {0} tracks that could not be played');
+    else if (title) text = I.t('Skipped: {0} ({1})', title, why);
+    else text = I.t('Skipped 1 track ({0})', why);
     r = assign(r, { message: text });
     return r;
 }
@@ -324,13 +332,13 @@ function onError(s, code, extra) {
 /** the item playing is this one (videos and tracks have separate ids) */
 function playingIs(s, kind, id) {
     const t = s.player && s.player.track;
-    return !!(t && t.id === id && (t.kind === 'video') === (kind === 'video'));
+    return !!(t && (kind === 'track' || kind === 'video') && t.id === id && (t.kind === 'video') === (kind === 'video'));
 }
 function onFavoriteSet(s, ev) {
     if ((ev.kind !== 'track' && ev.kind !== 'video') || typeof ev.on !== 'boolean' || !playingIs(s, ev.kind, ev.itemId)) return s;
     return assign(s, { player: assign(s.player, { favorite: ev.on }), favPending: { kind: ev.kind, itemId: ev.itemId, on: ev.on, was: s.player.favorite } });
 }
-/** the favourites list of `kind` ('tracks', 'videos') in the stack: loaded again when shown, its rows kept meanwhile */
+/** the favourites list of `kind` ('tracks', 'videos', 'albums', 'artists') in the stack: loaded again when shown, its rows kept meanwhile */
 function reloadFavorites(s, kind) {
     let changed = false;
     const st = s.stack.map((f) => {
@@ -348,14 +356,25 @@ function onFavoriteDone(s, ev) {
     let n = mine ? assign(s, { favPending: null }) : s;
     const here = mine && playingIs(n, q.kind, q.itemId);
     if (a.ok) {
-        if (here && typeof a.favorite === 'boolean') n = assign(n, { player: assign(n.player, { favorite: a.favorite }) });
-        return reloadFavorites(n, q.kind === 'video' ? 'videos' : 'tracks');
+        const v = typeof a.favorite === 'boolean' ? a.favorite : q.on === true;
+        // (from a row's menu: the item playing's heart follows, unless a press on the heart itself is on its way)
+        if (here || (ev.say && !n.favPending && playingIs(n, q.kind, q.itemId))) n = assign(n, { player: assign(n.player, { favorite: v }) });
+        n = onFavoriteKnown(n, { kind: q.kind, itemId: q.itemId, favorite: v });
+        if (ev.say) n = assign(n, { message: v ? 'Added to favourites' : 'Removed from favourites' });
+        return reloadFavorites(n, q.kind + 's');
     }
     if (here) n = assign(n, { player: assign(n.player, { favorite: fp.was }) });
     const code = typeof a.error === 'string' ? a.error : 'bad-answer';
     if (FAV_LEAVE.indexOf(code) >= 0) return onError(n, code, {});
-    if (code === 'bad-request') return n;   // a service before contract 5
+    if (code === 'bad-request') return ev.say ? assign(n, { message: OLD_SERVICE_TEXT }) : n;   // an older service
     return assign(n, { message: FAV_OWN_WORDS.indexOf(code) >= 0 ? ERRORS[code].message : FAV_NOTE });
+}
+
+function onFavoriteKnown(s, ev) {
+    if (typeof ev.kind !== 'string' || !isNum(ev.itemId) || typeof ev.favorite !== 'boolean') return s;
+    const o = {};
+    o[ev.kind + ':' + ev.itemId] = ev.favorite;
+    return assign(s, { favKnown: assign(s.favKnown, o) });
 }
 
 function onBack(s) {
@@ -371,6 +390,7 @@ function onBack(s) {
         }
         case 'LIST': {
             const st = s.stack.slice(0, -1);
+            if (top(s) && top(s).fromPlaying && trackOn(s)) return assign(s, { stack: st, screen: 'NOW_PLAYING', back: st.length ? 'LIST' : 'LIBRARY' });
             return assign(s, { stack: st, screen: st.length ? 'LIST' : 'LIBRARY' });
         }
         default: return s;
@@ -392,7 +412,7 @@ function searchFrame(query, kind, prev) {
     const loads = query.length >= MIN_QUERY;
     const keep = loads && prev && prev.kind === 'search' && prev.of === kind ? prev.items : [];
     return {
-        key: 'search:' + kind + ':' + query, title: query ? 'Search: ' + query : 'Search', kind: 'search', of: kind,
+        key: 'search:' + kind + ':' + query, title: query ? I.t('Search: {0}', query) : I.t('Search'), kind: 'search', of: kind,
         source: { cmd: 'search', params: { query: query, kind: kind } },
         items: keep, total: null, loading: loads, error: null, stale: false, sel: 0, top: 0,
     };
@@ -490,9 +510,15 @@ function step(s, ev) {
         }
         case 'open-library':
             if (s.service.login !== 'logged-in') return s;
-            return assign(s, { screen: 'LIBRARY', stack: [], message: null, offlineBrowse: s.service.online === false });
+            return assign(s, { screen: 'LIBRARY', stack: [], message: null, back: null, offlineBrowse: s.service.online === false,
+                library: { sel: 0, top: 0 }, focus: assign(s.focus, { area: 'page' }) });
         case 'open-list':
             if (typeof ev.key !== 'string' || !isObj(ev.source) || typeof ev.source.cmd !== 'string') return s;
+            if (s.screen === 'NOW_PLAYING') {
+                // (the list left there already is this one: shown again, not twice in the stack)
+                const f = top(s), here = f && f.key === ev.key;
+                return assign(s, { screen: 'LIST', stack: (here ? s.stack.slice(0, -1) : s.stack).concat([assign(here ? f : newFrame(ev), { fromPlaying: true })]), message: null, back: null });
+            }
             return assign(s, { screen: 'LIST', stack: s.stack.concat([newFrame(ev)]), message: null });
         case 'list-loaded': {
             const i = frameIndex(s, ev.key);
@@ -619,6 +645,7 @@ function step(s, ev) {
         case 'focus': return onFocus(s, ev);
         case 'favorite-set': return onFavoriteSet(s, ev);
         case 'favorite-done': return onFavoriteDone(s, ev);
+        case 'favorite-known': return onFavoriteKnown(s, ev);
         case 'cursor': {
             if (!isNum(ev.sel) || !isNum(ev.top)) return s;
             if (s.screen === 'LIST' && s.stack.length) {
@@ -644,6 +671,11 @@ function seekable(s) {
     const p = s.player;
     return !!(p && p.track && p.state !== 'idle' && p.state !== 'error' && ((p.duration && p.duration > 0) || (p.track.duration && p.track.duration > 0)));
 }
+/** a track list with something to play has a Shuffle button in its caption (search's results have no room for one) */
+function canShuffle(s) {
+    const f = top(s);
+    return !!(s.screen === 'LIST' && f && f.kind === 'tracks' && f.items.some((t, i) => isObj(t) && playable(s, f, i)));
+}
 /** where the controller is, as it acts: now playing with a track has no other place on its page than the progress line */
 function area(s) {
     const a = s.focus.area;
@@ -657,12 +689,13 @@ function area(s) {
         // the button row (Q5): only while a track is on
         if (a === 'buttons') return trackOn(s) ? 'buttons' : 'bar';
         if (a === 'page' && trackOn(s)) return 'bar';
-        return a;
+        return a === 'shuffle' ? 'page' : a;
     }
     // a row's menu (wave A): the controller is in it while it is open
     if (s.rowMenu && s.screen === 'LIST') return 'menu';
+    if (a === 'shuffle') return canShuffle(s) ? 'shuffle' : 'page';
     return a === 'progress' || a === 'scale' || a === 'buttons' || a === 'queue' ? 'bar' : a;
 }
 
 module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, playable: playable, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
+    area: area, playable: playable, canShuffle: canShuffle, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

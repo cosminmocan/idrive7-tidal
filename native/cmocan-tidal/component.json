@@ -30,6 +30,7 @@
     { "path": "storage_probe.js", "from": "storage_probe.js", "mode": "0644" },
     { "path": "favorite.js", "from": "favorite.js", "mode": "0644" },
     { "path": "lyrics.js", "from": "lyrics.js", "mode": "0644" },
+    { "path": "mono.js", "from": "mono.js", "mode": "0644" },
     { "path": "sockgroup.js", "from": "sockgroup.js", "mode": "0644" },
     { "path": "cleanup.js", "from": "cleanup.js", "mode": "0644" },
     { "path": "check.js", "from": "check.js", "mode": "0644" },

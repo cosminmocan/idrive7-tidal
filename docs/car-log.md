@@ -1,6 +1,6 @@
 # Car log
 
-Results of the checks done in the car (WORKPLAN.md, phase K). A line counts as passed only when it was done in the
+Results of the checks done in the car (docs/workplan-v1.md, phase K). A line counts as passed only when it was done in the
 car.
 
 ## 2026-11-27: first install (service 0.1.1, app 0.1.0), from the Store

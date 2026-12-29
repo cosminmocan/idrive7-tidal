@@ -56,11 +56,26 @@ test('favorite on: reaches TIDAL as setFavorite(track, id, true); the answer is 
     } finally { await h.close(); }
 });
 
+test('contract 6: albums and artists too, their lists asked again; without `on` it only reads', async () => {
+    const h = await setup();
+    try {
+        const list = (kind) => h.req({ cmd: 'favorites', kind: kind }).then((a) => valid('favorites', a).items.map((x) => x.id));
+        assert.deepStrictEqual([await list('albums'), await list('artists')], [[], []]);
+        assert.strictEqual(valid('favorite', await h.req({ cmd: 'favorite', kind: 'album', itemId: 5, on: true })).favorite, true);
+        assert.strictEqual(valid('favorite', await h.req({ cmd: 'favorite', kind: 'artist', itemId: 6, on: true })).favorite, true);
+        assert.deepStrictEqual(calls(h, 'setFavorite').map((c) => c.args), [['album', 5, true], ['artist', 6, true]]);
+        assert.deepStrictEqual([await list('albums'), await list('artists')], [[5], [6]], 'not from the cache');
+        assert.strictEqual(valid('favorite', await h.req({ cmd: 'favorite', kind: 'album', itemId: 5 })).favorite, true);
+        assert.strictEqual(valid('favorite', await h.req({ cmd: 'favorite', kind: 'track', itemId: 1 })).favorite, false);
+        assert.strictEqual(calls(h, 'setFavorite').length, 2, 'reading changes nothing');
+    } finally { await h.close(); }
+});
+
 test('favorite: bad requests (kind, itemId, on missing or wrong) are bad-request and reach TIDAL never; logged out is not-logged-in', async () => {
     const h = await setup();
     try {
-        const bad = [{ kind: 'album', itemId: 1, on: true }, { kind: 'track', itemId: 0, on: true }, { kind: 'track', itemId: 1.5, on: true },
-            { kind: 'track', itemId: 1 }, { kind: 'track', itemId: 1, on: 'yes' }, { itemId: 1, on: true }, { kind: 'track', id: 1, on: true }];
+        const bad = [{ kind: 'mix', itemId: 1, on: true }, { kind: 'track', itemId: 0, on: true }, { kind: 'track', itemId: 1.5, on: true },
+            { kind: 'track', itemId: 1, on: null }, { kind: 'track', itemId: 1, on: 'yes' }, { itemId: 1, on: true }, { kind: 'track', id: 1, on: true }];
         for (let i = 0; i < bad.length; i++) {
             const a = await h.req(Object.assign({ id: 50 + i, cmd: 'favorite' }, bad[i]));
             assert.deepStrictEqual([a.ok, a.error], [false, 'bad-request'], JSON.stringify(bad[i]));

@@ -6,14 +6,18 @@
  *    uid and never root), it holds lib/netx.js and does every HTTPS request for the service. It keeps no file.
  *      parent -> { op: 'request', id, req: { method, url, headers, body | body64, timeoutMs, maxBytes } }
  *                { op: 'open', id, sid, req: { url, headers, timeoutMs } }   { op: 'close', sid }   { op: 'stop' }
+ *                { op: 'pause', sid }   { op: 'resume', sid }
  *      child  -> { ev: 'ready', uid }   { ev: 'reply', id, ok, value | error: { code, message, status, retryAfter } }
  *                { ev: 'log', line }
  *    A stream's bytes go to the parent on fd 4 in frames: type (u8: 1 bytes, 2 end, 3 error with a JSON
- *    { code, message }), stream id (u32 LE), length (u32 LE), payload. The pipe's backpressure holds the download:
- *    when the parent stops reading, the HTTP stream is paused.
+ *    { code, message }), stream id (u32 LE), length (u32 LE), payload. Each stream is held on its own: when its
+ *    reader is behind, the parent says pause for that stream and the child pauses its HTTP stream; the pipe itself
+ *    is always read, so a full track never holds up another one. A pipe that is full holds them all (the parent
+ *    is busy).
  *
- * 2. Required by the service (root), createClientLink() forks that program, starts it again when it dies (at most
- *    `max` times in `windowMs`), and gives the service a netx with the shape of docs/INTERNAL-API.md whose requests
+ * 2. Required by the service (root), createClientLink() forks that program, starts it again when it dies (`max` times
+ *    in `windowMs` quickly, then every `slowMs`: the app's polling keeps the service up, so it must not stay without
+ *    a client for good), and gives the service a netx with the shape of docs/INTERNAL-API.md whose requests
  *    and streams go through the child. So the TIDAL module itself (lib/tidal.js) runs in the root service, where its
  *    files (session.json, covers/) stay root's; only the network runs as the internet uid.
  *
@@ -63,7 +67,7 @@ function runChild() {
     catch (e) { log('client: no stream pipe: ' + e.message); }
     const streams = {};   // sid -> Readable
     const held = [];      // streams paused until the pipe drains
-    if (pipe) pipe.on('drain', () => { held.splice(0).forEach((s) => { if (!s.gone) s.resume(); }); });
+    if (pipe) pipe.on('drain', () => { held.splice(0).forEach((s) => { s.full = false; if (!s.gone && !s.behind) s.resume(); }); });
     function frame(type, sid, payload) {
         if (!pipe) return true;
         pipe.write(header(type, sid, payload ? payload.length : 0));
@@ -87,7 +91,7 @@ function runChild() {
             let over = false;
             s.on('data', (d) => {
                 if (over) return;
-                if (!frame(T_DATA, sid, d)) { s.pause(); held.push(s); }
+                if (!frame(T_DATA, sid, d) && !s.full) { s.full = true; s.pause(); held.push(s); }
             });
             s.on('end', () => { if (over) return; over = true; delete streams[sid]; frame(T_END, sid); });
             s.on('error', (e) => { if (over) return; over = true; delete streams[sid]; frame(T_ERR, sid, Buffer.from(JSON.stringify(plainError(e)))); });
@@ -98,6 +102,13 @@ function runChild() {
         streams[m.sid] = null;
         if (s) { s.gone = true; try { s.destroy(); } catch (e) { /* gone */ } }
         setTimeout(() => { if (streams[m.sid] === null) delete streams[m.sid]; }, 60000);
+    }
+    /** the reader of one stream is behind (or wants more again) */
+    function onHold(m, behind) {
+        const s = streams[m.sid];
+        if (!s) return;
+        s.behind = behind;
+        if (behind) s.pause(); else if (!s.full) s.resume();
     }
     function end() {
         Object.keys(streams).forEach((k) => { if (streams[k]) { try { streams[k].destroy(); } catch (e) { /* gone */ } } });
@@ -110,6 +121,8 @@ function runChild() {
         if (m.op === 'request') onRequest(m);
         else if (m.op === 'open') onOpen(m);
         else if (m.op === 'close') onClose(m);
+        else if (m.op === 'pause') onHold(m, true);
+        else if (m.op === 'resume') onHold(m, false);
         else if (m.op === 'stop') end();
     });
     process.on('disconnect', end);   // the parent went: so do we
@@ -119,28 +132,27 @@ function runChild() {
 /* =============================== the service's side =============================== */
 
 /**
- * createClientLink({ fork, file, env, uid, leasePath, log, restarts: { max, windowMs, delayMs }, now })
+ * createClientLink({ fork, file, env, uid, leasePath, log, restarts: { max, windowMs, delayMs, slowMs }, now })
  *   link.start()              forks the client (refused for uid 0)
  *   link.stop() -> Promise    ends it (stop, then SIGTERM, then SIGKILL) and waits for its exit
  *   link.netx                 { online, request, openStream, close }: docs/INTERNAL-API.md's shape
- *   link.state()              { running, restarts, lastExit, gaveUp, error }
+ *   link.state()              { running, restarts, lastExit, gaveUp (it kept ending: started every slowMs only), error }
  */
 function createClientLink(opts) {
     const o = opts || {};
     const log = o.log || (() => {});
-    const now = o.now || Date.now;
-    const rs = Object.assign({ max: 5, windowMs: 10 * 60000, delayMs: 2000 }, o.restarts || {});
+    const now = o.now || require('./mono');
+    const rs = Object.assign({ max: 5, windowMs: 10 * 60000, delayMs: 2000, slowMs: 2 * 60000 }, o.restarts || {});
     const st = { running: false, restarts: 0, lastExit: null, gaveUp: false, error: null };
     let child = null, stopping = false, restartTimer = null, ids = 0, sids = 0;
     const restartsAt = [];
     let pending = {};      // id -> { resolve, reject, timer }
     let streams = {};      // sid -> FrameStream
-    let pausedPipe = false;
     let buf = null;
 
     class FrameStream extends Readable {
-        constructor(sid) { super({ highWaterMark: 64 * 1024 }); this.sid = sid; this.on('error', () => { /* the reader has its own */ }); }
-        _read() { if (pausedPipe && child && child.stdio[4]) { pausedPipe = false; child.stdio[4].resume(); } }
+        constructor(sid) { super({ highWaterMark: 64 * 1024 }); this.sid = sid; this.behind = false; this.on('error', () => { /* the reader has its own */ }); }
+        _read() { if (this.behind) { this.behind = false; send({ op: 'resume', sid: this.sid }); } }
         _destroy(e, cb) {
             if (streams[this.sid] === this) { delete streams[this.sid]; send({ op: 'close', sid: this.sid }); }
             cb(e);
@@ -160,7 +172,7 @@ function createClientLink(opts) {
             const s = streams[sid];
             if (!s) continue;   // a stream that was left: read and dropped
             if (type === T_DATA) {
-                if (!s.push(payload) && !pausedPipe && child && child.stdio[4]) { pausedPipe = true; child.stdio[4].pause(); }
+                if (!s.push(payload) && !s.behind) { s.behind = true; send({ op: 'pause', sid: sid }); }
             } else if (type === T_END) { delete streams[sid]; s.push(null); }
             else if (type === T_ERR) {
                 delete streams[sid];
@@ -177,7 +189,7 @@ function createClientLink(opts) {
         Object.keys(p).forEach((id) => { clearTimeout(p[id].timer); p[id].reject(codeError('offline', why)); });
         const s = streams; streams = {};
         Object.keys(s).forEach((sid) => s[sid].destroy(codeError('offline', why)));
-        buf = null; pausedPipe = false;
+        buf = null;
     }
 
     function start() {
@@ -191,7 +203,7 @@ function createClientLink(opts) {
         catch (e) { st.error = 'the client did not start: ' + e.message; log(st.error); return onExit(null, null, null); }
         if (!c) { st.error = 'the client did not start'; return; }
         child = c;
-        st.running = true; st.error = null;
+        st.running = true;
         const lines = (stream) => { if (!stream) return; let b = ''; stream.setEncoding('utf8');
             stream.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\n')) >= 0) { log('client: ' + b.slice(0, i)); b = b.slice(i + 1); } if (b.length > 65536) b = ''; }); };
         lines(c.stdout); lines(c.stderr);
@@ -202,7 +214,7 @@ function createClientLink(opts) {
                 const p = pending[m.id]; delete pending[m.id]; clearTimeout(p.timer);
                 if (m.ok) p.resolve(m.value); else p.reject(codeError((m.error && m.error.code) || 'tidal-error', m.error && m.error.message, { status: m.error && m.error.status, retryAfter: m.error && m.error.retryAfter }));
             } else if (m.ev === 'log') log(m.line);
-            else if (m.ev === 'ready') log('client running as uid ' + m.uid);
+            else if (m.ev === 'ready') { st.error = null; st.gaveUp = false; log('client running as uid ' + m.uid); }
         });
         c.on('error', (e) => log('client: ' + e.message));
         c.on('exit', (code, signal) => { if (child === c) onExit(c, code, signal); });
@@ -216,10 +228,13 @@ function createClientLink(opts) {
         log('client ended (' + st.lastExit + ')');
         const t = now();
         while (restartsAt.length && t - restartsAt[0] > rs.windowMs) restartsAt.shift();
-        if (restartsAt.length >= rs.max) { st.gaveUp = true; st.error = 'the client ended ' + (rs.max + 1) + ' times; not started again'; log(st.error); return; }
-        restartsAt.push(t);
-        st.restarts++;
-        restartTimer = setTimeout(start, rs.delayMs);
+        const often = restartsAt.length >= rs.max;
+        if (often) {
+            st.error = 'the client ended ' + (rs.max + 1) + ' times; started again every ' + Math.round(rs.slowMs / 1000) + ' s only';
+            if (!st.gaveUp) log(st.error);
+        } else restartsAt.push(t);
+        st.gaveUp = often;
+        restartTimer = setTimeout(() => { st.restarts++; start(); }, often ? rs.slowMs : rs.delayMs);
     }
     function stop() {
         stopping = true;

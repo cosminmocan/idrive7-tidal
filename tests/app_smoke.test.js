@@ -34,6 +34,7 @@ function stage(into) {
     fs.readdirSync(APP).filter((f) => /\.js$/.test(f)).forEach((f) => {
         fs.writeFileSync(path.join(js, f === 'main.js' ? 'app.js' : f), fs.readFileSync(path.join(APP, f)));
     });
+    copyDir(path.join(APP, 'locales'), path.join(js, 'locales'));
     copyDir(path.join(KIT, 'runtime'), path.join(js, 'kit'));
     const rt = {};
     ['id', 'title', 'version', 'screens', 'settings', 'config', 'startWidget'].forEach((k) => { rt[k] = spec[k] === undefined ? null : spec[k]; });

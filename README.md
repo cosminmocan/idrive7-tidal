@@ -8,9 +8,20 @@ A personal, unofficial project. Not affiliated with TIDAL or BMW.
 ## What it does
 
 - Log in by scanning a QR code with your phone.
-- Your favourites, playlists, mixes, albums, videos, and search with an on-screen keyboard.
+- Your favourites (tracks, albums, artists, videos), playlists, mixes, and search with an on-screen keyboard.
+- The bar on every screen: Back, Play / Pause, Home (straight to the library, while the music plays on). Next and
+  previous are on the steering wheel: press to skip, hold to wind. The car's own left arrow puts the app away; the
+  music plays on, and the app is where you left it.
+- A Shuffle button over every track list, for the whole list.
+- Hold a row (or the controller) for its menu. A track: Play next, Add to queue, Radio, Go to album, Go to artist,
+  add to or remove from favourites. An album, playlist, mix or artist: Play and Shuffle; albums and artists also
+  as favourites.
+- Now playing: tap the artist or the album to open it.
+- A widget for the home screen: what plays, with its cover and progress. (Not tried in a car yet.)
 - Music and video. Video is decoded in hardware, with Best fit, Fill or Zoom. By default the picture shows only
   while parked; a setting turns that off.
+- In the car's display language: English, German, Romanian, Spanish or Simplified Chinese, following the iDrive's
+  own setting. Any other language shows English. Titles in Chinese are drawn as they are.
 - Now playing in the instrument cluster, with the cover and a progress bar: for 10 seconds when a track or video
   starts, and at once out of the way when the car wants that place (the phone, the call list), until the next track.
 
@@ -32,7 +43,8 @@ The app talks to the service over a local socket ([docs/PROTOCOL.md](docs/PROTOC
 
 ## Develop
 
-Needs Docker only. Tests run natively on the Mac (arm64), and the car's packages are built for x86-64.
+Needs Docker only. Tests run on the computer's own CPU (x86-64, or arm64 on a Mac); the car's packages are built for
+x86-64. Every push runs the tests on GitHub (`.github/workflows/test.yml`).
 
 ```sh
 make test          # unit tests, Node 8.9.4 and current Node
@@ -40,7 +52,13 @@ make e2e           # the real service, players and app against a fake TIDAL
 make release       # all tests as x86-64, then build and publish to the Store's catalog
 ```
 
-`make hooks` installs the git hooks (a secret scan before every commit and push).
+`make hooks` installs the git hooks (a secret scan before every commit and push). The Python tools that need a package
+(baking fonts, rendering icons) run in `.venv`: `uv sync`, then `uv run python <tool>`.
+
+**Another language:** copy a file of `apps/cmocan_tidal/locales/`, name the car's language in it (`hmiLanguages`,
+`rhmiTexts`) and translate its `words`; `tests/app_i18n.test.js` says what is missing, has no glyph or is cut on a
+screen. New letters go into the fonts with `tools/bake_locale_fonts.py`. Pictures of every screen in a language:
+`node tools/screens.js preview/de de`.
 
 ## Credits
 

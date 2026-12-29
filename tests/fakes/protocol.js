@@ -8,11 +8,14 @@
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
     'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'log', 'exit',
     // contract 5 (Q5, phase 5)
-    'favorite', 'mode', 'queue', 'jump', 'playNext', 'radio', 'lyrics'];
+    'favorite', 'mode', 'queue', 'jump', 'playNext', 'radio', 'lyrics',
+    // contract 6
+    'playLast'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
 const ITEM_KINDS = ['track', 'video'];
+const FAVORITE_KINDS = ['track', 'video', 'album', 'artist'];   // contract 6: albums and artists too
 const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const DEFAULT_VIDEO_HEIGHT = 720;
@@ -65,11 +68,13 @@ function track(errs, t) {
     nullable(errs, t, 'album', () => need(errs, isObj(t.album) && isInt(t.album.id) && typeof t.album.title === 'string', 'album must be {id, title} or null'));
     nullable(errs, t, 'coverId', () => str(errs, t, 'coverId'));
     int(errs, t, 'duration', 0); bool(errs, t, 'streamReady'); bool(errs, t, 'explicit');
+    int(errs, t, 'artistId', 1, undefined, true);   // contract 6: the first artist's id
 }
 function album(errs, a) {
     int(errs, a, 'id', 1); nestr(errs, a, 'title');
     need(errs, Array.isArray(a.artists) && a.artists.every((x) => typeof x === 'string'), 'artists must be a list of strings');
     nullable(errs, a, 'coverId', () => str(errs, a, 'coverId')); int(errs, a, 'numberOfTracks', 0);
+    int(errs, a, 'artistId', 1, undefined, true);
 }
 function playlist(errs, p) {
     nestr(errs, p, 'uuid'); nestr(errs, p, 'title'); int(errs, p, 'numberOfTracks', 0);
@@ -87,7 +92,7 @@ function mix(errs, m) { nestr(errs, m, 'id'); nestr(errs, m, 'title'); str(errs,
 
 /* ---------- control socket: requests ---------- */
 const REQUEST_PARAMS = {
-    favorites: (e, r) => { oneOf(e, r, 'kind', ['tracks', 'albums', 'videos']); paging(e, r); },
+    favorites: (e, r) => { oneOf(e, r, 'kind', ['tracks', 'albums', 'artists', 'videos']); paging(e, r); },
     playlists: (e, r) => paging(e, r),
     playlist: (e, r) => { nestr(e, r, 'uuid'); paging(e, r); },
     album: (e, r) => { int(e, r, 'albumId', 1); paging(e, r); },
@@ -104,11 +109,13 @@ const REQUEST_PARAMS = {
     },
     prefs: (e, r) => { oneOf(e, r, 'quality', QUALITIES, true); oneOf(e, r, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, r, 'normalize', true); },
     // contract 5
-    favorite: (e, r) => { oneOf(e, r, 'kind', ITEM_KINDS); int(e, r, 'itemId', 1); bool(e, r, 'on'); },
+    // (contract 6: without `on` it only reads)
+    favorite: (e, r) => { oneOf(e, r, 'kind', FAVORITE_KINDS); int(e, r, 'itemId', 1); bool(e, r, 'on', true); },
     mode: (e, r) => { bool(e, r, 'shuffle', true); oneOf(e, r, 'repeat', REPEAT_MODES, true); },
     queue: (e, r) => paging(e, r),
     jump: (e, r) => { int(e, r, 'index', 0, MAX_QUEUE - 1); },
     playNext: (e, r) => { int(e, r, 'itemId', 1); oneOf(e, r, 'kind', ITEM_KINDS, true); },
+    playLast: (e, r) => { int(e, r, 'itemId', 1); oneOf(e, r, 'kind', ITEM_KINDS, true); },
     radio: (e, r) => { int(e, r, 'trackId', 1); },
     lyrics: (e, r) => { int(e, r, 'trackId', 1); },
     seek: (e, r) => { num(e, r, 'position', 0); },
@@ -192,7 +199,7 @@ const listAnswer = (itemFn) => (e, a) => { list(e, a, 'items', itemFn); int(e, a
 const ANSWER_FIELDS = {
     status: (e, a) => status(e, a.state),
     'login-start': (e, a) => { if (str(e, a, 'url')) need(e, /^https:\/\//.test(a.url), 'url must start with https://'); nestr(e, a, 'userCode'); int(e, a, 'expiresIn', 1); },
-    favorites: (e, a) => list(e, a, 'items', (x, it) => (it.numberOfTracks !== undefined ? album(x, it) : track(x, it))),
+    favorites: (e, a) => list(e, a, 'items', (x, it) => (it.name !== undefined ? artist(x, it) : it.numberOfTracks !== undefined ? album(x, it) : track(x, it))),
     playlists: listAnswer(playlist),
     playlist: listAnswer(track),
     album: listAnswer(track),
@@ -210,6 +217,7 @@ const ANSWER_FIELDS = {
         if (int(e, a, 'index', -1) && isInt(a.total)) need(e, a.index < a.total, 'index must be -1 or below total');
     },
     playNext: (e, a) => { int(e, a, 'queueLength', 1, MAX_QUEUE); },
+    playLast: (e, a) => { int(e, a, 'queueLength', 1, MAX_QUEUE); },
     radio: (e, a) => { int(e, a, 'queueLength', 1, MAX_QUEUE); },
     lyrics: (e, a) => {
         lyricLines(e, a);
@@ -299,14 +307,14 @@ function sampleParams(cmd) {
         search: { query: 'daft punk' }, artist: { artistId: 8847 }, cover: { coverId: '24f52ab0-e7d6-414d-a650-20a4c686aa57' },
         play: { tracks: [17927864, 17927865], index: 0 }, prefs: { quality: 'HIGH' }, seek: { position: 42 }, log: { lines: 50 },
         favorite: { kind: 'track', itemId: 17927864, on: true }, mode: { shuffle: false, repeat: 'off' }, queue: { offset: 0, limit: 50 },
-        jump: { index: 0 }, playNext: { itemId: 17927864, kind: 'track' }, radio: { trackId: 17927864 }, lyrics: { trackId: 17927864 },
+        jump: { index: 0 }, playNext: { itemId: 17927864, kind: 'track' }, playLast: { itemId: 17927864, kind: 'track' }, radio: { trackId: 17927864 }, lyrics: { trackId: 17927864 },
     })[cmd] || {};
 }
 
 module.exports = {
     COMMANDS: COMMANDS, ERROR_CODES: ERROR_CODES, PLAYER_EVENTS: PLAYER_EVENTS, PLAYER_ERROR_CODES: PLAYER_ERROR_CODES,
     STATE_FILES: STATE_FILES, PLAYER_STATES: PLAYER_STATES, QUALITIES: QUALITIES, MAX_LIMIT: MAX_LIMIT,
-    ITEM_KINDS: ITEM_KINDS, SEARCH_KINDS: SEARCH_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES, MAX_LOG_START: MAX_LOG_START,
+    ITEM_KINDS: ITEM_KINDS, FAVORITE_KINDS: FAVORITE_KINDS, SEARCH_KINDS: SEARCH_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES, MAX_LOG_START: MAX_LOG_START,
     REPEAT_MODES: REPEAT_MODES, MAX_QUEUE: MAX_QUEUE, MAX_LYRICS_LINES: MAX_LYRICS_LINES, MAX_LYRICS_TEXT: MAX_LYRICS_TEXT, MAX_LYRICS_PLAIN: MAX_LYRICS_PLAIN,
     validateRequest: validateRequest, validateAnswer: validateAnswer, validatePlayerEvent: validatePlayerEvent,
     validateState: validateState, parsePlayerLine: parsePlayerLine, sampleParams: sampleParams,

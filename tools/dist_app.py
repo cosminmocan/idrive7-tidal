@@ -12,10 +12,13 @@ docs/PUBLISHING.md, "Leave out node_modules/oap-sdk"). So build.py is given two 
 of the SDK, and node_modules/ is taken out of the package again: no SDK file is ever read or packed (rule R10).
 A real oap-sdk/ in the checkout is never used.
 
+Of the kit only what this app can load is packed (trim): build.py copies every module, atlas and translation of it,
+most of them for the kit's own apps.
+
 The package also gets "mguHmi" from app.json (build.py does not write it). The archive is deterministic: sorted
 names, owner 0:0, one mtime, a gzip header without a time.
 """
-import calendar, gzip, io, json, os, shutil, sys, tarfile, tempfile
+import calendar, gzip, io, json, os, re, shutil, sys, tarfile, tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'kit', 'tools'))
@@ -54,6 +57,39 @@ def pack(src, out):
         gz.write(buf.getvalue())
 
 
+# the atlases the app draws with: its own families and, for Chinese and Japanese, cjk (fonts.js takes label for any other)
+FONTS = ('label.json', 'bold.json', 'light.json', 'num.json', 'cjk.json', 'OFL-NotoSansSC.txt')
+
+
+def trim(js):
+    """javascript/kit: the modules app.js reaches by require, and FONTS. No translation catalog: locale.json has the words"""
+    seen, todo = set(), ['app.js']
+    while todo:
+        rel = todo.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        lines = open(os.path.join(js, rel), encoding='utf-8').read().split('\n') if rel.endswith('.js') else []
+        text = '\n'.join(x for x in lines if not x.lstrip().startswith(('*', '//', '/*')))
+        for name in re.findall(r'''require\(\s*['"](\.[^'"]+)['"]\s*\)''', text):
+            p = os.path.normpath(os.path.join(os.path.dirname(rel), name))
+            hit = [q for q in (p, p + '.js', p + '.json') if os.path.isfile(os.path.join(js, q))]
+            if hit:
+                todo.append(hit[0])
+            elif os.path.basename(p) != 'missing-interfaces.json':
+                raise SystemExit('dist_app.py: %s requires %s, which is not there' % (rel, name))
+    kit, gone = os.path.join(js, 'kit'), []
+    for f in sorted(os.listdir(kit)):
+        if f.endswith('.js') and os.path.join('kit', f) not in seen:
+            gone.append(f)
+            os.remove(os.path.join(kit, f))
+    shutil.rmtree(os.path.join(kit, 'locales'))
+    for f in os.listdir(os.path.join(kit, 'fonts')):
+        if f not in FONTS:
+            os.remove(os.path.join(kit, 'fonts', f))
+    print('left out of the kit: %s; its translations; other fonts' % ' '.join(gone))
+
+
 def main(app_id, out_dir):
     spec = json.load(open(os.path.join(ROOT, 'apps', app_id, 'app.json'), encoding='utf-8'))
     app_id, ver = spec.get('id', app_id), spec['version']
@@ -74,6 +110,7 @@ def main(app_id, out_dir):
     if sorted(os.listdir(modules)) != ['oap-sdk']:
         raise SystemExit('dist_app.py: node_modules holds more than the placeholder: %s' % os.listdir(modules))
     shutil.rmtree(modules)
+    trim(os.path.join(src, 'javascript'))
     pkg_file = os.path.join(src, 'package.json')
     pkg = json.load(open(pkg_file, encoding='utf-8'))
     if spec.get('mguHmi'):

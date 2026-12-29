@@ -24,6 +24,16 @@ function setup(files) {
 const st = (h) => h.status().then((s) => s.player);
 const playing = (h) => until(() => st(h).then((p) => p.state === 'playing'), 8000, 'playing');
 
+test('the TIDAL library gets the service\'s log and its clocks', async () => {
+    const h = await startService({});
+    try {
+        assert.strictEqual(typeof h.cfg.opts.log, 'function');
+        h.cfg.opts.log('a line of the library');
+        assert.ok(h.logs.indexOf('a line of the library') >= 0, h.logs.join('\n'));
+        assert.strictEqual(typeof h.cfg.opts.mono, 'function');
+    } finally { await h.close(); }
+});
+
 test('no request for 90 s while playing stops playback', async () => {
     const files = await createFileServer({ size: 50000 });
     const h = await setup(files);
@@ -40,6 +50,27 @@ test('no request for 90 s while playing stops playback', async () => {
         assert.strictEqual(p.queueLength, 1, 'the queue is kept');
         assert.deepStrictEqual(h.exits, [], 'the service keeps running');
     } finally { await h.close(); await files.close(); }
+});
+
+test('the head unit setting its clock ends nothing: times are measured with mono.js', async () => {
+    const files = await createFileServer({ size: 50000 });
+    const wall = { t: 1000000 }, mono = { t: 5000 };
+    const h = await startService({ client: true, files: { 'session.json': SESSION },
+        tidal: { streamUrl: (id, q) => ({ url: files.url('t' + id), codec: 'flac', quality: q }) },
+        service: { now: () => wall.t, mono: () => mono.t, tickMs: 3600 * S, playerEnv: { FAKE_TICK_MS: '20', FAKE_SECONDS: '1000' } } });
+    try {
+        await h.req({ cmd: 'play', tracks: [1], index: 0 });
+        await playing(h);
+        wall.t += 9000 * 3600 * S; h.svc.tick();
+        await h.sleep(200);
+        assert.strictEqual((await st(h)).state, 'playing');
+        mono.t += 91 * S; h.svc.tick();
+        await until(() => h.pids.player.every((p) => !alive(p)), 5000, 'the player ended');
+    } finally { await h.close(); await files.close(); }
+    const real = require('../native/cmocan-tidal/mono');
+    const a = real(), date = Date.now;
+    Date.now = () => 0;
+    try { const b = real(); assert.ok(b >= a && b - a < 5000, a + ' ' + b); } finally { Date.now = date; }
 });
 
 test('a request at 89 s keeps it playing', async () => {

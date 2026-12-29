@@ -109,7 +109,7 @@ test('no speed signal at all counts as parked (rule R9)', () => {
     assert.strictEqual(s.search.zone, 'keys');
 });
 
-test('while moving, lists, play, pause and skip stay available', () => {
+test('while moving, lists, play, pause and home stay available', () => {
     let s = at(loggedIn(), true);
     s = M.reduce(s, { type: 'open-list', key: 'k', title: 'T', kind: 'tracks', source: { cmd: 'mixes' } });
     s = M.reduce(s, { type: 'list-loaded', key: 'k', offset: 0, total: 2, items: [TRACK, Object.assign({}, TRACK, { id: 2 })] });
@@ -122,7 +122,7 @@ test('while moving, lists, play, pause and skip stay available', () => {
     let np = M.reduce(M.reduce(at(loggedIn(), true), { type: 'status', state: st }), { type: 'open-now-playing' });
     assert.deepStrictEqual(N.input(np, null, { press: true }), [{ type: 'bar', id: 'BTN_PLAY' }], 'U1: the bar\'s PAUSE');
     np = M.reduce(np, N.input(np, null, { knob: 1 })[0]);
-    assert.deepStrictEqual(N.input(np, null, { press: true }), [{ type: 'bar', id: 'BTN_NEXT' }]);
+    assert.deepStrictEqual(N.input(np, null, { press: true }), [{ type: 'bar', id: 'BTN_LIBRARY' }]);
 });
 
 test('search results stay usable while moving, and so do the keys', () => {

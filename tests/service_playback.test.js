@@ -85,6 +85,19 @@ test('an expired stream address (403) is asked for again once', async () => {
     } finally { await h.close(); await files.close(); }
 });
 
+test('an address that expires again later in the track is asked for again again', async () => {
+    const size = 900000, asked = {};
+    // each address serves one request; the connection is cut twice, so the track needs three addresses
+    const files = await createFileServer({ size: size, cuts: [300000, 600000], status: (req) => { asked[req.url] = (asked[req.url] || 0) + 1; return asked[req.url] > 1 ? 403 : null; } });
+    const h = await setup(files, { tidal: { streamUrl: (id, quality, n) => ({ url: files.url('t' + id + '-' + n), codec: 'flac', quality: quality }) } });
+    try {
+        await h.req({ cmd: 'play', tracks: [2], index: 0 });
+        const got = await until(() => recordedAll(h, 2, size), 15000, 'the recording');
+        assert.ok(got.equals(pattern(0, size)));
+        assert.strictEqual(h.cfg.calls.filter((c) => c.method === 'streamUrl').length, 3);
+    } finally { await h.close(); await files.close(); }
+});
+
 test('an address refused twice gives an error, not a loop', async () => {
     const files = await createFileServer({ size: 300000, expired: 100 });
     const h = await setup(files);

@@ -1,16 +1,17 @@
 'use strict';
 /**
- * favorite.js - F1 (phase 5, docs/INTERNAL-API.md "Contract 5"): a track or a video added to the account's favourites
- * or taken out, and whether one is (tidalapi 0.9.0 user.py Favorites add_track / remove_track, add_video /
- * remove_video).
+ * favorite.js - F1 (phase 5, docs/INTERNAL-API.md "Contract 5" and "Contract 6"): a track, a video, an album or an
+ * artist added to the account's favourites or taken out, and whether one is (tidalapi 0.9.0 user.py Favorites add_* and
+ * remove_*).
  *
- *   setFavorite(kind, id, on) -> Promise<boolean>   kind 'track' | 'video'; what it is now.
- *       on:  POST users/<uid>/favorites/tracks (form trackIds=<id>, onArtifactNotFound=FAIL; videos: videoIds)
- *       off: DELETE users/<uid>/favorites/tracks/<id> (videos/<id>); a 404 there: it was not one (false, fine)
+ *   setFavorite(kind, id, on) -> Promise<boolean>   kind 'track' | 'video' | 'album' | 'artist'; what it is now.
+ *       on:  POST users/<uid>/favorites/tracks (form trackIds=<id>, onArtifactNotFound=FAIL; videos: videoIds; albums
+ *            albumId and artists artistId alone, as tidalapi sends them)
+ *       off: DELETE users/<uid>/favorites/tracks/<id> (<kind>s/<id>); a 404 there: it was not one (false, fine)
  *       TIDAL refusing the write (401 after the one refresh and retry, 403 that is not the abuse one): not-available
  *       (the device login may not be allowed to write; checked in the car). A POST 404: not-found (no such item).
  *   isFavorite(kind, id) -> Promise<boolean>
- *       from the favourites' ids, read once (GET users/<uid>/favorites/tracks|videos, pages of 100, at most MAX_IDS)
+ *       from the favourites' ids, read once (GET users/<uid>/favorites/<kind>s, pages of 100, at most MAX_IDS)
  *       and kept for KEEP_MS; a change made by setFavorite is put into them at once. With more favourites than read
  *       and the id not among them: not-available (not known). A failed read rejects with its code; the next
  *       question reads again.
@@ -22,7 +23,13 @@ const E = require('./errors');
 const KEEP_MS = 5 * 60000;
 const PAGE = 100;
 const MAX_IDS = 2000;
-const KINDS = { track: { path: 'tracks', field: 'trackIds' }, video: { path: 'videos', field: 'videoIds' } };
+const KINDS = {
+    track: { path: 'tracks', field: 'trackIds', extra: { onArtifactNotFound: 'FAIL' } },
+    video: { path: 'videos', field: 'videoIds', extra: { onArtifactNotFound: 'FAIL' } },
+    album: { path: 'albums', field: 'albumId' },
+    artist: { path: 'artists', field: 'artistId' },
+};
+const BAD_KIND = 'kind must be track, video, album or artist';
 
 const posInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 1;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -35,13 +42,13 @@ function createFavorite(ctx, api) {
 
     function setFavorite(kind, id, on) {
         const k = KINDS[kind];
-        if (!KINDS.hasOwnProperty(kind)) return bad('kind must be track or video');
+        if (!KINDS.hasOwnProperty(kind)) return bad(BAD_KIND);
         if (!posInt(id)) return bad('bad id');
         if (typeof on !== 'boolean') return bad('on must be true or false');
         const no = needLogin();
         if (no) return no;
         const path = me() + k.path;
-        const form = { onArtifactNotFound: 'FAIL' };
+        const form = Object.assign({}, k.extra);
         form[k.field] = String(id);
         const sent = on ? api.write('POST', path, form) : api.write('DELETE', path + '/' + id);
         return sent.then(() => on, (e) => {
@@ -71,8 +78,8 @@ function createFavorite(ctx, api) {
                 n += items.length;
                 const total = isObj(json) && typeof json.totalNumberOfItems === 'number' ? json.totalNumberOfItems : null;
                 const end = !items.length || (total !== null ? offset + items.length >= total : false);
-                if (end) return { ids: ids, complete: true, at: ctx.now() };
-                if (n >= MAX_IDS) return { ids: ids, complete: false, at: ctx.now() };
+                if (end) return { ids: ids, complete: true, at: ctx.mono() };
+                if (n >= MAX_IDS) return { ids: ids, complete: false, at: ctx.mono() };
                 return step(offset + items.length);
             });
         }
@@ -80,7 +87,7 @@ function createFavorite(ctx, api) {
     }
 
     function isFavorite(kind, id) {
-        if (!KINDS.hasOwnProperty(kind)) return bad('kind must be track or video');
+        if (!KINDS.hasOwnProperty(kind)) return bad(BAD_KIND);
         if (!posInt(id)) return bad('bad id');
         const no = needLogin();
         if (no) return no;
@@ -90,7 +97,7 @@ function createFavorite(ctx, api) {
             throw E.tidalError('not-available', 'more favourites than read: not known');
         };
         const c = kept[kind];
-        if (c && c.ids && ctx.now() - c.at < KEEP_MS) return Promise.resolve(answer(c));
+        if (c && c.ids && ctx.mono() - c.at < KEEP_MS) return Promise.resolve(answer(c));
         if (!c || !c.pending) {
             const p = readIds(kind).then((v) => { kept[kind] = v; return v; }, (e) => { if (kept[kind] && kept[kind].pending === p) delete kept[kind]; throw e; });
             kept[kind] = { pending: p };

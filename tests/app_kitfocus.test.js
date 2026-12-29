@@ -7,7 +7,7 @@
  * tabs, page targets and bar: the first turn landed on SETTINGS, push left closed the app), drew a second highlight
  * (its white ring) where the app drew its own, and dropped the app's BTN_PREV from the bar (its name for "previous
  * page"). Here: the controller follows the app's one rule (tests/app_nav.test.js), the kit's focus is the app's (one
- * highlight), the bar is PREVIOUS, PAUSE or PLAY, NEXT on every screen, the header's tabs LIBRARY, NOW PLAYING,
+ * highlight), the bar is BACK, PAUSE or PLAY, HOME on every screen, the header's tabs LIBRARY, NOW PLAYING,
  * SETTINGS.
  */
 const assert = require('assert');
@@ -82,30 +82,43 @@ test('the bar spans the screen: its buttons share the width right of the back ar
             assert.ok(Math.abs(q.w - (HMI.screen.w - HMI.left) / 3) <= 1, 'button ' + i + ' a third wide: ' + q.w);
             if (i) assert.strictEqual(q.x, b[i - 1].x + b[i - 1].w, 'button ' + i + ' follows the one before');
         });
-        // a tap in the right third presses NEXT
+        // a tap at the right end presses HOME
         const pl = h.disp.place, sy = pl.h - h.disp.barH() + 10;
         const hit = h.disp.buttons().find((q) => 1800 >= q.x - pl.x && 1800 < q.x - pl.x + q.w);
-        assert.strictEqual(hit && hit.id, 'BTN_NEXT', 'x 1800 is on NEXT (y ' + sy + ')');
+        assert.strictEqual(hit && hit.id, 'BTN_LIBRARY', 'x 1800 is on HOME (y ' + sy + ')');
     } finally { await h.done(); }
 });
 
-test('the bar: PREVIOUS, PAUSE (PLAY when nothing plays), NEXT, on every screen; nothing else in it', async () => {
+test('the bar: BACK, PAUSE (PLAY when nothing plays), HOME, on every screen; nothing else in it', async () => {
     const h = await start();
     try {
         assert.ok(h.disp.own(), 'the kit runs the screen');
-        assert.deepStrictEqual(h.disp.buttons().map((b) => b.label.toUpperCase()), ['PREVIOUS', 'PLAY', 'NEXT']);
+        assert.deepStrictEqual(h.disp.buttons().map((b) => b.label.toUpperCase()), ['BACK', 'PLAY', 'HOME']);
         h.svc.state.player = { state: 'playing', track: TRACK, position: 1, duration: 320, queueIndex: 0, queueLength: 1, quality: 'HIGH', error: null, skipped: [] };
         await waitFor(() => h.disp.buttons()[1].label === 'Pause', 3000, 'PAUSE while playing');
         h.svc.state.player = Object.assign({}, h.svc.state.player, { state: 'paused' });
         await waitFor(() => h.disp.buttons()[1].label === 'Play', 3000, 'PLAY when paused');
         h.app.act({ type: 'open-now-playing' });
         await h.frame();
-        assert.deepStrictEqual(h.disp.buttons().map((b) => b.id), ['BTN_PREVIOUS', 'BTN_PLAY', 'BTN_NEXT']);
-        // a press on each sends its command
-        h.comps.BTN_PREVIOUS.emit('action', {});
-        h.comps.BTN_NEXT.emit('action', {});
+        assert.deepStrictEqual(h.disp.buttons().map((b) => b.id), ['BTN_BACK', 'BTN_PLAY', 'BTN_LIBRARY']);
         h.comps.BTN_PLAY.emit('action', {});
-        await waitFor(() => ['prev', 'next', 'resume'].every((c) => h.svc.requests.some((r) => r.cmd === c)), 2000, 'prev, next, resume');
+        await waitFor(() => h.svc.requests.some((r) => r.cmd === 'resume'), 2000, 'resume');
+        // BACK: one level each time: now playing, the two lists, the library; from there it leaves the app
+        const l0 = (k) => h.app.act({ type: 'open-list', key: k, title: k, kind: 'tracks', source: { cmd: 'mixes' } });
+        h.app.act({ type: 'open-library' }); l0('a'); l0('b'); h.app.act({ type: 'open-now-playing' });
+        const at = () => [h.s().screen, h.s().stack.length];
+        for (const want of [['LIST', 2], ['LIST', 1], ['LIBRARY', 0]]) { h.comps.BTN_BACK.emit('action', {}); await sleep(20); assert.deepStrictEqual(at(), want); }
+        assert.deepStrictEqual(h.closed, []);
+        h.comps.BTN_BACK.emit('action', {}); await sleep(20);
+        assert.deepStrictEqual(h.closed, ['MAIN'], 'from My music BACK leaves, as pushing left does');
+        // HOME: from now playing, over a list two levels deep, straight to the library's first page
+        const list = (k) => h.app.act({ type: 'open-list', key: k, title: k, kind: 'tracks', source: { cmd: 'mixes' } });
+        list('a'); list('b');
+        h.app.act({ type: 'open-now-playing' });
+        assert.deepStrictEqual([h.s().screen, h.s().stack.length], ['NOW_PLAYING', 2]);
+        h.comps.BTN_LIBRARY.emit('action', {});
+        await waitFor(() => h.s().screen === 'LIBRARY' && h.s().stack.length === 0, 2000, 'HOME');
+        assert.strictEqual(h.svc.requests.filter((r) => r.cmd === 'pause' || r.cmd === 'stop').length, 0, 'the music plays on');
     } finally { await h.done(); }
 });
 
@@ -150,7 +163,7 @@ test('the first turn moves the list\'s highlight, never onto SETTINGS; the kit\'
 test('one highlight after opening a list, going back one level, and paging through a long one', async () => {
     const h = await start({ total: 120 });
     try {
-        h.ccu({ knob: 2 }); h.ccu({ press: true });                    // Playlists
+        h.ccu({ knob: 3 }); h.ccu({ press: true });                    // Playlists
         await waitFor(() => h.s().screen === 'LIST' && h.s().stack[0].items.length === 3, 3000, 'playlists');
         await h.frame();
         agree(h, 'tgt:row:0');
@@ -171,7 +184,7 @@ test('one highlight after opening a list, going back one level, and paging throu
         h.ccu({ tilt: 'W' });
         await h.frame();
         assert.strictEqual(h.s().screen, 'LIBRARY');
-        agree(h, 'tgt:row:2');
+        agree(h, 'tgt:row:3');
         assert.deepStrictEqual(h.closed, [], 'push left never closed the app on the way');
         h.ccu({ tilt: 'W' });
         await sleep(20);
@@ -189,10 +202,12 @@ test('push down: the kit\'s bar holds the focus (PLAY / PAUSE first), a press pr
         assert.strictEqual(h.disp.focused, 'BTN_PLAY', 'the kit lights it');
         h.ccu({ knob: 1 });
         await h.frame();
-        agree(h, 'bar:BTN_NEXT');
+        agree(h, 'bar:BTN_LIBRARY');
         h.ccu({ press: true });
-        await waitFor(() => h.svc.requests.some((r) => r.cmd === 'next'), 2000, 'next');
-        assert.deepStrictEqual(h.clicked.slice(-1), ['BTN_NEXT'], 'pressed as the HMI presses it');
+        await waitFor(() => h.clicked.length, 2000, 'the press');
+        assert.deepStrictEqual(h.clicked.slice(-1), ['BTN_LIBRARY'], 'pressed as the HMI presses it');
+        h.ccu({ knob: 1 });
+        h.ccu({ tilt: 'S' });
         h.ccu({ tilt: 'N' });
         await h.frame();
         agree(h, 'tgt:row:1');

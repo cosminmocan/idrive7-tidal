@@ -72,6 +72,7 @@ make player                                       # (repository root) target + c
 | File | From |
 |---|---|
 | `src/player.cpp` | aurelmarius/bmw-apps `native/tvh-player/src/player.cpp` @ `0976d16dda9be301d98b0253586d4c095160ac2b` (GPL-3.0-or-later): the event format, the control thread, the clock, the stereo mix-down, the WAV/null outputs, the ALSA loader, the root drop, the watchdog. The ALSA handling also follows `native/uxplay-mgu/audio/mgu_audio.cpp` (same commit). Video, MPEG-TS, subtitles, MSDK/VA-API, gain and compressor removed; FLAC/MP4 input, resampling, the seekable input, error codes and exit codes added. |
+| `../common/*.inc` | taken out of `src/player.cpp`, the parts the video player has too; included back into both at build time |
 | `build.sh`, `build.mk` | the same repository's `native/tvh-player/build.sh` and `Makefile` (FFmpeg pin, static linking, the loader), changed for the music configuration and a sanitizer build |
 | everything else | new |
 
