@@ -566,8 +566,8 @@ test('app: seek answers that are errors or garbage: the app carries on, the bar 
             assert.ok((await frame(a.ctx)).has(/^0:[01]\d$/), 'answer ' + i + ': back at the player\'s position: ' + a.ctx.frames[a.ctx.frames.length - 1].all());
         }
         // the track ended in the service just before the seek: bad-request from the service itself
-        a.svc.answer = null;
-        a.svc.state.player = defaultState().player;
+        // (it ends as the seek arrives: a status poll that saw it end first would make the app send no seek, rightly)
+        a.svc.answer = (r) => { if (r.cmd === 'seek') { a.svc.state.player = defaultState().player; a.svc.answer = null; } return undefined; };
         a.app.act({ type: 'seek-to', position: 100 });
         await waitFor(() => seeks(a.svc).length === answers.length + 1, 2000, 'the seek with nothing playing');
         await waitFor(() => a.app.state().player.state === 'idle', 2000, 'idle');
