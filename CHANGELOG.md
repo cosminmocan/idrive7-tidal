@@ -6,6 +6,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+## App 0.1.5, service 0.1.6 (2026-12-29)
+
 ### What's new
 
 - The bar at the bottom is Back, Play / Pause and Home on every screen. Next and previous are on the steering wheel.
