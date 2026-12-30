@@ -17,6 +17,11 @@ body[data-dock="right"] { flex-direction: row; }
 body[data-dock="left"] { flex-direction: row-reverse; }
 body[data-dock="bottom"] { flex-direction: column; }
 
+/* no panel (?panel=none, P); the screen alone (?screen) */
+body.bare #panel, body.alone #legend { display: none !important; }
+body.alone { --pad: 0px; }
+body.alone #stage { border-radius: 0; box-shadow: none; }
+
 #main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--pad); gap: var(--pad); overflow: hidden; }
 body[data-dock="bottom"] #main { flex: none; }
 

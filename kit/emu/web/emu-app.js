@@ -221,6 +221,7 @@ const typing = (e) => !!(e.target.closest && e.target.closest('#panel, input, se
 document.addEventListener('keydown', (e) => {
   if (typing(e)) return;
   const k = e.key;
+  if (k === 'p' || k === 'P') { if (!e.repeat) { bare = !bare; layout(); } e.preventDefault(); return; }
   // the app picker has the controller while it shows (the app is not on screen); BACK and HOME leave it there
   if (S.closed) {
     if (k === '[' || k === ']') pickMove(k === ']' ? 1 : -1);
@@ -233,6 +234,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (k === '[' || k === ']') send({ t: 'ccu', turn: k === ']' ? 1 : -1 });
   else if (k === 'Enter') { if (!e.repeat) { held.add(k); send({ t: 'ccu', press: true }); } }
+  else if (k === 'l' || k === 'L') { if (!e.repeat) { held.add('l'); send({ t: 'ccu', hold: true }); } }     // the knob's long press
   else if (TILT[k]) { if (!e.repeat) { held.add(k); send({ t: 'ccu', tilt: TILT[k] }); } }
   else if (k === 'Backspace') send({ t: 'hmi', a: 'back' });
   else if (k === 'h' || k === 'H' || k === 'Home') send({ t: 'hmi', a: 'home' });
@@ -241,8 +243,10 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 document.addEventListener('keyup', (e) => {
-  if (!held.delete(e.key)) return;              // (only a press or push this page sent)
-  if (e.key === 'Enter') send({ t: 'ccu', press: false });
+  const k = e.key === 'L' ? 'l' : e.key;
+  if (!held.delete(k)) return;                  // (only a press or push this page sent)
+  if (k === 'l') send({ t: 'ccu', hold: false });
+  else if (e.key === 'Enter') send({ t: 'ccu', press: false });
   else if (TILT[e.key]) send({ t: 'ccu', tilt: null });
 });
 window.addEventListener('blur', () => { send({ t: 'ccu', press: false }); send({ t: 'ccu', tilt: null }); });
@@ -486,6 +490,11 @@ let dockPref = (() => {
   return DOCKS.includes(q) ? q : DOCKS.includes(saved) ? saved : 'right';
 })();
 const panelW = (vw) => Math.min(380, Math.max(280, vw * 0.24));        // emu.css --panel-w
+// ?panel=none: no panel until P asks for it (P hides it too). ?screen: the 1920 x 720 screen alone, nothing around it
+// (tools/desktop-drive.js takes its pictures there)
+const alone = new URLSearchParams(location.search).has('screen');
+let bare = alone || new URLSearchParams(location.search).get('panel') === 'none';
+document.body.classList.toggle('alone', alone);
 /**
  * A side panel only where the screen keeps at least 60% of the window's width: windows from 900 px wide, or short
  * landscape ones from 640 px (a phone held sideways, where a bottom panel would leave the screen no height).
@@ -497,7 +506,8 @@ const sideFits = (vw, vh) => (vw >= 900 || (vh < 500 && vw >= 640 && vw > vh)) &
 const bottomPanelH = (vh) => (vh < 500 ? Math.max(120, vh * 0.3) : Math.min(380, Math.max(180, vh * 0.38)));
 function dock() {
   const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-  const side = sideFits(vw, vh), d = side || dockPref === 'bottom' ? dockPref : 'bottom';
+  document.body.classList.toggle('bare', bare);
+  const side = sideFits(vw, vh), d = bare ? 'right' : side || dockPref === 'bottom' ? dockPref : 'bottom';
   if (document.body.dataset.dock !== d) document.body.dataset.dock = d;
   document.body.classList.toggle('short', vh < 420);
   document.querySelectorAll('input[name=dock]').forEach((r) => { r.checked = r.value === d; r.disabled = !side && r.value !== 'bottom'; });
@@ -539,5 +549,7 @@ setInterval(clock, 10000); clock();
 buildSignals();
 layout();
 connect();
+// for a script (tools/desktop-drive.js): is the app shown, and how many frames came from it
+window.emu = { state: () => ({ status: S.status, app: S.app, stack: S.stack, closed: S.closed, shown: !!S.conn.shown, grab: !!S.conn.grab, overlay: !$('#overlay').hidden, frames: rx.frames, renderer: !!gfx }) };
 requestAnimationFrame(raf);
 stage.focus();
