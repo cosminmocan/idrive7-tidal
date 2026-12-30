@@ -11,7 +11,7 @@
  *   drag X Y X2 Y2 [MS]  a finger moved               turn N               the knob, N steps (minus: left)
  *   press                the knob pressed             long                 the knob's long press
  *   push N|E|S|W         the knob pushed              key NAME             a key of the page (Backspace, h, o ...)
- *   wait PATH=VALUE [S]  until the service's status has it (wait player.state=playing; wait login=logged-in); 20 s
+ *   wait PATH=VALUE [S]  until the service's status has it (wait player.state=playing; wait login=logged-in); 30 s
  *   status [PATH]        prints it                    approve              the fake TIDAL approves the login code
  *   settle               until the app sends no new frame for 0.4 s (3 s at most: a playing screen never rests)
  *   sleep MS             shot FILE.png                the screen as shown, 1920 x 720
@@ -26,7 +26,7 @@ const os = require('os');
 const path = require('path');
 const desktop = require('./desktop');
 
-const W = 1920, H = 720;
+const W = 1920, H = 720, SHOT_S = 20;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ---------- Chromium's DevTools protocol over its pipe (fd 3 and 4, messages ended by NUL) ---------- */
@@ -117,6 +117,7 @@ async function openDrive(o) {
     const sock = own ? own.sock : o.sock;
     let page;
     try { page = await openPage((own ? own.url : o.url) + '?screen'); } catch (e) { if (own) await own.stop(); throw e; }
+    let capture = Promise.resolve();
     const mouse = (type, x, y, extra) => page.send('Input.dispatchMouseEvent', Object.assign({ type: type, x: x, y: y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }, extra));
     const keyEvent = (type, name) => {
         const k = KEYS[name] || [name, name.toUpperCase().charCodeAt(0)];
@@ -142,7 +143,7 @@ async function openDrive(o) {
         /** until ok(status) (a function), or what the path has is the value */
         async wait(want, value, seconds) {
             const ok = typeof want === 'function' ? want : (s) => String(at(s, want)) === String(value);
-            const until = Date.now() + (seconds || 20) * 1000;
+            const until = Date.now() + (seconds || 30) * 1000;
             for (;;) {
                 const s = await d.status();
                 if (ok(s)) return s;
@@ -163,7 +164,16 @@ async function openDrive(o) {
         },
         /** the screen (or a part of it: { x, y, width, height }) as a PNG; in `file` when given */
         async shot(file, part) {
-            const r = await page.send('Page.captureScreenshot', { format: 'png', clip: Object.assign({ x: 0, y: 0, width: W, height: H, scale: 1 }, part) });
+            // one at a time, a late one waited for too: two pictures taken at once can show parts of each other
+            const before = capture;
+            const job = (async () => {
+                await before;
+                return page.send('Page.captureScreenshot', { format: 'png', clip: Object.assign({ x: 0, y: 0, width: W, height: H, scale: 1 }, part) });
+            })();
+            capture = job.catch(() => {});
+            let timer = null;
+            const late = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('no picture of the screen in ' + SHOT_S + ' s: the page hardly repaints (computer too busy?)')), SHOT_S * 1000); });
+            const r = await Promise.race([job, late]).finally(() => clearTimeout(timer));
             const png = Buffer.from(r.data, 'base64');
             if (file) { fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true }); fs.writeFileSync(file, png); }
             return png;
@@ -203,7 +213,7 @@ async function step(d, line, print) {
     case 'wait': {
         const m = /^wait\s+([\w.]+)=(.*?)(?:\s+(\d+))?$/.exec(line.trim());
         if (!m) throw new Error('"' + line + '": wait PATH=VALUE [SECONDS]');
-        return d.wait(m[1], m[2], Number(m[3]) || 20);
+        return d.wait(m[1], m[2], Number(m[3]) || 30);
     }
     case 'status': return d.status().then((s) => print(JSON.stringify(at(s, w[1]), null, 2)));
     case 'shot': if (!w[1]) throw new Error('shot FILE.png'); return d.shot(w[1]).then(() => print(w[1]));
@@ -211,8 +221,15 @@ async function step(d, line, print) {
     }
 }
 
+/** this file's own first comment: the steps are described there only */
+function help() {
+    const text = fs.readFileSync(__filename, 'utf8');
+    return text.slice(text.indexOf('/**') + 4, text.indexOf('\n */')).replace(/^ \* ?/gm, '');
+}
+
 async function main(argv) {
     const print = (l) => process.stdout.write(l + '\n');
+    if (argv.indexOf('--help') >= 0 || argv.indexOf('-h') >= 0) { print(help()); return; }
     const opts = [], steps = [];
     let attach = false;
     for (let i = 0; i < argv.length; i++) {
