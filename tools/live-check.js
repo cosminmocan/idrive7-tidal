@@ -17,7 +17,7 @@
  *    favourites take, an artist's radio, albums, videos and similar ones, the user's own playlists and a playlist's
  *    ETag, TIDAL's v2 folders and saved mixes, the mood and genre pages. And, as counts alone (no title, id or link): how
  *    many of a "show more" list come of the total TIDAL gives, whether the playlists that lie in folders are in the account's
- *    listing of playlists too, and which wrapper words and types that listing has. Nothing is written to the account.
+ *    listing of playlists too, what each folder counts and what comes from it, and which wrapper words and types that listing has. Nothing is written to the account.
  *
  * DIR (default reference/live-check, which git ignores) keeps the session between runs, the samples and the
  * fixtures. Name servers come from /etc/resolv.conf (the car uses mgu-uplink's lease instead).
@@ -495,26 +495,35 @@ function main(o) {
                 print('  the account\'s listing of playlists: ' + all.length + ' of ' + total + '; words: ' + words(c.listing.words) + '; types: ' + words(c.listing.types));
             }).catch(failed('listing', 'the account\'s listing of playlists'));
         }, () => {
-            const been = {}, found = {}, n = { folders: 0, nested: 0 };
+            const been = {}, found = {}, each = [], n = { folders: 0, nested: 0 };
             const all = (id, kind) => {
                 const out = [], cursors = {};
+                let total = null;
                 const step = (cursor) => get('my-collection/playlists/folders', Object.assign(folder(kind), { folderId: id }, cursor ? { cursor: cursor } : {}), V2).then((j) => {
                     itemsOf(j).forEach((x) => { if (isObj(x) && isObj(x.data)) out.push(x.data); });
-                    if (!j || !j.cursor || cursors[j.cursor] || !itemsOf(j).length) return out;
+                    total = totalOf(j);
+                    if (!j || !j.cursor || cursors[j.cursor] || !itemsOf(j).length) return { list: out, total: total };
                     cursors[j.cursor] = true;
                     return step(j.cursor);
                 });
                 return step(null);
             };
-            const walk = (id, deep) => all(id, 'FOLDER').then((dirs) => dirs.reduce((p, f) => p.then(() => {
+            const walk = (id, x) => all(id, 'FOLDER').then((dirs) => { if (x) { x.folders = dirs.list.length; x.foldersTotal = dirs.total; } return dirs.list.reduce((p, f) => p.then(() => {
                 if (typeof f.id !== 'string' || been[f.id] || Object.keys(been).length >= 200) return undefined;
                 been[f.id] = true;
-                n[deep ? 'nested' : 'folders'] += 1;
-                return all(f.id, 'PLAYLIST').then((pls) => { pls.forEach((x) => { found[x.uuid] = true; }); return walk(f.id, true); });
-            }), Promise.resolve()));
-            return walk('root', false).then(() => {
+                n[x ? 'nested' : 'folders'] += 1;
+                return all(f.id, 'PLAYLIST').then((pls) => {
+                    pls.list.forEach((p) => { found[p.uuid] = true; });
+                    const y = { count: totalOf(f), playlists: pls.list.length, playlistsTotal: pls.total };
+                    each.push(y);
+                    return walk(f.id, y);
+                });
+            }), Promise.resolve()); });
+            return walk('root', null).then(() => {
                 const ids = Object.keys(found), there = listed ? ids.filter((u) => listed[u]).length : null;
-                c.inFolders = { folders: n.folders, nested: n.nested, playlists: ids.length, listed: there, missing: listed ? ids.length - there : null };
+                c.inFolders = { folders: n.folders, nested: n.nested, playlists: ids.length, listed: there, missing: listed ? ids.length - there : null, each: each };
+                const of = (came, total) => came + ' of ' + (total === null ? 'no total' : total);
+                each.forEach((y, i) => print('  folder ' + (i + 1) + ': its own count ' + (y.count === null ? 'none' : y.count) + '; playlists ' + of(y.playlists, y.playlistsTotal) + ', folders ' + of(y.folders, y.foldersTotal)));
                 if (!listed) print('  playlists in folders: ' + ids.length + '; not known whether the account\'s listing has them (not read to its end)');
                 else if (!ids.length) print('  playlists in folders: none, so not known whether the account\'s listing would have them: put one in a folder in TIDAL\'s app and run this again');
                 else print('  of the ' + ids.length + ' playlists in folders the account\'s listing has ' + there + ', and leaves out ' + (ids.length - there));
