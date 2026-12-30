@@ -158,7 +158,8 @@ function createPlayback(opts) {
         if (why === 'seek') log('seek: ' + kind + ' ' + id + ' to ' + secs(f.position) + ' s' + (f.hls ? seekWhere(f.hls, position) : ''));
         else log(why + ': ' + kind + ' ' + id + ' (' + (i + 1) + ' of ' + tracks.length + ')');
         const info = (o.trackInfo && o.trackInfo(id, kind)) || null;
-        const c = { gen: ++gen, id: id, kind: kind, index: i, why: why, data: null, info: info, state: f.paused ? 'paused' : 'loading', position: position,
+        const c = { gen: ++gen, id: id, kind: kind, index: i, why: why, data: null, quiet: now(),   // quiet: since when nothing is heard, null while it plays
+            info: info, state: f.paused ? 'paused' : 'loading', position: position,
             startMs: Math.min(Math.round(position * 1000), MAX_START_MS), baseMs: 0,
             duration: typeof f.duration === 'number' ? f.duration : (info && info.duration ? info.duration : null),
             quality: f.quality || null, url: null, codec: null, said: false, error: null, player: null, stream: null, timer: null, paused: !!f.paused, over: false, ended: false, playerError: null,
@@ -177,9 +178,10 @@ function createPlayback(opts) {
         if (c.kind === 'video') return startVideo(c, f);
         const quality = f.quality || (o.quality ? o.quality() : 'HIGH');
         // a seek plays the address the track has, and its gain (F4); one that expired meanwhile is asked for again by the download
-        // an address that does not come: as with no internet
-        const stuck = () => { if (live(c) && !c.over && (c.paused || !goLocal(c, 'no internet'))) c.timer = setTimeout(stuck, skipMs); };
-        if (byItself(c)) c.timer = setTimeout(stuck, skipMs);
+        // an address that does not come: as with no internet (after a press of next, later: the user wants that one)
+        const wait = c.why === 'next' ? 3 * skipMs : skipMs;
+        const stuck = () => { if (live(c) && !c.over && (c.paused || !goLocal(c, 'no internet'))) c.timer = setTimeout(stuck, wait); };
+        if (byItself(c)) c.timer = setTimeout(stuck, wait);
         const data = obtain(c, f, quality).then((d) => { if (live(c)) clearTimeout(c.timer); return d; }, (e) => { if (live(c)) clearTimeout(c.timer); throw e; });
         Promise.all([data, killChain]).then((r) => {
             if (!live(c)) return;
@@ -238,6 +240,7 @@ function createPlayback(opts) {
             if (!ok) log(what(c) + ': no picture (' + String(ev.message || ev.state).slice(0, 100) + '), the sound plays alone');
         } else if (ev.ev === 'tick') {
             if (typeof ev.pos === 'number' && ev.pos >= 0) c.position = ev.pos;
+            if (ev.state === 'playing') c.quiet = null; else if (c.quiet === null) c.quiet = now();
             if (c.paused) c.state = 'paused';
             // a player started by a seek says buffering while it throws away the sound before the position: still loading
             else if (ev.state === 'buffering' && c.startMs && !c.said) c.state = 'loading';
@@ -319,8 +322,8 @@ function createPlayback(opts) {
                 dry = null;
                 pos += b.length;
                 d.pin();
-                if (!c.player.stdin.write(b, d.unpin)) { full = true; c.player.stdin.once('drain', () => { full = false; go(); }); }
-                d.consumed(pos);
+                const upTo = pos;
+                if (!c.player.stdin.write(b, () => { d.unpin(); d.consumed(upTo); })) { full = true; c.player.stdin.once('drain', () => { full = false; go(); }); }
             }
             if (full) return;
             if (d.complete) {
@@ -328,11 +331,11 @@ function createPlayback(opts) {
                 return;
             }
             // the player has all there is, and no more comes (a connection can hang without breaking, so it is looked at again):
-            // another track that is here, or in the end an error. Paused, it waits; so does a track chosen by the user
+            // once its own queue is played too (c.quiet), another track that is here, or in the end an error. Paused, it waits; so does a track chosen by the user
             // that has not begun
             if (dry === null) dry = now();
             c.timer = setTimeout(go, Math.min(1000, skipMs));
-            if (now() - dry > skipMs && !c.paused && (pos > 0 || byItself(c)) && goLocal(c, 'no internet')) return stop();
+            if (c.quiet !== null && now() - Math.max(dry, c.quiet) > skipMs && !c.paused && (pos > 0 || byItself(c)) && goLocal(c, 'no internet')) return stop();
             if (d.brokeAt === null) return;
             const broken = now() - Math.max(dry, d.brokeAt);
             if (broken > outageMs) { stop(); fail(c, 'offline', 'the download broke ' + Math.round(broken / 1000) + ' s ago: ' + d.brokeWhy); }
@@ -654,6 +657,7 @@ function createPlayback(opts) {
         const c = cur;
         if (c && c.paused && c.state === 'paused') {
             c.paused = false;
+            c.quiet = now();
             c.state = c.player ? 'playing' : 'loading';
             log('resume: ' + what(c));
             if (c.player) c.player.ctl('resume');
