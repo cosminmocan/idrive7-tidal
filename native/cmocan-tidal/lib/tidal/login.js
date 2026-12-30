@@ -46,7 +46,7 @@ function createLogin(ctx) {
                 ctx.log('login: GET sessions answered ' + res.status);
                 return { state: 'pending' };
             }
-            ctx.setSession({ accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, userId: userId, countryCode: country });
+            ctx.newSession({ accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, userId: userId, countryCode: country });
             if (pending === p) pending = null;
             return { state: 'authorized' };
         }, (e) => { ctx.log('login: GET sessions failed: ' + e.message); return { state: 'pending' }; });

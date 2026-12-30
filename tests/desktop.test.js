@@ -71,11 +71,13 @@ t.test('the login screen, and the library once the code is approved', async () =
         const s = await d.wait((x) => x.loginPending);
         assert.strictEqual(s.login, 'login-pending');
         await d.settle();
-        const code = await shot('login');
+        await shot('login');
+        const code = await look();
         await d.approve();
         await d.wait('login', 'logged-in');
+        await until(code, false, 'the login screen stays');
         await d.settle();
-        assert(!code.equals(await shot('login-done')));
+        await shot('login-done');
         assert.deepStrictEqual(d.page.errors, []);
     } finally { await d.close(); d = null; }
 }, slow);

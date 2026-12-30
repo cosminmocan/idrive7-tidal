@@ -181,6 +181,31 @@ test('app: a playlist taken out, TIDAL slow: said so, not as a failure; the late
     } finally { h.close(); await svc.close(); }
 });
 
+test('app: two mixes taken out one after the other, the list slow: it is asked for again after the second, and neither comes back', async () => {
+    const { kitApp } = require('./lib/kit_display');
+    const sock = path.join(os.tmpdir(), 'cmocan-two-' + process.pid + '.sock');
+    const svc = await createFakeService({ socketPath: sock, state: { login: 'logged-in' } });
+    let items = ['a', 'b', 'c'].map((x) => ({ id: x, title: 'M' + x, coverId: null })), held = null, hold = false;
+    svc.answer = (r) => (r.cmd === 'mixes' ? { id: r.id, ok: true, total: items.length, items: items.slice() } : undefined);
+    const h = await kitApp({ socketPath: sock, kit: { pollMs: 100 } });
+    const s = () => h.app.state(), out = (id) => { items = items.filter((m) => m.id !== id); h.app.act({ type: 'command', cmd: 'favorite', params: { kind: 'mix', itemId: id, on: false }, then: 'favorite-done', say: true }); };
+    try {
+        await waitFor(() => s().screen === 'LIBRARY', 'the library');
+        h.app.act({ type: 'open-list', key: 'mixes', title: 'Mixes', kind: 'mixes', source: { cmd: 'mixes', params: {} } });
+        await waitFor(() => M.top(s()).items.length === 3, 'the mixes');
+        const conn = svc.conns[0], write = conn.write.bind(conn);
+        conn.write = (d) => { if (hold && /"title":"M/.test(d)) { held = d; hold = false; return true; } return write(d); };
+        hold = true;
+        out('a');
+        await waitFor(() => held, 'the first reload');
+        out('b');
+        await waitFor(() => s().favKnown['mix:b'] === false, 'the second taken out');
+        write(held);
+        await waitFor(() => !M.top(s()).loading, 'the list');
+        assert.deepStrictEqual(M.top(s()).items.map((m) => m.title), ['Mc']);
+    } finally { h.close(); await svc.close(); }
+});
+
 test('app: Save to a playlist with the controller; a slow answer: the driver goes on, the note comes on the screen he is on', async () => {
     const { kitApp } = require('./lib/kit_display');
     const sock = path.join(os.tmpdir(), 'cmocan-save-' + process.pid + '.sock');

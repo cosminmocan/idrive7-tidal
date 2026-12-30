@@ -146,13 +146,13 @@ function createFavorite(ctx, api, playlists) {
         const c = kept[kind];
         if (c && c.ids && ctx.mono() - c.at < KEEP_MS) return Promise.resolve(answer(c));
         if (!c || !c.pending) {
-            const p = readIds(kind).then((v) => { kept[kind] = v; return v; }, (e) => { if (kept[kind] && kept[kind].pending === p) delete kept[kind]; throw e; });
+            const p = readIds(kind).then((v) => { if (kept[kind] && kept[kind].pending === p) kept[kind] = v; return v; }, (e) => { if (kept[kind] && kept[kind].pending === p) delete kept[kind]; throw e; });
             kept[kind] = { pending: p };
         }
         return kept[kind].pending.then(answer);
     }
 
-    /** a logout or another login: nothing kept */
+    /** the login gone, or another one: nothing kept */
     function clear() { Object.keys(kept).forEach((k) => { delete kept[k]; }); }
 
     return { setFavorite: setFavorite, isFavorite: isFavorite, clear: clear };
