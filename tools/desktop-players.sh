@@ -49,6 +49,8 @@ if [ "$(cat "$FF/.flags" 2>/dev/null)" != "$id" ]; then
     echo "building FFmpeg (once, a few minutes): $B/build.log"
     # the two configure lines of native/tidal-player/build.sh and native/tidal-video/build.sh in one (both players decode
     # sound with FFmpeg's plain C code, whatever is built in: av_force_cpu_flags(0))
+    # (its version: its own, not a `git describe` of this repository)
+    export GIT_CEILING_DIRECTORIES="$B"
     (cd "$B/src" && ./configure --prefix="$FF" \
         --disable-everything --disable-programs --disable-doc --disable-avdevice --disable-avfilter \
         --disable-swscale --disable-postproc --disable-network --disable-autodetect --disable-iconv \
