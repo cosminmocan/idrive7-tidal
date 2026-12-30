@@ -10,6 +10,7 @@
  *   tidal.track(trackId) -> track (GET tracks/<id>; not-found when TIDAL has none)
  *   tidal.video(videoId) -> video (GET videos/<id>; a `kind: 'video'` item)
  *   tidal.radio(trackId) -> { items, total } (the track's radio, up to 100 tracks, itself first; lib/tidal/radio.js)
+ *   tidal.artistRadio(artistId) -> the same for an artist (contract 7)
  *   tidal.streamUrl(trackId, quality) -> { url, codec, quality }
  *   tidal.videoUrl(videoId, height) -> { url (the HLS master playlist), quality }
  *   tidal.cover(coverId) -> Buffer (JPEG 320x320, cached)
@@ -88,7 +89,8 @@ function createTidal(o) {
         video: library.video,
         search: library.search,
         artist: library.artist,
-        radio: radio,
+        radio: radio.track,
+        artistRadio: radio.artist,
         streamUrl: stream.streamUrl,
         videoUrl: stream.videoUrl,
         cover: covers.cover,

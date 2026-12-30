@@ -26,7 +26,8 @@
  *                          (1000 at most; shuffled: from a random one), or null when none can
  *   albumOf, artistOf(track)   the 'open-list' act of its album / first artist, or null (now playing's taps)
  *   radioActs(state, i)    the radio of row i (F6): [{ type: 'radio', trackId, title, track }] for a track that can be
- *                          played, else []; for a row's options (with F3's "play next") to offer
+ *                          played, [{ type: 'radio', artistId, title }] for an artist (contract 7), else []
+ *   artistRadio({ id, name })   that artist's radio act
  *   needMore(frame)        the next page to ask for ({ key, cmd, params }) when the selection, or the last row shown,
  *                          nears the end of what is loaded (every list command is paged: favorites, playlists, playlist,
  *                          album, mixes, mix, search, artist), else null
@@ -224,12 +225,12 @@ function rowActs(s, i) {
     return itemActs(s, f, i);
 }
 
-/** the radio of row i of the list shown: a track's (not a video's, not one that cannot be played) */
+const artistRadio = (a) => ({ type: 'radio', artistId: a.id, title: String(a.name || '') });
+/** the radio of row i of the list shown: a track's (not a video's, not one that cannot be played) or an artist's */
 function radioActs(s, i) {
-    const f = frameOf(s);
-    if (s.screen !== 'LIST' || !f || !isTracks(f)) return [];
-    const it = f.items[i];
-    if (!isObj(it) || typeof it.id !== 'number' || isVideo(it) || offItem(s, f, it)) return [];
+    const r = rowOf(s, i), it = r && r.it;
+    if (r && r.kind === 'artists' && hasId(it)) return [artistRadio(it)];
+    if (!r || r.kind !== 'tracks' || isVideo(it)) return [];
     return [{ type: 'radio', trackId: it.id, title: String(it.title || ''), track: it }];
 }
 
@@ -285,6 +286,6 @@ function needMore(f) {
 }
 
 module.exports = { titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, lastActs: lastActs, albumActs: albumActs, artistActs: artistActs, favItem: favItem, isFavorite: isFavorite,
-    favoriteActs: favoriteActs, collectionActs: collectionActs, shuffleActs: shuffleActs, playAll: playAll, albumOf: albumOf, artistOf: artistOf, radioActs: radioActs, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
+    favoriteActs: favoriteActs, collectionActs: collectionActs, shuffleActs: shuffleActs, playAll: playAll, albumOf: albumOf, artistOf: artistOf, radioActs: radioActs, artistRadio: artistRadio, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
     playingId: playingId, joinArtists: joinArtists, kindOf: kindOf, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_ROW_H: SEARCH_ROW_H,
     SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, MAX_PLAY: MAX_PLAY, PAGED: PAGED };

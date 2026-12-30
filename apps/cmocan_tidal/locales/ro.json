@@ -133,6 +133,8 @@
     "The connection to the service was lost": "Conexiunea cu serviciul s-a pierdut",
     "The service sent something unexpected": "Serviciul a trimis ceva neașteptat",
     "No radio for this track": "Nu există radio pentru această piesă",
+    "No radio for this artist": "Nu există radio pentru acest artist",
+    "More": "Mai mult",
     "Can't change favourites": "Favoritele nu pot fi modificate",
     "Skipped {0} track that could not be played|Skipped {0} tracks that could not be played": "{0} piesă omisă, nu poate fi redată|{0} piese omise, nu pot fi redate|{0} de piese omise, nu pot fi redate",
     "Skipped: {0} ({1})": "Omisă: {0} ({1})",

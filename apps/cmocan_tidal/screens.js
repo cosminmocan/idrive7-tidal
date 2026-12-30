@@ -18,7 +18,8 @@
  *     info: { hits: [{ x, y, w, h, key, act, row, bar }], qr, cover, barFocus, focus, video, list, npView }  (video: the picture's rect;
  *           npView: now playing's open view (Q5), { view, box } (box: where it draws, above the button row);
  *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null; queueList: the same
- *           for the queue view's rows, queueview.js; rowMenu: a row's menu's plate, rowmenu.js)
+ *           for the queue view's rows, queueview.js; rowMenu: a row's or a caption button's menu's plate, rowmenu.js;
+ *           caption: where the caption's buttons are, captionbar.js)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
  *           'choice:0', 'progress', 'np-scale', 'cap:shuffle' (captionbar.js); on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
  *           there); barFocus: the controller is on now playing's progress line
@@ -149,6 +150,7 @@ const ICON = {
         ICON.repeat(cv, x, y, s, c);
         cv.text('1', x, y + s * 0.17, s * 0.48, c, { literal: true, font: 'bold', align: 'center' });
     },
+    more(cv, x, y, s, c) { [-0.32, 0, 0.32].forEach((d) => cv.circle(x + s * d, y, 2.8, c)); },
     radio(cv, x, y, s, c) {
         cv.circle(x, y, s * 0.1, c);
         cv.arc(x, y, s * 0.26, s * 0.26 + 2.6, 50, 130, c); cv.arc(x, y, s * 0.26, s * 0.26 + 2.6, 230, 310, c);
@@ -531,7 +533,7 @@ const DRAW = {
 };
 
 function draw(cv, t, s, ui) {
-    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null, list: null, npView: null, queueList: null, rowMenu: null } };
+    const c = { cv: cv, t: t, p: palette(t), s: s, ui: ui || {}, info: { hits: [], qr: null, cover: null, barFocus: false, focus: null, video: null, list: null, npView: null, queueList: null, caption: null, rowMenu: null } };
     const fn = DRAW[s.screen];
     if (fn) fn(c);
     if (c.ui.volume) drawVolume(c, c.ui.volume);

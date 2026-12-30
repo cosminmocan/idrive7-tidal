@@ -418,3 +418,17 @@ Not wanted (the owner): an artist page, TIDAL's own home page.
 | 5 | Add an album and an artist to the favourites, then remove them | TIDAL's phone app shows the same. "Can't change favourites": the QR login may not write; send a QR log |
 | 6 | Now playing: tap the artist, then BACK | The artist's tracks, then now playing |
 | 7 | Home screen: add the TIDAL widget, small and big; play, pause, skip; restart the car | It is in the widget list; the cover, title, artist and bar follow within a second or two; nothing is cut at the edges; a tap opens TIDAL. A placed widget makes the car start the app by itself: note whether the start of the car or the sound suffers |
+
+## More to browse (contract 7, 2026-12-30)
+
+| | Rule |
+|---|---|
+| Buttons in the caption | Up to two, at the right end of a list's caption (`captionbar.js`): the ones the list has, Shuffle always the last. Push up from the rows: the last one; the knob goes along them; up again: the tabs |
+| Their menus | The plate of a row's menu, under the button; push left, BACK or a tap beside it closes only the menu |
+| More | Over an artist's tracks (Go to artist, now playing's artist, a search result): what else TIDAL has of the artist. It is there also while the tracks load or when there are none |
+
+### Car check (what only the car can show)
+
+| # | Do | Expected |
+|---|---|---|
+| 1 | Now playing: tap the artist; More > Radio, with the controller, then by touch | The artist's radio plays; now playing says "Radio: <artist>". "No radio for this artist" on several known artists: send a QR log |

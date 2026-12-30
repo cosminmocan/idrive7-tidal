@@ -116,7 +116,8 @@ const REQUEST_PARAMS = {
     jump: (e, r) => { int(e, r, 'index', 0, MAX_QUEUE - 1); },
     playNext: (e, r) => { int(e, r, 'itemId', 1); oneOf(e, r, 'kind', ITEM_KINDS, true); },
     playLast: (e, r) => { int(e, r, 'itemId', 1); oneOf(e, r, 'kind', ITEM_KINDS, true); },
-    radio: (e, r) => { int(e, r, 'trackId', 1); },
+    // (contract 7: an artist's instead)
+    radio: (e, r) => { if (r.artistId !== undefined) { int(e, r, 'artistId', 1); need(e, r.trackId === undefined, 'radio takes trackId or artistId, not both'); } else int(e, r, 'trackId', 1); },
     lyrics: (e, r) => { int(e, r, 'trackId', 1); },
     seek: (e, r) => { num(e, r, 'position', 0); },
     log: (e, r) => { int(e, r, 'lines', 1, MAX_LOG_LINES, true); },

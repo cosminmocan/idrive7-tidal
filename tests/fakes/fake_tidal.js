@@ -92,6 +92,7 @@ function createFakeTidal(o) {
         counts: { refresh: 0, deviceToken: 0, sessions: 0 },
         login: null, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET,
     };
+    ['artistRadio', 'artistMix', 'artistAlbums', 'artistVideos', 'similarArtists', 'similarAlbums', 'pages'].forEach((k) => { fake.data[k] = fake.data[k] || {}; });
     let seq = 0;
     const access = {};   // token -> 'ok' | 'expired'
     const refresh = {};  // token -> 'ok' | 'revoked'

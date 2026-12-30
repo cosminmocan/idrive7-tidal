@@ -133,6 +133,8 @@
     "The connection to the service was lost": "Die Verbindung zum Dienst ist abgebrochen",
     "The service sent something unexpected": "Der Dienst hat etwas Unerwartetes gesendet",
     "No radio for this track": "Kein Radio für diesen Titel",
+    "No radio for this artist": "Kein Radio für diesen Künstler",
+    "More": "Mehr",
     "Can't change favourites": "Favoriten können nicht geändert werden",
     "Skipped {0} track that could not be played|Skipped {0} tracks that could not be played": "{0} nicht spielbarer Titel übersprungen|{0} nicht spielbare Titel übersprungen",
     "Skipped: {0} ({1})": "Übersprungen: {0} ({1})",
