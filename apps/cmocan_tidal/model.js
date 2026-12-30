@@ -486,6 +486,8 @@ function arrive(n, s) {
     const np = n.screen === 'NOW_PLAYING';
     return { area: np && trackOn(n) ? 'bar' : 'page', bar: np ? 1 : s.focus.bar, tab: np ? 1 : 0, row: 0, btn: s.focus.btn || 0, cap: null };
 }
+/** which item of TIDAL's a list row is */
+function itemKey(it) { return isObj(it) ? JSON.stringify([it.kind, it.uuid || it.id]) : null; }
 function reduce(s, ev) {
     let n = step(s, ev);
     if (n === s) return n;
@@ -497,7 +499,9 @@ function reduce(s, ev) {
     if (n.rowMenu) {
         const f = top(n), m = n.rowMenu;
         const gone = !f || (m.btn ? captionButtons(n).indexOf(m.btn) < 0 : f.sel !== m.row || !(m.row < f.items.length));
-        if (n.screen !== 'LIST' || gone || f.key !== m.key || f.top !== m.top) n = assign(n, { rowMenu: null });
+        // (loaded again: another item may be at that row, and what is chosen is done to that one)
+        const other = !m.btn && s.rowMenu === m && !gone && itemKey(top(s).items[m.row]) !== itemKey(f.items[m.row]);
+        if (n.screen !== 'LIST' || gone || other || f.key !== m.key || f.top !== m.top) n = assign(n, { rowMenu: null });
     }
     const a = top(s), b = top(n);
     // (the search page's list changes with the text typed: the same page, the controller stays where it is)
