@@ -20,7 +20,7 @@
  *           list: the rows' place, { key, x, y, w, h, rowH, vis, count, top, shift }, or null; queueList: the same
  *           for the queue view's rows, queueview.js; rowMenu: a row's menu's plate, rowmenu.js)
  *           focus: where the one highlight was drawn on the page, { key, x, y, w, h } (key: the target's, 'row:3',
- *           'choice:0', 'progress', 'np-scale', 'shuffle'; on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
+ *           'choice:0', 'progress', 'np-scale', 'cap:shuffle' (captionbar.js); on the search page 'key:19', 'kind:1'), or null when the controller is on the bar or the tabs (the kit draws it
  *           there); barFocus: the controller is on now playing's progress line
  *   defaultAct(state, info)      what a press on the page's focused choice does
  *   palette(theme)               the colours drawn, all from the theme: text, dim, focus (theme.sel), plate, warn, off
@@ -42,6 +42,7 @@ const NPB = require('./npbuttons');
 // now playing's views (Q5): each draws in the box over the button row (F5: lyrics, F3: the queue)
 const NP_VIEWS = { lyrics: require('./lyricsview'), queue: require('./queueview') };
 const RM = require('./rowmenu');
+const CB = require('./captionbar');
 
 const W = 1600, H = 520;
 const LAY = { x: 40, w: 1500, capY: 72, y0: L.Y0, rowH: L.ROW_H };
@@ -178,6 +179,9 @@ const ICON = {
     none() {},
 };
 
+/** the pieces the parts drawn elsewhere use (captionbar.js, rowmenu.js) */
+const PIECES = { txt: txt, target: target, focusPlate: focusPlate, icons: ICON, alpha: alpha, area: P.area };
+
 /** a square for a missing cover: a dim tile with a note on it */
 function placeholder(c, x, y, size) {
     const cv = c.cv, k = size / 100, col = c.p.note;
@@ -196,27 +200,16 @@ function cover(c, coverId, x, y, size, small) {
     return 'placeholder';
 }
 
-/** the caption line: the list's name (or a message, in the warning colour) and, on the right, where one is; button: a
- *  track list's Shuffle at its right end */
-function caption(c, left, right, button) {
-    const x = LAY.x, y = LAY.capY, bw = button ? shuffleButton(c) + 20 : 0;
+/** the caption line: the list's name (or a message, in the warning colour) and, on the right, where one is; buttons: with
+ *  the list's buttons at its right end (captionbar.js) */
+function caption(c, left, right, buttons) {
+    const x = LAY.x, y = LAY.capY, bw = buttons ? CB.draw(c, PIECES, LAY) : 0;
     if (messageOn(c)) {
         ICON.warn(c.cv, x + 22, y - 9, 26, c.p.warn);
         txt(c, I.t(c.s.message), x + 48, y, 24, c.p.warn, { w: (right ? 1100 : 1400) - bw });
     } else if (left) txt(c, left, x + 8, y, 24, c.p.dim, { w: (right ? 1000 : 1400) - bw });
     if (right) txt(c, right, x + LAY.w - 8 - bw, y, 22, c.p.dim, { align: 'right' });
     c.cv.fillRect(x, LAY.y0 - 6, LAY.w, 1, c.p.line);
-}
-/** a track list's Shuffle button, between the kit's header and the first row; returns its width */
-function shuffleButton(c) {
-    const s = c.s, label = I.t('Shuffle'), h = 42, y = 41, w = Math.round(c.cv.textWidth(T.clean(label), 23, { literal: true })) + 76, x = LAY.x + LAY.w - w;
-    if (P.area(s) === 'shuffle') focusPlate(c, 'shuffle', x, y, w, h, h / 2);
-    else { c.cv.roundRect(x, y, w, h, h / 2, c.p.tile); c.cv.strokeRoundRect(x, y, w, h, h / 2, 1.5, c.p.line); }
-    ICON.shuffle(c.cv, x + 32, y + h / 2, 24, c.p.text);
-    txt(c, label, x + 54, y + 29, 23, c.p.text);
-    // (the target reaches a little further than the drawn button; with a row's menu open a tap only closes that)
-    target(c, { x: x - 24, y: 38, w: w + 24, h: LAY.y0 - 38, key: 'shuffle', act: s.rowMenu ? { type: 'row-menu-close' } : L.shuffleActs(s)[0] }, h / 2);
-    return w;
 }
 function scrollBar(c, first, vis, total, y0, h) {
     if (total <= vis) return;
@@ -288,14 +281,14 @@ function drawLibrary(c) {
 function drawList(c) {
     drawListPage(c);
     // a row's menu over it (rowmenu.js)
-    if (c.s.rowMenu) RM.draw(c, { txt: txt, target: target, focusPlate: focusPlate, icons: ICON, alpha: alpha, area: P.area });
+    if (c.s.rowMenu) RM.draw(c, PIECES);
 }
 function drawListPage(c) {
     const s = c.s, f = M.top(s);
     if (f.kind === 'search') return drawSearch(c, f);
     const total = typeof f.total === 'number' && f.total > f.items.length ? f.total : f.items.length;
     const where = f.items.length ? I.t('{0} of {1}', Math.min(f.sel, f.items.length - 1) + 1, total) : '';
-    caption(c, L.titleOf(f), [f.stale ? I.t('Not up to date (offline)') : '', where].filter(Boolean).join(DOT), M.canShuffle(s));
+    caption(c, L.titleOf(f), [f.stale ? I.t('Not up to date (offline)') : '', where].filter(Boolean).join(DOT), true);
     if (!f.items.length) {
         if (f.loading) centredNote(c, I.t('Loading...'), 250);
         else if (f.error) centredNote(c, I.t('Could not load this list ({0}).', f.error), 250);
