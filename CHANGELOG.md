@@ -17,6 +17,7 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 ### Bug fixes
 
 - A list that answers late, or fails after you went on, no longer replaces the screen you are on.
+- A long list whose next part failed while you were elsewhere loads on when you come back to it.
 
 ## App 0.1.5, service 0.1.6 (2026-12-29)
 

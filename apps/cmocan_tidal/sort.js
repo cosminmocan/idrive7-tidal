@@ -17,7 +17,7 @@ const LABELS = {
 const has = (kind, order) => Object.prototype.hasOwnProperty.call(ORDERS, kind) && ORDERS[kind].indexOf(order) >= 0;
 
 function orderOf(f) {
-    if (!f || f.source.cmd !== 'favorites' || !Object.prototype.hasOwnProperty.call(ORDERS, f.source.params.kind)) return null;
+    if (!f || !f.source || f.source.cmd !== 'favorites' || !Object.prototype.hasOwnProperty.call(ORDERS, f.source.params.kind)) return null;
     return f.source.params.order || ORDERS[f.source.params.kind][0];
 }
 function clean(v) {
