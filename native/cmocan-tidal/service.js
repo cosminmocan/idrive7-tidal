@@ -357,7 +357,8 @@ function createService(opts) {
             if (r.order) a.order = r.order;   // (a service from before contract 7 ignores it: the app sees that here)
             a.items.forEach(remember);
             entry.pending = null;
-            // a part (the saved mixes did not come): asked again the next time, and a whole one from before stays for no internet
+            if (v && v.partial) a.partial = true;
+            // a part (some saved mixes did not come): asked again the next time, and a whole one from before stays for no internet
             if (v && v.partial) { if (!entry.value) entry.value = a; entry.at = -Infinity; return a; }
             entry.value = a; entry.at = mono();
             return a;

@@ -790,7 +790,8 @@ one of the account's own, TIDAL refuses the change, or it did not add the track 
 
 `kind` `playlist` (`itemId` its uuid) and `mix` (`itemId` its id), with `on` and without as for the others; the lists
 `playlists` and `mixes` are asked from TIDAL again. The saved mixes come after the daily ones in `mixes`; when
-they do not come within 4 seconds the answer has the daily ones alone, and the next request asks TIDAL again.
+not all of them come within 8 seconds (or some cannot be read) the answer has the ones that did, and `partial` `true`: the app
+says that the list is incomplete, and the next request has the rest (the service reads on meanwhile).
 
 TIDAL's call that takes a saved playlist out also deletes the user's own playlists and their folders. So the service reads the
 playlist and the account's whole listing of playlists first, and refuses (`not-available`, nothing sent) unless both say that it
@@ -804,6 +805,11 @@ read to its end (then that error, or `not-available`). An app offers it only for
 
 ```json request
 {"id": 68, "cmd": "favorite", "kind": "mix", "itemId": "0123456789abcdef0123456789abcd", "on": true}
+```
+
+```json answer mixes
+{"id": 70, "ok": true, "partial": true, "total": 1, "items": [
+  {"id": "0123456789abcdef0123456789abcd", "title": "My Mix 1", "subTitle": "Daft Punk", "coverId": null}]}
 ```
 
 ```json answer favorite
