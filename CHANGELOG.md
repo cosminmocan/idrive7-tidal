@@ -13,7 +13,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
   has Similar albums.
 - Sort your favourites: the new Sort button over favourite tracks, albums, artists and videos. Each list remembers how you
   sorted it.
-- Nothing changes in the car: the app can also be tried on a computer, `make desktop` (docs/DESKTOP.md).
+- Nothing changes in the car: the app can also be tried on a computer, with sound and video,
+  `make desktop` (docs/DESKTOP.md).
 
 ### Bug fixes
 
