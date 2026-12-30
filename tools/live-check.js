@@ -15,7 +15,9 @@
  *
  * 5. contract 7 (reference/plan-contract7.md, step 0): read-only questions about what its features need: the orders the
  *    favourites take, an artist's radio, albums, videos and similar ones, the user's own playlists and a playlist's
- *    ETag, TIDAL's v2 folders and saved mixes, the mood and genre pages. Nothing is written to the account.
+ *    ETag, TIDAL's v2 folders and saved mixes, the mood and genre pages. And, as counts alone (no title, id or link): how
+ *    many of a "show more" list come of the total TIDAL gives, whether the playlists that lie in folders are in the account's
+ *    listing of playlists too, and which wrapper words and types that listing has. Nothing is written to the account.
  *
  * DIR (default reference/live-check, which git ignores) keeps the session between runs, the samples and the
  * fixtures. Name servers come from /etc/resolv.conf (the car uses mgu-uplink's lease instead).
@@ -461,7 +463,63 @@ function main(o) {
                 c.folders = a && a.json && Array.isArray(a.json.items) ? a.json.items.length : null;
                 print('  playlist folders: ' + (c.folders === null ? 'not known' : c.folders));
             }));
-        ['moods', 'genre_page'].forEach((n) => steps.push(() => ask('page_' + n, 'pages/' + n, page).then((a) => linked('page_' + n, a))));
+        const seen = [];   // the pages read: one of them has a "show more"
+        ['moods', 'genre_page'].forEach((n) => steps.push(() => ask('page_' + n, 'pages/' + n, page).then((a) => { seen.push(a); return linked('page_' + n, a); }).then((a) => { seen.push(a); })));
+        // counts alone from here on: asked without ask(), which prints and records what comes
+        const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v), itemsOf = (j) => (isObj(j) && Array.isArray(j.items) ? j.items : []);
+        const get = (p, params, o) => tidal._answer(p, params, o).then((a) => a.json);
+        const totalOf = (j) => (isObj(j) && typeof j.totalNumberOfItems === 'number' ? j.totalNumberOfItems : null);
+        const failed = (key, what) => (e) => { c[key] = { outcome: probeOutcome(e) }; print('  ' + what + ': ' + c[key].outcome + (e.status ? ' (HTTP ' + e.status + ')' : '')); };
+        const count = (list, of) => list.reduce((n, x) => { const w = of(x), k = typeof w === 'string' && /^[A-Za-z_]{1,40}$/.test(w) ? w : 'none'; n[k] = (n[k] || 0) + 1; return n; }, {});
+        const words = (n) => Object.keys(n).sort().map((k) => k + ' ' + n[k]).join(', ') || 'none';
+        const modules = (a) => itemsOf({ items: a && a.json && a.json.rows }).reduce((l, r) => l.concat((r && r.modules) || []), []).filter(isObj);
+        steps.push(() => {
+            const m = seen.reduce((l, a) => l.concat(modules(a)), []).filter((x) => isObj(x.showMore) && /^\/?pages\/[A-Za-z0-9_\/-]+$/.test(String(x.showMore.apiPath)))[0];
+            if (!m) { c.showMore = { outcome: 'none' }; print('  "show more": none on the pages read'); return undefined; }
+            return get(String(m.showMore.apiPath).replace(/^\//, ''), { deviceType: 'BROWSER', limit: 1000 }).then((j) => {
+                const s = modules({ json: j }).sort((a, b) => itemsOf(b.pagedList).length - itemsOf(a.pagedList).length)[0] || {}, x = c.showMore = { outcome: 'ok', here: itemsOf(m.pagedList).length, hereTotal: totalOf(m.pagedList), there: itemsOf(s.pagedList).length, thereTotal: totalOf(s.pagedList) };
+                print('  "show more": ' + x.there + ' items of ' + (x.thereTotal === null ? 'no total' : x.thereTotal) + '; on the page itself ' + x.here + ' of ' + (x.hereTotal === null ? 'no total' : x.hereTotal));
+            }).catch(failed('showMore', '"show more"'));
+        });
+        let listed = null;     // uuid -> true: the account's whole listing, null: not read to its end
+        steps.push(() => {
+            const all = [];
+            const step = () => get(me + 'playlistsAndFavoritePlaylists', { offset: all.length, limit: 50 }).then((j) => {
+                const items = itemsOf(j);
+                items.forEach((w) => all.push(isObj(w) ? w : {}));
+                return items.length && all.length < 2000 && all.length < (totalOf(j) || 0) ? step() : totalOf(j);
+            });
+            return step().then((total) => {
+                c.listing = { count: all.length, total: total, words: count(all, (w) => w.type), types: count(all, (w) => isObj(w.playlist) && w.playlist.type) };
+                if (total === all.length) { listed = {}; all.forEach((w) => { if (isObj(w.playlist)) listed[w.playlist.uuid] = true; }); }
+                print('  the account\'s listing of playlists: ' + all.length + ' of ' + total + '; words: ' + words(c.listing.words) + '; types: ' + words(c.listing.types));
+            }).catch(failed('listing', 'the account\'s listing of playlists'));
+        }, () => {
+            const been = {}, found = {}, n = { folders: 0, nested: 0 };
+            const all = (id, kind) => {
+                const out = [], cursors = {};
+                const step = (cursor) => get('my-collection/playlists/folders', Object.assign(folder(kind), { folderId: id }, cursor ? { cursor: cursor } : {}), V2).then((j) => {
+                    itemsOf(j).forEach((x) => { if (isObj(x) && isObj(x.data)) out.push(x.data); });
+                    if (!j || !j.cursor || cursors[j.cursor] || !itemsOf(j).length) return out;
+                    cursors[j.cursor] = true;
+                    return step(j.cursor);
+                });
+                return step(null);
+            };
+            const walk = (id, deep) => all(id, 'FOLDER').then((dirs) => dirs.reduce((p, f) => p.then(() => {
+                if (typeof f.id !== 'string' || been[f.id] || Object.keys(been).length >= 200) return undefined;
+                been[f.id] = true;
+                n[deep ? 'nested' : 'folders'] += 1;
+                return all(f.id, 'PLAYLIST').then((pls) => { pls.forEach((x) => { found[x.uuid] = true; }); return walk(f.id, true); });
+            }), Promise.resolve()));
+            return walk('root', false).then(() => {
+                const ids = Object.keys(found), there = listed ? ids.filter((u) => listed[u]).length : null;
+                c.inFolders = { folders: n.folders, nested: n.nested, playlists: ids.length, listed: there, missing: listed ? ids.length - there : null };
+                if (!listed) print('  playlists in folders: ' + ids.length + '; not known whether the account\'s listing has them (not read to its end)');
+                else if (!ids.length) print('  playlists in folders: none, so not known whether the account\'s listing would have them: put one in a folder in TIDAL\'s app and run this again');
+                else print('  of the ' + ids.length + ' playlists in folders the account\'s listing has ' + there + ', and leaves out ' + (ids.length - there));
+            }).catch(failed('inFolders', 'the playlists in folders'));
+        });
         return steps.reduce((p, f) => p.then(f), Promise.resolve());
     }
 
