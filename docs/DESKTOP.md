@@ -44,8 +44,8 @@ make desktop-players
 
 It builds the car's two players for your computer with g++: FFmpeg from the pinned archive (its hash is checked), then
 `native/tidal-player` and `native/tidal-video`, into `build/desktop/players`. The compiler settings of your system
-(CachyOS' `CFLAGS`) are left out, and the car's own binaries are not touched. `make desktop-players HOW=docker` builds them
-with the repository's Docker images instead. On macOS there are none: they play through ALSA.
+(CachyOS' `CFLAGS`) are left out, and the car's own binaries are not touched. The folder of your clone must have no space
+in its path. On macOS there are no players: they play through ALSA.
 
 `make desktop` then uses them by itself. The sound goes to ALSA's `default` device, which `pipewire-alsa` hands to
 PipeWire; `make desktop AUDIO=alsa:<device>` names another one (`aplay -L` lists them), `AUDIO=null` is silent. Videos

@@ -67,7 +67,7 @@ emu:
 # the app on this computer, without Docker (docs/DESKTOP.md): the real service, the app in the emulator, a window with
 # the car's screen; the fake TIDAL, or REAL=1: your account, logged in from the app's own login screen. Ctrl-C ends it.
 #   make desktop [REAL=1] [LOGIN=1] [PORT=8077] [OPEN=0] [PLAYERS=fake] [AUDIO=alsa:default|null|wav:<folder>]
-#   make desktop-players [HOW=docker]  sound and video for it: the players built for this computer (g++, or Docker)
+#   make desktop-players sound and video for it: the players built for this computer with g++
 #   make desktop-logout  deletes the real account's session (reference/desktop)
 #   make test-desktop    tests/desktop.test.js: the app used and looked at in a headless Chromium
 .PHONY: desktop desktop-players desktop-logout test-desktop
@@ -78,7 +78,7 @@ desktop:
 		$(if $(PLAYERS),--players $(PLAYERS)) $(if $(AUDIO),--audio $(AUDIO)) $(if $(filter 0,$(OPEN)),--no-open)
 
 desktop-players:
-	@sh tools/desktop-players.sh $(HOW)
+	@sh tools/desktop-players.sh
 
 desktop-logout:
 	@$(NEED_NODE)
