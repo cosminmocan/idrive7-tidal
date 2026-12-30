@@ -6,16 +6,20 @@
  *
  *   const tidal = createTidal({ netx, sessionFile, coverDir });   // log; tests: baseUrls, now, mono, pageSize, coverCacheBytes
  *   tidal.loggedIn() / loginStart() / loginPoll() / loginCancel() / logout()
- *   tidal.favorites(kind, offset, limit) / playlists / playlist / album / mixes / mix / search -> { items, total }
+ *   tidal.favorites(kind, offset, limit, order) / playlists / playlist / album / mixes / mix / search -> { items, total }
+ *   tidal.artistAlbums(artistId, offset, limit, filter) / artistVideos(artistId, offset, limit) / similar(kind, id, offset, limit)
+ *       -> { items, total }   (contract 7; filter 'EPSANDSINGLES': its singles and EPs; kind 'album' | 'artist')
  *   tidal.track(trackId) -> track (GET tracks/<id>; not-found when TIDAL has none)
  *   tidal.video(videoId) -> video (GET videos/<id>; a `kind: 'video'` item)
  *   tidal.radio(trackId) -> { items, total } (the track's radio, up to 100 tracks, itself first; lib/tidal/radio.js)
+ *   tidal.artistRadio(artistId) -> the same for an artist (contract 7)
  *   tidal.streamUrl(trackId, quality) -> { url, codec, quality }
  *   tidal.videoUrl(videoId, height) -> { url (the HLS master playlist), quality }
  *   tidal.cover(coverId) -> Buffer (JPEG 320x320, cached)
  *   tidal.setFavorite(kind, id, on) -> boolean / tidal.isFavorite(kind, id) -> boolean   (F1: lib/tidal/favorite.js)
  *   tidal.lyrics(trackId) -> { lines, plain, provider } (GET tracks/<id>/lyrics, task F5; TIDAL's 404: both null)
  *   tidal._get(path, params)   // the raw API GET (diagnostics, tests)
+ *   tidal._answer(path, params, { v2 }) -> { json, headers }
  *
  * Every rejection is an Error with a control-socket code (lib/tidal/errors.js).
  */
@@ -87,7 +91,11 @@ function createTidal(o) {
         video: library.video,
         search: library.search,
         artist: library.artist,
-        radio: radio,
+        artistAlbums: library.artistAlbums,
+        artistVideos: library.artistVideos,
+        similar: library.similar,
+        radio: radio.track,
+        artistRadio: radio.artist,
         streamUrl: stream.streamUrl,
         videoUrl: stream.videoUrl,
         cover: covers.cover,
@@ -96,6 +104,8 @@ function createTidal(o) {
         lyrics: lyrics.lyrics,
         // the raw GET the library is built on (tools/live-check.js records fixtures with it)
         _get: (p, params) => api.get(p, params),
+        // the same with the answer's headers, or at TIDAL's v2 API ({ v2: true })
+        _answer: (p, params, o) => api.answer(p, params, o),
     };
 }
 

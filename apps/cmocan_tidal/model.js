@@ -2,7 +2,7 @@
 /**
  * model.js - the app's state machine: reduce(state, event) -> state. Pure: no drawing, no I/O; the
  * state it is given is never changed (a new one is returned; the same object when nothing changes). Messages with a
- * title or a number in them are made in the language in use (i18n.js, all it requires).
+ * title or a number in them are made in the language in use (i18n.js; sort.js is the other it requires).
  *
  * Screens: NO_SERVICE (the tool is missing or not answering), OFFLINE (no internet), LOGIN (the QR code), LIBRARY
  * (favourites, playlists, mixes, search), LIST (a stack of lists: tracks, albums, playlists, mixes, results),
@@ -15,8 +15,11 @@
  *   error {code, cmd, trackId} an error answer (contract codes) or the client's own (no-service, timeout, ...)
  *   login-requested           a login-start was sent;  login-started {url, userCode, expiresIn, now}: its answer
  *   tick {now}                the clock: a login code's expiry
- *   open-library, open-list {key, title, kind, source: {cmd, params}}, list-loaded {key, offset, total, items, stale},
- *   list-failed {key, code}, open-now-playing, played {queue}, back, dismiss, cursor {sel, top}
+ *   open-library, open-list {key, title, kind, source: {cmd, params}}, list-loaded {key, offset, total, items, stale, order},
+ *   list-failed {key, code}   (both may carry params, the ones asked with: an answer for others than the list has now, a page
+ *                             that does not follow its rows, changes nothing; a failure of a list not on the screen is
+ *                             kept with it and leads nowhere: the list, or its next page, is asked for again when the user comes
+ *                             back to it; order: how a sorted list came, none from a service that cannot sort), open-now-playing, played {queue}, back, dismiss, cursor {sel, top}
  *   open-search               the search page (task S3): what was typed, a keyboard, the kinds, the results
  *   key {key, at}             a key of its keyboard: a character, 'DEL' or 'CLEAR' (at: the key's index, where the
  *                             controller then is)
@@ -26,8 +29,8 @@
  *   search-zone {zone, chip}  where the controller is on the search page: 'keys', 'results' (when there are any) or
  *                             'kinds' (chip: which one)
  *   driving {moving}          the car's speed (kept; search works while moving too: the owner, 2026-11-28)
- *   focus {area, bar, tab, row, key}   where the controller is (U1): area 'page' (a list's row, a message's choice,
- *                             search's keys), 'shuffle' (a track list's Shuffle button, in its caption), 'bar' (bar: 0 BACK, 1 PLAY / PAUSE, 2 HOME), 'tabs' (tab: 0 LIBRARY,
+ *   focus {area, bar, tab, row, key, cap}   where the controller is (U1): area 'page' (a list's row, a message's choice,
+ *                             search's keys), 'caption' (the list's buttons in its caption, captionbar.js; cap: which one), 'bar' (bar: 0 BACK, 1 PLAY / PAUSE, 2 HOME), 'tabs' (tab: 0 LIBRARY,
  *                             1 NOW PLAYING, then SETTINGS), 'progress' (now playing's progress line), 'scale' (a video's
  *                             scale button over its picture, V2); row: a message page's choice; key: the search key's
  *                             index (keyboard.js)
@@ -51,6 +54,12 @@
  *   (wave A) a row's menu (rowmenu.js), opened by a finger held on the row or the
  *   knob's long press: rowMenu { key, row, top, items, sel } over the list; the controller is in it (area 'menu')
  *   row-menu {row, items}     opens it on row `row` of the list shown (items: ROW_MENU_ITEMS, the ones that row offers)
+ *   caption-menu {btn, items, sel}   the same slot for the menu of a button in the caption (captionbar.js): rowMenu { key, btn,
+ *                             top, items, sel }, sel: the item the controller starts on
+ *   sort {order}              the favourites list shown sorted so (sort.js): asked for again from its first row, its key stays;
+ *                             sort { <kind>: order } keeps it for the next time the list is opened, once it came so. When it
+ *                             does not come, the rows that were there (the frame's prev) are shown again, with a note
+ *   sort-known {orders}       the choices kept from before (sort.js load)
  *   row-menu-cursor {sel}     row-menu-close    (back closes it too, and so does anything that moves the list or
  *                             leaves it: another row, a scroll, another list or screen)
  *   favorite-set {kind, itemId, on}   the heart pressed (F1): the item playing's heart is `on` at once (optimistic)
@@ -68,6 +77,7 @@
  * Node 8.9.4 syntax.
  */
 const I = require('./i18n');
+const SO = require('./sort');
 
 const SCREENS = ['NO_SERVICE', 'OFFLINE', 'LOGIN', 'LIBRARY', 'LIST', 'NOW_PLAYING', 'ERROR'];
 const LOGINS = ['logged-out', 'login-pending', 'logged-in'];
@@ -80,14 +90,17 @@ const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const SEARCH_ZONES = ['keys', 'results', 'kinds'];
 const KEY_START = 10;       // Q (keyboard.js START)
 const MAX_KEYS = 64;
-const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons', 'queue', 'shuffle'];
+const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons', 'queue', 'caption'];
 const NP_VIEWS = ['lyrics', 'queue'];
 const NP_BUTTONS = 6;       // npbuttons.js IDS
 const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
-const ROW_MENU_ITEMS = ['play', 'shuffle', 'next', 'last', 'radio', 'album', 'artist', 'favorite'];   // rowmenu.js ITEMS
+// a caption button's menu (captionbar.js): the ids of its items
+const CAPTION_MENUS = { sort: Object.keys(SO.LABELS), more: ['radio', 'albums', 'singles', 'similar', 'videos'] };
+const ROW_MENU_ITEMS = ['play', 'shuffle', 'next', 'last', 'radio', 'album', 'artist', 'albums', 'similar', 'favorite'];   // rowmenu.js ITEMS
 const BAR_BUTTONS = 3;
 
-const NO_RADIO_TEXT = 'No radio for this track';
+const NO_SORT_TEXT = 'TIDAL could not sort this list';
+const NO_RADIO_TEXT = 'No radio for this track', NO_ARTIST_RADIO_TEXT = 'No radio for this artist';
 /** what each error code does: the screen it leads to (null: the screen stays) and the message shown */
 const ERRORS = {
     // the contract's codes (docs/PROTOCOL.md section 1)
@@ -126,15 +139,24 @@ function initial() {
         moving: false,
         offlineBrowse: false,
         unavailable: {},
-        focus: { area: 'page', bar: 1, tab: 0, row: 0, btn: 0 },
+        focus: { area: 'page', bar: 1, tab: 0, row: 0, btn: 0, cap: null },
         npView: null,
         npQueue: null,
         rowMenu: null,
         favPending: null,
         favKnown: {},
         queue: null,
+        sort: {},
         errorCode: null,
+        account: 0,
     };
+}
+/** what belongs to the account that was logged in goes (the sort order is the driver's); account: another number, so that
+ *  tidal.js drops the answers still on their way */
+function forgetAccount(s) {
+    const o = initial(), n = assign(s, { account: s.account + 1, back: null });
+    ['stack', 'library', 'search', 'unavailable', 'npView', 'npQueue', 'rowMenu', 'favPending', 'favKnown', 'queue', 'offlineBrowse'].forEach((k) => { n[k] = o[k]; });
+    return n;
 }
 
 /* ---------- small helpers ---------- */
@@ -271,6 +293,7 @@ function onStatus(s, ev) {
     if (!isObj(raw)) return s;
     if (isNum(ev.id) && ev.id < s.statusId) return s;           // a late answer to an older request
     const was = s.service.login;
+    if (was === 'logged-in' && LOGINS.indexOf(raw.login) >= 0 && raw.login !== was) s = forgetAccount(s);
     const service = {
         login: LOGINS.indexOf(raw.login) >= 0 ? raw.login : s.service.login,
         online: typeof raw.online === 'boolean' ? raw.online : s.service.online,
@@ -314,13 +337,19 @@ function onError(s, code, extra) {
     const e = ERRORS[code] || UNKNOWN_ERROR;
     let n = s;
     // a track without a radio (F6): the track itself is fine
-    if (code === 'not-available' && extra && extra.cmd === 'radio') return assign(n, { message: NO_RADIO_TEXT });
+    if (extra && extra.cmd === 'radio') {
+        if (code === 'not-available') return assign(n, { message: extra.artistId ? NO_ARTIST_RADIO_TEXT : NO_RADIO_TEXT });
+        // (an artist's is contract 7's)
+        if (code === 'bad-request' && extra.artistId) return assign(n, { message: OLD_SERVICE_TEXT });
+        // it can take a while: what the user went on to stays on the screen
+        if (e.screen === 'ERROR') return assign(n, { message: e.message });
+    }
     if (code === 'not-available' && extra && extra.trackId != null) {
         const u = assign(s.unavailable, {});
         u[extra.trackId] = true;
         n = assign(n, { unavailable: u });
     }
-    if (code === 'login-expired' || code === 'not-logged-in') n = assign(n, { login: null });
+    if (code === 'login-expired' || code === 'not-logged-in') n = assign(forgetAccount(n), { login: null });
     if (code === 'no-service') n = assign(n, { starting: false });
     if (!e.screen) return assign(n, { message: e.message });
     if (e.screen === 'ERROR') return assign(n, { screen: 'ERROR', message: e.message, errorCode: code, back: s.screen === 'ERROR' ? s.back : s.screen });
@@ -397,10 +426,40 @@ function onBack(s) {
     }
 }
 
-function newFrame(ev) {
+/** a favourites list's parameters, in the order chosen for it (TIDAL's own order goes without) */
+function sorted(params, orders) {
+    const o = orders[params.kind];
+    return SO.has(params.kind, o) && o !== SO.ORDERS[params.kind][0] ? { kind: params.kind, order: o } : { kind: params.kind };
+}
+function onSort(s, ev) {
+    const f = top(s), was = s.screen === 'LIST' ? SO.orderOf(f) : null;
+    if (!was || !SO.has(f.source.params.kind, ev.order)) return s;
+    const n = assign(s, { focus: assign(s.focus, { area: 'page', cap: null }) });
+    if (ev.order === was) return n;
+    const o = {};
+    o[f.source.params.kind] = ev.order;
+    // (what can be read now, should the new order not come; sorted twice before an answer: the rows before the first)
+    return withTop(n, assign(reloaded(f, sorted(f.source.params, o)), { prev: f.prev || (f.items.length ? f : null), sorting: ev.order }));
+}
+/** a list in an order of its own did not come: the rows there were before, else the list as TIDAL has it, and why */
+function onSortFailed(s, i, code) {
+    const f = s.stack[i], st = s.stack.slice();
+    const own = FAV_OWN_WORDS.indexOf(code) >= 0 ? ERRORS[code].message : NO_SORT_TEXT;
+    st[i] = f.prev || reloaded(f, sorted(f.source.params, {}));
+    const n = assign(s, { stack: st });
+    if (FAV_LEAVE.indexOf(code) >= 0) return onError(n, code, {});
+    return s.screen === 'LIST' && i === s.stack.length - 1 ? assign(n, { message: own }) : n;
+}
+/** list f asked for again from its first row, with other parameters */
+function reloaded(f, params) {
+    return assign(f, { source: { cmd: f.source.cmd, params: params }, items: [], total: null, loading: true, error: null, stale: false, reload: false, prev: null, sorting: null, sel: 0, top: 0 });
+}
+
+function newFrame(ev, s) {
+    const params = isObj(ev.source.params) ? ev.source.params : {};
     return {
         key: ev.key, title: typeof ev.title === 'string' ? ev.title : '', kind: ev.kind || 'tracks',
-        source: { cmd: ev.source.cmd, params: isObj(ev.source.params) ? ev.source.params : {} },
+        source: { cmd: ev.source.cmd, params: ev.source.cmd === 'favorites' ? sorted(params, s.sort) : params },
         items: [], total: null, loading: true, error: null, stale: false, sel: 0, top: 0,
     };
 }
@@ -427,13 +486,17 @@ function submitSearch(s) {
     // the controller was on results that are gone: back to the keys
     return s.search.zone === 'results' && !top(n).items.length ? assign(n, { search: assign(n.search, { zone: 'keys' }) }) : n;
 }
+/** a list answer (its params, when it carries them) is for what list f asks for now */
+function sameParams(f, ev) { return ev.params === undefined || JSON.stringify(ev.params) === JSON.stringify(f.source.params); }
 function frameIndex(s, key) { for (let i = s.stack.length - 1; i >= 0; i--) if (s.stack[i].key === key) return i; return -1; }
 
 /** where the controller goes on a screen it comes to: the page (now playing with a track: PLAY / PAUSE in the bar) */
 function arrive(n, s) {
     const np = n.screen === 'NOW_PLAYING';
-    return { area: np && trackOn(n) ? 'bar' : 'page', bar: np ? 1 : s.focus.bar, tab: np ? 1 : 0, row: 0, btn: s.focus.btn || 0 };
+    return { area: np && trackOn(n) ? 'bar' : 'page', bar: np ? 1 : s.focus.bar, tab: np ? 1 : 0, row: 0, btn: s.focus.btn || 0, cap: null };
 }
+/** which item of TIDAL's a list row is */
+function itemKey(it) { return isObj(it) ? JSON.stringify([it.kind, it.uuid || it.id]) : null; }
 function reduce(s, ev) {
     let n = step(s, ev);
     if (n === s) return n;
@@ -444,12 +507,22 @@ function reduce(s, ev) {
     // a row's menu (wave A) belongs to its row where it was opened: anything that moves or leaves the list closes it
     if (n.rowMenu) {
         const f = top(n), m = n.rowMenu;
-        if (n.screen !== 'LIST' || !f || f.key !== m.key || f.sel !== m.row || f.top !== m.top || !(m.row < f.items.length)) n = assign(n, { rowMenu: null });
+        const gone = !f || (m.btn ? captionButtons(n).indexOf(m.btn) < 0 : f.sel !== m.row || !(m.row < f.items.length));
+        // (loaded again: another item may be at that row, and what is chosen is done to that one)
+        const other = !m.btn && s.rowMenu === m && !gone && itemKey(top(s).items[m.row]) !== itemKey(f.items[m.row]);
+        if (n.screen !== 'LIST' || gone || other || f.key !== m.key || f.top !== m.top) n = assign(n, { rowMenu: null });
     }
     const a = top(s), b = top(n);
     // (the search page's list changes with the text typed: the same page, the controller stays where it is)
     const typed = a && b && a.kind === 'search' && b.kind === 'search';
-    if (n.screen !== s.screen || n.stack.length !== s.stack.length || (a && b && a.key !== b.key && !typed)) return assign(n, { focus: arrive(n, s) });
+    if (n.screen !== s.screen || n.stack.length !== s.stack.length || (a && b && a.key !== b.key && !typed)) {
+        // come back to a list that failed while another screen was on: asked for again (not from the page its own failure
+        // led to: that would go in a circle)
+        // (with rows: only a later page failed; without its error it is asked for again, listview.js needMore)
+        const again = n.screen === 'LIST' && ['LIST', 'LIBRARY', 'NOW_PLAYING'].indexOf(s.screen) >= 0 && b.error;
+        if (again && (b.items.length || b.kind !== 'search')) n = withTop(n, assign(b, { loading: !b.items.length, error: null }));
+        return assign(n, { focus: arrive(n, s) });
+    }
     return n;
 }
 
@@ -460,6 +533,7 @@ function onFocus(s, ev) {
     if (ev.tab !== undefined) { if (!isIndex(ev.tab) || ev.tab > 9) return s; o.tab = ev.tab; }
     if (ev.row !== undefined) { if (!isIndex(ev.row) || ev.row > 9) return s; o.row = ev.row; }
     if (ev.btn !== undefined) { if (!isIndex(ev.btn) || ev.btn >= NP_BUTTONS) return s; o.btn = ev.btn; }
+    if (ev.cap !== undefined) { if (captionButtons(s).indexOf(ev.cap) < 0) return s; o.cap = ev.cap; }
     let n = s;
     if (ev.key !== undefined) {
         if (!isIndex(ev.key) || ev.key >= MAX_KEYS) return s;
@@ -469,17 +543,22 @@ function onFocus(s, ev) {
     return changed.length ? assign(n, { focus: assign(s.focus, o) }) : n;
 }
 
-/** the list that plays, on the playing track (push right on now playing) */
+/** the list that plays, on the playing track (push right on now playing); one that is gone or sorted anew since: nothing */
 function showQueue(s) {
     const q = s.queue, i = q ? frameIndex(s, q.key) : -1;
     if (i < 0) return s;
     const f = s.stack[i], id = s.player && s.player.track ? s.player.track.id : null;
+    // sorted another way since: not the order that plays any more
+    if (q.order && q.order !== SO.orderOf(f)) return s;
     let j = -1;
     if (id != null) for (let k = 0; k < f.items.length; k++) if (isObj(f.items[k]) && f.items[k].id === id) { j = k; break; }
     const st = s.stack.slice(0, i + 1);
     if (j >= 0) st[i] = assign(f, { sel: j, top: Math.max(0, j - 2) });
     return assign(s, { screen: 'LIST', stack: st, back: null, message: null });
 }
+
+/** a menu's items: some of `all`, each once */
+function someOf(items, all) { return Array.isArray(items) && !!items.length && Array.isArray(all) && items.every((x, i) => all.indexOf(x) >= 0 && items.indexOf(x) === i); }
 
 /** row j of frame f can be played (or opened): not a track the service cannot stream */
 function playable(s, f, j) {
@@ -517,33 +596,47 @@ function step(s, ev) {
             if (s.screen === 'NOW_PLAYING') {
                 // (the list left there already is this one: shown again, not twice in the stack)
                 const f = top(s), here = f && f.key === ev.key;
-                return assign(s, { screen: 'LIST', stack: (here ? s.stack.slice(0, -1) : s.stack).concat([assign(here ? f : newFrame(ev), { fromPlaying: true })]), message: null, back: null });
+                return assign(s, { screen: 'LIST', stack: (here ? s.stack.slice(0, -1) : s.stack).concat([assign(here ? f : newFrame(ev, s), { fromPlaying: true })]), message: null, back: null });
             }
-            return assign(s, { screen: 'LIST', stack: s.stack.concat([newFrame(ev)]), message: null });
+            return assign(s, { screen: 'LIST', stack: s.stack.concat([newFrame(ev, s)]), message: null });
         case 'list-loaded': {
             const i = frameIndex(s, ev.key);
             if (i < 0 || !Array.isArray(ev.items)) return s;
-            const f = s.stack[i];
-            const items = isNum(ev.offset) && ev.offset > 0 ? f.items.concat(ev.items) : ev.items.slice();
+            const f = s.stack[i], more = isNum(ev.offset) && ev.offset > 0;
+            if (!sameParams(f, ev) || (more && (f.loading || ev.offset !== f.items.length))) return s;
+            const items = more ? f.items.concat(ev.items) : ev.items.slice();
             const st = s.stack.slice();
-            st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, reload: false });
+            // asked for in an order, and the answer names none: a service from before, its list is in TIDAL's own
+            const unsorted = !!f.source.params.order && ev.order !== f.source.params.order;
+            st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, reload: false, prev: null, sorting: null });
+            if (unsorted) st[i].source = { cmd: f.source.cmd, params: sorted(f.source.params, {}) };
             // loaded again after a change (F1): the cursor kept, on the list
-            if (f.reload && !(isNum(ev.offset) && ev.offset > 0)) {
+            if (f.reload && !more) {
                 const sel = Math.max(0, Math.min(f.sel, items.length - 1));
                 st[i] = assign(st[i], { sel: sel, top: Math.min(f.top, sel) });
             }
             // the knob starts on the first row that can be played
-            if (!(isNum(ev.offset) && ev.offset > 0) && f.sel === 0 && !playable(s, st[i], 0)) {
+            if (!more && f.sel === 0 && !playable(s, st[i], 0)) {
                 for (let j = 1; j < items.length; j++) if (playable(s, st[i], j)) { st[i] = assign(st[i], { sel: j, top: 0 }); break; }
             }
-            return assign(s, { stack: st });
+            const n = assign(s, { stack: st });
+            if (unsorted) return s.screen === 'LIST' && i === s.stack.length - 1 ? assign(n, { message: OLD_SERVICE_TEXT }) : n;
+            if (!f.sorting) return n;
+            const kept = {};
+            kept[f.source.params.kind] = f.sorting;
+            return assign(n, { sort: assign(s.sort, kept) });
         }
         case 'list-failed': {
             const i = frameIndex(s, ev.key);
-            if (i < 0) return s;
-            const st = s.stack.slice();
-            st[i] = assign(s.stack[i], { loading: false, error: typeof ev.code === 'string' ? ev.code : 'error' });
+            if (i < 0 || !sameParams(s.stack[i], ev)) return s;
+            const st = s.stack.slice(), was = s.stack[i];
+            st[i] = assign(was, { loading: false, error: typeof ev.code === 'string' ? ev.code : 'error' });
+            // an order TIDAL does not take, or that was never fetched while there is no internet: another order can be read
+            // (one kept from before stays kept: it may work next time)
+            if (!was.items.length && (was.prev || (was.source.params.order && ['tidal-error', 'offline'].indexOf(st[i].error) >= 0))) return onSortFailed(s, i, st[i].error);
             const n = assign(s, { stack: st });
+            // not the list on the screen: the user went on, the screen stays (the login and a missing service concern every screen)
+            if ((s.screen !== 'LIST' || i !== s.stack.length - 1) && FAV_LEAVE.indexOf(st[i].error) < 0) return n;
             // a search that failed while typing says so on its page (the keyboard stays); what leads elsewhere
             // everywhere (no internet, the login) still does
             if (st[i].kind === 'search' && (ERRORS[st[i].error] || UNKNOWN_ERROR).screen === 'ERROR') return n;
@@ -556,7 +649,7 @@ function step(s, ev) {
             // the list it was started from: now playing's caption, its next track, push right back to it
             const q = ev.queue;
             if (!isObj(q) || typeof q.key !== 'string' || !Array.isArray(q.tracks)) return s;
-            return assign(s, { queue: { key: q.key, title: typeof q.title === 'string' ? q.title : '', tracks: q.tracks.filter(isObj) } });
+            return assign(s, { queue: { key: q.key, title: typeof q.title === 'string' ? q.title : '', tracks: q.tracks.filter(isObj), order: typeof q.order === 'string' ? q.order : null } });
         }
         case 'show-library': {
             if (s.service.login !== 'logged-in') return s;
@@ -584,10 +677,17 @@ function step(s, ev) {
         case 'notice': return typeof ev.text === 'string' && ev.text ? assign(s, { message: ev.text }) : s;
         case 'back': return s.rowMenu ? assign(s, { rowMenu: null }) : onBack(s);
         case 'row-menu': {
-            const f = top(s), it = ev.items;
-            if (s.screen !== 'LIST' || !f || !isIndex(ev.row) || ev.row >= f.items.length || !Array.isArray(it) || !it.length ||
-                !it.every((x, i) => ROW_MENU_ITEMS.indexOf(x) >= 0 && it.indexOf(x) === i)) return s;
-            return assign(s, { rowMenu: { key: f.key, row: ev.row, top: f.top, items: it.slice(), sel: 0 } });
+            const f = top(s);
+            if (s.screen !== 'LIST' || !f || !isIndex(ev.row) || ev.row >= f.items.length || !someOf(ev.items, ROW_MENU_ITEMS)) return s;
+            return assign(s, { rowMenu: { key: f.key, row: ev.row, top: f.top, items: ev.items.slice(), sel: 0 } });
+        }
+        case 'sort': return onSort(s, ev);
+        case 'sort-known': return assign(s, { sort: SO.clean(ev.orders) });
+        case 'caption-menu': {
+            const f = top(s);
+            if (captionButtons(s).indexOf(ev.btn) < 0 || !someOf(ev.items, CAPTION_MENUS[ev.btn])) return s;
+            return assign(s, { rowMenu: { key: f.key, btn: ev.btn, top: f.top, items: ev.items.slice(), sel: isIndex(ev.sel) && ev.sel < ev.items.length ? ev.sel : 0 },
+                focus: assign(s.focus, { area: 'caption', cap: ev.btn }) });
         }
         case 'row-menu-cursor': {
             const m = s.rowMenu;
@@ -676,6 +776,15 @@ function canShuffle(s) {
     const f = top(s);
     return !!(s.screen === 'LIST' && f && f.kind === 'tracks' && f.items.some((t, i) => isObj(t) && playable(s, f, i)));
 }
+/** the buttons in the caption of the list shown, left to right (captionbar.js; search's results have no caption):
+ *  'sort' on the favourites, 'more' on an artist's tracks, 'shuffle' on any track list with something to play */
+function captionButtons(s) {
+    const f = top(s);
+    if (s.screen !== 'LIST' || !f || f.kind === 'search') return [];
+    return (SO.orderOf(f) ? ['sort'] : f.source.cmd === 'artist' ? ['more'] : []).concat(canShuffle(s) ? ['shuffle'] : []);
+}
+/** the caption's button the controller is on (the last one, unless it was turned to another), or null */
+function captionOn(s) { const b = captionButtons(s); return b.length ? (b.indexOf(s.focus.cap) >= 0 ? s.focus.cap : b[b.length - 1]) : null; }
 /** where the controller is, as it acts: now playing with a track has no other place on its page than the progress line */
 function area(s) {
     const a = s.focus.area;
@@ -689,13 +798,13 @@ function area(s) {
         // the button row (Q5): only while a track is on
         if (a === 'buttons') return trackOn(s) ? 'buttons' : 'bar';
         if (a === 'page' && trackOn(s)) return 'bar';
-        return a === 'shuffle' ? 'page' : a;
+        return a === 'caption' ? 'page' : a;
     }
     // a row's menu (wave A): the controller is in it while it is open
     if (s.rowMenu && s.screen === 'LIST') return 'menu';
-    if (a === 'shuffle') return canShuffle(s) ? 'shuffle' : 'page';
+    if (a === 'caption') return captionOn(s) ? 'caption' : 'page';
     return a === 'progress' || a === 'scale' || a === 'buttons' || a === 'queue' ? 'bar' : a;
 }
 
 module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, playable: playable, canShuffle: canShuffle, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
+    area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, CAPTION_MENUS: CAPTION_MENUS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

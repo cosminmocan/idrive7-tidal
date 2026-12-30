@@ -108,6 +108,21 @@ test('fallback to the mix: a mix of more than 100 is cut at 100; videos in it ar
     });
 }));
 
+test('an artist\'s radio: artists/<id>/radio; when that fails, the mix artists/<id>/mix names; neither: not-available', () => withEnv({}, (env) => {
+    const ARTIST = 8847, at = (p) => calls(env, 'artists/' + ARTIST + '/' + p).length;
+    env.fake.data.artistRadio[ARTIST] = RADIO;
+    return env.tidal.artistRadio(ARTIST).then((r) => {
+        assert.deepStrictEqual([r.items.map((t) => t.id), r.total, at('mix')], [RADIO, RADIO.length, 0]);
+        delete env.fake.data.artistRadio[ARTIST];
+        env.fake.data.artistMix[ARTIST] = TRACK_MIX;
+        addTrackMix(env, [17927865, SEED]);
+        return env.tidal.artistRadio(ARTIST);
+    }).then((r) => {
+        assert.deepStrictEqual([r.items.map((t) => t.id), at('mix')], [[17927865, SEED], 1]);
+        return rejects(env.tidal.artistRadio(99999), 'not-available');
+    }).then(() => rejects(env.tidal.artistRadio('8847/../x'), 'bad-request'));
+}));
+
 test('not-available: no radio and no TRACK_MIX (or the mix is gone); the message names the radio\'s answer', () => withEnv({}, (env) =>
     // 17927865 has mixes {} in the catalogue
     rejects(env.tidal.radio(17927865), 'not-available').then((e) => {

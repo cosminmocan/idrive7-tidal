@@ -170,6 +170,41 @@ t.test('search: typed on the screen\'s keyboard, a result plays', async () => {
     await d.wait((s) => s.player.state === 'playing' && d.desktop.fake.data.searchTracks.indexOf(s.player.track.id) >= 0 && s.player.queueLength <= 4);
 }, slow);
 
+t.test('sorted favourites; an artist\'s albums, similar artists and radio under More', async () => {
+    const last = (re) => d.desktop.fake.log.filter((r) => re.test(r.path)).pop() || { query: {} };
+    const ask = async (re, ok) => { for (const end = Date.now() + 10000; !(asked(re) && (!ok || ok(last(re)))); await sleep(100)) assert(Date.now() < end, 'TIDAL was not asked: ' + re); await d.settle(); };
+    const SORT = [1550, 108], MORE = [1612, 108], item = (n) => [1400, 188 + 82 * (n - 1)];
+    await tap(BAR.home);
+    await tap(row(1));
+    await tap(SORT);
+    await shot('sort-menu');
+    await tap(item(2));
+    await ask(/favorites\/tracks/, (r) => r.query.order === 'NAME');
+    await shot('sorted');
+    // the second row by name is Daft Punk's: its menu's fifth item, Go to artist
+    await d.hold(row(2)[0], row(2)[1]);
+    await d.settle();
+    await tap([1500, 175 + 82 * 4]);
+    await ask(/artists\/8847\/toptracks/);
+    await tap(MORE);
+    await shot('artist-more');
+    await tap(item(2));
+    await ask(/artists\/8847\/albums/);
+    await shot('artist-albums');
+    await d.push('W');
+    await d.settle();
+    await tap(MORE);
+    await tap(item(4));
+    await ask(/artists\/8847\/similar/);
+    await d.push('W');
+    await d.settle();
+    await tap(MORE);
+    await tap(item(1));
+    await ask(/artists\/8847\/radio/);
+    await d.wait('player.queueLength', 20);
+    await d.wait('player.state', 'playing');
+}, slow);
+
 t.test('the car\'s arrow puts the app away and its tile opens it again; the music plays on', async () => {
     await d.key('Backspace');
     for (const end = Date.now() + MOST; !(await d.state()).closed; await sleep(50)) assert(Date.now() < end, 'still open');

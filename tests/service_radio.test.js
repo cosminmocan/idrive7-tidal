@@ -190,4 +190,19 @@ test('component.json ships every local module service.js requires (radio.js, lib
     need.forEach((f) => assert.ok(shipped.indexOf(f) >= 0, f + ' is not in component.json'));
 });
 
+test('an artist\'s radio (contract 7): the queue is TIDAL\'s order without what cannot be streamed; none: not-available, the queue stays', async () => {
+    const files = await createFileServer({ size: 50000 });
+    const h = await setup(files);
+    try {
+        h.cfg.library.artistRadio = { 8847: [track(2, 'Two'), Object.assign(track(9, 'Nine'), { streamReady: false }), track(3, 'Three')] };
+        const a = valid(await h.req({ cmd: 'radio', artistId: 8847 }));
+        assert.strictEqual(a.queueLength, 2);
+        const p = await until(() => st(h).then((x) => x.state === 'playing' && x), 8000, 'playing');
+        assert.deepStrictEqual([p.track.title, p.queueLength], ['Two', 2]);
+        assert.strictEqual(valid(await h.req({ cmd: 'radio', artistId: 5 })).error, 'not-available');
+        assert.deepStrictEqual(queueFile(h).tracks, [2, 3]);
+        for (const bad of [{}, { artistId: 0 }, { artistId: '8847' }, { artistId: 8847, trackId: 1 }]) assert.strictEqual((await h.req(Object.assign({ cmd: 'radio' }, bad))).error, 'bad-request', JSON.stringify(bad));
+    } finally { await h.close(); await files.close(); }
+});
+
 run();

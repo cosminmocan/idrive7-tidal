@@ -92,7 +92,7 @@ function contract5(svc, r, ok) {
             return ok({ queueLength: q.items.length });
         }
         case 'radio':
-            svc.queue = { items: [itemOf(r.trackId, 'track')].concat(RADIO.filter((t) => t.id !== r.trackId)), index: 0 };
+            svc.queue = { items: (r.trackId ? [itemOf(r.trackId, 'track')] : []).concat(RADIO.filter((t) => t.id !== r.trackId)), index: 0 };
             playAt(svc, 0);
             return ok({ queueLength: svc.queue.items.length });
         case 'favorite': {
@@ -129,11 +129,14 @@ function cannedAnswer(svc, r) {
             return ok({ url: svc.state.loginPending.url, userCode: 'ABCDE', expiresIn: 300 });
         case 'login-cancel': if (svc.state.login === 'login-pending') { svc.state.login = 'logged-out'; svc.state.loginPending = null; } return ok();
         case 'logout': svc.state.login = 'logged-out'; svc.state.loginPending = null; return ok();
-        case 'favorites': return items([({ albums: ALBUM, artists: ARTIST, videos: VIDEO })[r.kind] || TRACK]);
+        case 'favorites': return Object.assign(items([({ albums: ALBUM, artists: ARTIST, videos: VIDEO })[r.kind] || TRACK]), r.order ? { order: r.order } : {});
         case 'playlists': return items([PLAYLIST]);
         case 'mixes': return items([MIX]);
         case 'search': return items([({ albums: ALBUM, artists: ARTIST, playlists: PLAYLIST, videos: VIDEO })[r.kind] || TRACK]);
         case 'playlist': case 'album': case 'mix': case 'artist': return items([TRACK]);
+        case 'artistAlbums': return items([ALBUM]);
+        case 'artistVideos': return items([VIDEO]);
+        case 'similar': return items([r.kind === 'artist' ? ARTIST : ALBUM]);
         case 'cover': return ok({ mime: 'image/jpeg', data: COVER });
         case 'seek':
             if (svc.state.player.state === 'idle' || !svc.state.player.track) return { id: r.id, ok: false, error: 'bad-request', message: 'nothing is playing' };

@@ -272,4 +272,36 @@ test('L5 the track mix: a track with TRACK_MIX in its mixes is probed as a mix (
         }).then(() => fake.close(), (e) => { clearTimeout(approveSoon); return fake.close().then(() => { throw e; }); });
     }), { timeout: 30000 });
 
+test('contract 7: the read-only questions (orders, artist lists, own playlists, the ETag, v2 folders and mixes, moods and genres), scrubbed; whose a playlist is worked out before', () =>
+    F.createFakeTidal({ loginInterval: 1 }).then((fake) => {
+        const dir = F.tmpDir('live-check-c7'), d = fake.data;
+        d.favoriteTracks = [17927864];
+        d.playlists[0].creator = { id: d.userId, name: 'Jane Doe', picture: null };
+        d.savedMixes = [d.mixes[0]];
+        d.folders = [{ id: 'aaaaaaaa-0000-4000-8000-000000000001', name: 'Trips', playlists: [d.playlists[1].uuid] }];
+        d.artistRadio = { 8847: [17927864] }; d.artistMix = { 8847: '00fedcba9876543210fedcba987654' };
+        d.artistAlbums = { 8847: { ALBUMS: [17927863], EPSANDSINGLES: [58990485] } };
+        d.pages = { moods: { title: 'Moods', rows: [{ modules: [{ type: 'PAGE_LINKS', title: 'Moods', pagedList: { items: [{ title: 'Party', icon: 'x', apiPath: 'pages/mood_party', imageId: null }] } }] }] },
+            mood_party: { title: 'Party', rows: [{ modules: [{ type: 'PLAYLIST_LIST', title: 'Playlists', pagedList: { items: [d.playlists[1]] } }] }] } };
+        fake.files['17927864.m4a'] = Buffer.concat([box('ftyp', Buffer.from('M4A isom')), box('moov', box('trak')), bigBoxHead('mdat', 400 * 1024), Buffer.alloc(300 * 1024)]);
+        const out = [], approveSoon = setTimeout(() => fake.approve(), 300);
+        return L.main({ state: dir, record: true, baseUrls: fake.baseUrls, dns: ['192.0.2.53'], quiet: true, print: (s) => out.push(String(s)), qrcode: null, pollMs: 100 }).then((report) => {
+            clearTimeout(approveSoon);
+            const c = report.contract7, by = (n) => c.checks.filter((x) => x.name === n)[0];
+            ['favorites_tracks_NAME', 'favorites_albums_RELEASE_DATE', 'favorites_artists_NAME', 'favorites_videos_ARTIST', 'artist_radio', 'artist_mix', 'artist_albums', 'artist_eps', 'own_playlists', 'playlist', 'v2_mixes',
+                'v2_folders', 'v2_playlists', 'page_moods', 'page_moods_link'].forEach((n) => assert.strictEqual((by(n) || {}).outcome, 'ok', n + ': ' + JSON.stringify(by(n))));
+            assert.strictEqual(by('album_similar').outcome, 'none', 'a 404 is an answer too');
+            assert.strictEqual(by('page_genre_page').outcome, 'none');
+            assert.strictEqual(c.etag, true);
+            assert.strictEqual(c.folders, 1);
+            assert.deepStrictEqual(by('page_moods').modules, ['PAGE_LINKS "Moods": 1']);
+            assert.deepStrictEqual(fake.log.filter((e) => /^\/api\//.test(e.path) && e.method !== 'GET'), [], 'nothing written');
+            const read = (n) => fs.readFileSync(path.join(dir, 'fixtures', n + '.json'), 'utf8');
+            assert.deepStrictEqual(JSON.parse(read('own_playlists')).items.map((x) => [x.own, x.creator.id, x.creator.name]), [[true, 0, 'redacted']]);
+            const all = fs.readdirSync(path.join(dir, 'fixtures')).map((f) => fs.readFileSync(path.join(dir, 'fixtures', f), 'utf8')).join('\n') + out.join('\n');
+            assert.ok(!/fake-access|192837465|Jane Doe/.test(all), 'scrubbed');
+            assert.ok(all.indexOf(JSON.stringify(fake.etagOf(d.playlists[0].uuid)).slice(1, -1)) < 0, 'only that there is an ETag');
+        }).then(() => fake.close(), (e) => { clearTimeout(approveSoon); return fake.close().then(() => { throw e; }); });
+    }), { timeout: 30000 });
+
 run();

@@ -8,8 +8,21 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ### What's new
 
+- An artist's radio: in an artist's menu, and under the new More button over an artist's tracks.
+- More also opens an artist's albums, singles and EPs, videos, and similar artists. An artist's menu has Albums, an album's
+  has Similar albums.
+- Sort your favourites: the new Sort button over favourite tracks, albums, artists and videos. Each list remembers how you
+  sorted it.
 - Nothing changes in the car: the app can also be tried on a computer, with sound and video,
   `make desktop` (docs/DESKTOP.md).
+
+### Bug fixes
+
+- A list that answers late, or fails after you went on, no longer replaces the screen you are on.
+- A long list whose next part failed while you were elsewhere loads on when you come back to it.
+- A row's menu closes when its list loads again and something else has come to that row: a choice is never made for another
+  item than the one it was opened on.
+- After another TIDAL account logs in, the app starts at My music: the lists the account before had open are gone.
 
 ## App 0.1.5, service 0.1.6 (2026-12-29)
 

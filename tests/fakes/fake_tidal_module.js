@@ -8,7 +8,8 @@
  *                                             album: { <id>: [] }, mixes: [], mix: { <id>: [] }, search: [] (tracks) or { <kind>: [] },
  *                                             artist: { <id>: [] } (an artist's tracks),
  *                                             tracks: { <id>: track } (what track(id) finds), videos: { <id>: video } (video(id)),
- *                                             radio: { <trackId>: [tracks] | { error: code } } (radio(id); none: not-available) }
+ *                                             radio: { <trackId>: [tracks] | { error: code } } (radio(id); none: not-available),
+ *                                             artistRadio: { <artistId>: the same } (contract 7) }
  *                                  login: ['pending', 'authorized'] (the poll answers in turn; the last one repeats;
  *                                         after loginCancel() the poll answers 'expired', as the real one)
  *                                  trackDelayMs   track(id) answers after this long
@@ -86,6 +87,13 @@ function createFakeTidal(cfg) {
             return { items: l.slice(offset || 0, (offset || 0) + (limit || 50)), total: l.length };
         }
         const lib = () => cfg.library || {};
+        function some(lists, id, offset, limit) { needLogin(); needNet(); if (!lists[id]) throw err('not-found'); return page(lists[id], offset, limit); }
+        function radioOf(l) {
+            needLogin(); needNet();
+            if (!l) throw err('not-available');
+            if (l.error) throw err(l.error);
+            return { items: l.slice(0, 100), total: Math.min(100, l.length) };
+        }
 
         return {
             loggedIn: () => !!session,
@@ -111,7 +119,7 @@ function createFakeTidal(cfg) {
                 try { fs.unlinkSync(opts.sessionFile); } catch (e) { /* none */ }
                 rmrf(opts.coverDir);
             }),
-            favorites: (kind, offset, limit) => call('favorites', [kind, offset, limit], () => {
+            favorites: (kind, offset, limit, order) => call('favorites', [kind, offset, limit].concat(order ? [order] : []), () => {
                 needLogin(); needNet(); return page((lib().favorites || {})[kind], offset, limit);
             }),
             // F1: the account's favourites, as the real module changes and reads them
@@ -160,13 +168,8 @@ function createFakeTidal(cfg) {
                 return v;
             }),
             // contract 5 (F6): the track's radio, whole ({ items, total }); a track without one: not-available
-            radio: (id) => call('radio', [id], () => {
-                needLogin(); needNet();
-                const l = (lib().radio || {})[id];
-                if (!l) throw err('not-available');
-                if (l.error) throw err(l.error);
-                return { items: l.slice(0, 100), total: Math.min(100, l.length) };
-            }),
+            radio: (id) => call('radio', [id], () => radioOf((lib().radio || {})[id])),
+            artistRadio: (id) => call('artistRadio', [id], () => radioOf((lib().artistRadio || {})[id])),
             videoUrl: (id, height) => call('videoUrl', [id, height], () => {
                 needLogin(); needNet();
                 videoCalls[id] = (videoCalls[id] || 0) + 1;
@@ -186,6 +189,10 @@ function createFakeTidal(cfg) {
                 const l = (lib().artist || {})[id]; if (!l) throw err('not-found');
                 return page(l, offset, limit);
             }),
+            // contract 7: library.artistAlbums / .artistSingles / .artistVideos: { <artistId>: [] }; library.similar: { 'album:<id>' | 'artist:<id>': [] }
+            artistAlbums: (id, offset, limit, filter) => call('artistAlbums', [id, offset, limit].concat(filter ? [filter] : []), () => some((filter ? lib().artistSingles : lib().artistAlbums) || {}, id, offset, limit)),
+            artistVideos: (id, offset, limit) => call('artistVideos', [id, offset, limit], () => some(lib().artistVideos || {}, id, offset, limit)),
+            similar: (kind, id, offset, limit) => call('similar', [kind, id, offset, limit], () => { needLogin(); needNet(); return page((lib().similar || {})[kind + ':' + id], offset, limit); }),
             streamUrl: (id, quality) => call('streamUrl', [id, quality], () => {
                 needLogin(); needNet();
                 streamCalls[id] = (streamCalls[id] || 0) + 1;

@@ -59,6 +59,7 @@ const { createDebounce } = require('./search');
 const NPB = require('./npbuttons');
 const QV = require('./queueview');
 const RM = require('./rowmenu');
+const CB = require('./captionbar');
 const LV = require('./lyricsview');
 const fs = require('fs');
 
@@ -163,10 +164,22 @@ function createApp(ctx, kit) {
     }
 
     /* ---------- the model ---------- */
+    // how the favourites lists are sorted (sort.js), kept over a restart
+    const sortFile = ctx.dataDir ? path.join(ctx.dataDir, 'sort.json') : null;
+    if (sortFile) {
+        try { s = M.reduce(s, { type: 'sort-known', orders: JSON.parse(fs.readFileSync(sortFile, 'utf8')) }); } catch (e) { /* none yet, or broken: TIDAL's own order */ }
+    }
+    function saveSort() {
+        if (!sortFile) return;
+        try { fs.writeFileSync(sortFile, JSON.stringify(s.sort)); } catch (e) { log.warn('sort: not kept: ' + e.message); }
+    }
     function dispatch(ev) {
         const before = s;
         s = M.reduce(s, ev);
         if (s === before) return;
+        if (s.sort !== before.sort) saveSort();
+        // the login ended: nothing it asked for is waited for, no list of its is played any more
+        if (s.account !== before.account) { Object.keys(loading).forEach((k) => { delete loading[k]; }); gathering++; }
         if (s.message && s.message !== before.message) toastUntil = now() + TOAST_MS;
         barWords();
         if (kf) kf.sync();
@@ -192,28 +205,35 @@ function createApp(ctx, kit) {
     }
 
     /* ---------- requests ---------- */
-    const ask = (cmd, params, ms) => client.request(cmd, params || {}, ms ? { timeoutMs: ms } : undefined);
+    // what is no account's: answered whoever is logged in (seek.js waits for its answer before it sends the next)
+    const ANYONES = ['status', 'login-start', 'login-cancel', 'log', 'prefs', 'cover', 'lyrics', 'seek'];
+    /** a request; its answer never comes when the login it was asked for has ended meanwhile (model.js forgetAccount) */
+    const ask = (cmd, params, ms) => {
+        const who = s.account;
+        return client.request(cmd, params || {}, ms ? { timeoutMs: ms } : undefined).then((a) => (who === s.account || ANYONES.indexOf(cmd) >= 0 ? a : new Promise(() => {})));
+    };
     /** own: the act that sent it handles its answer's errors itself (an act's `then`) */
-    function command(cmd, params, own) {
-        return ask(cmd, params).then((a) => {
+    function command(cmd, params, own, ms) {
+        return ask(cmd, params, ms).then((a) => {
             if (!a.ok && !own) dispatch({ type: 'error', code: a.error, cmd: cmd, trackId: params && params.tracks ? params.tracks[params.index] : undefined });
             setTimeout(poll, 300);
             return a;
         });
     }
     /**
-     * A track's radio (F6, contract 5): the service makes it the queue and plays it; then the radio is the list now
+     * A track's radio (F6, contract 5) or an artist's (contract 7): the service makes it the queue and plays it; then the radio is the list now
      * playing shows (its caption "Radio: <title>", its next track): its items from `queue` (the first 100), or only
      * the track itself from a service without `queue`. No radio: the model's message, the queue as it was.
      */
     function radio(a) {
-        if (typeof a.trackId !== 'number') return;
+        const artist = typeof a.artistId === 'number', id = artist ? a.artistId : a.trackId;
+        if (typeof id !== 'number') return;
         audio.userPlay();
-        command('radio', { trackId: a.trackId }).then((r) => {
-            if (!r.ok) return undefined;
+        command('radio', artist ? { artistId: id } : { trackId: id }, true, SLOW_MS).then((r) => {
+            if (!r.ok) { dispatch({ type: 'error', code: r.error, cmd: 'radio', artistId: artist ? id : undefined }); return undefined; }
             return ask('queue', { offset: 0, limit: 100 }).then((q) => {
                 const items = q.ok && Array.isArray(q.items) && !(q.offset > 0) ? q.items : (a.track ? [a.track] : []);
-                dispatch({ type: 'played', queue: { key: 'radio:' + a.trackId, title: I.t('Radio: {0}', a.title || I.t('Track {0}', a.trackId)), tracks: items } });
+                dispatch({ type: 'played', queue: { key: 'radio:' + (artist ? 'artist:' : '') + id, title: I.t('Radio: {0}', a.title || (artist ? I.t('Artist') : I.t('Track {0}', id))), tracks: items } });
             });
         });
     }
@@ -278,9 +298,9 @@ function createApp(ctx, kit) {
         loading[token] = true;
         ask(f.source.cmd, params, SLOW_MS).then((a) => {
             delete loading[token];
-            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, offset: offset, total: a.total, items: a.items, stale: a.stale === true });
-            else if (!a.ok) dispatch({ type: 'list-failed', key: f.key, code: a.error });
-            else dispatch({ type: 'list-failed', key: f.key, code: 'bad-answer' });
+            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, params: f.source.params, offset: offset, total: a.total, items: a.items, stale: a.stale === true, order: a.order });
+            else if (!a.ok) dispatch({ type: 'list-failed', key: f.key, params: f.source.params, code: a.error });
+            else dispatch({ type: 'list-failed', key: f.key, params: f.source.params, code: 'bad-answer' });
         });
     }
     /** the queue view's rows: one request for each place at a time (queueview.js says which) */
@@ -369,6 +389,7 @@ function createApp(ctx, kit) {
         switch (a.type) {
             case 'play-list': playList(a); return;
             case 'row-menu': dispatch(a); askFavorite(); return;
+            case 'caption-press': CB.press(s, a.id).forEach(act); return;
             case 'play': {
                 audio.userPlay();
                 // the screen stays (U1): the playing mark moves to the track; the list it came from is kept. A video

@@ -118,11 +118,25 @@ function longList(fake) {
     }
 }
 
+/** what an artist's and an album's menus open: radio, albums, singles, videos, similar ones */
+function browseData(fake) {
+    const d = fake.data, ids = (list) => list.filter((x) => x && x.id).map((x) => x.id), artists = ids(d.artists), albums = ids(d.albums);
+    const of = (kind, all) => all.forEach((id) => { d[kind][id] = all.filter((x) => x !== id); });
+    artists.forEach((id) => {
+        d.artistRadio[id] = d.favoriteTracks.slice(-20);
+        d.artistAlbums[id] = { ALBUMS: albums, EPSANDSINGLES: albums.slice(-1) };
+        d.artistVideos[id] = ids(d.videos);
+    });
+    of('similarArtists', artists);
+    of('similarAlbums', albums);
+}
+
 function fakeState(tmp, o, log) {
     const F = require(path.join(ROOT, 'tests', 'fakes', 'fake_tidal.js'));
     const media = o.media === false ? null : require('./desktop_media').make(path.join(BUILD, 'media'), { log: log });
     return F.createFakeTidal({ dns: true, loginInterval: 1 }).then((fake) => {
         longList(fake);
+        browseData(fake);
         if (media) require('./desktop_media').give(fake, media);
         else fake.data.tracks.forEach((t) => { if (t && t.id) fake.files[t.id + '.m4a'] = Buffer.alloc(4096, 1); });
         const stateDir = path.join(tmp, 'state'), leasePath = path.join(tmp, 'lease.json');
