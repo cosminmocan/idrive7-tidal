@@ -6,6 +6,10 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+### What's new
+
+- Nothing changes in the car: the app can also be tried on a computer, `make desktop` (docs/DESKTOP.md).
+
 ## App 0.1.5, service 0.1.6 (2026-12-29)
 
 ### What's new
