@@ -92,6 +92,19 @@ test('no dead end: no own playlists, a failure, a service from before (its answe
     });
 });
 
+test('TIDAL asks to wait: in words, here and on every list; closed and opened again it loads', () => {
+    const WAIT = 'TIDAL asked to wait a moment. Try again shortly.', s = picker();
+    const busy = M.reduce(s, { type: 'list-failed', key: 'save:107', code: 'rate-limited' });
+    assert.ok(drawn(busy).cv.has(WAIT), drawn(busy).cv.all());
+    const again = M.reduce(M.reduce(busy, { type: 'back' }), L.saveActs(M.reduce(busy, { type: 'back' }), 7)[0]);
+    assert.deepStrictEqual([M.top(again).key, M.top(again).loading, M.top(again).error], ['save:107', true, null]);
+    assert.strictEqual(L.rows(loaded(again, mine(2))).length, 3);
+    // any other list: TIDAL's page, and the note in its place behind it
+    const list = M.reduce(evs(M.initial(), START.concat([Object.assign({}, LIST, { key: 'other' })])), { type: 'list-failed', key: 'other', code: 'rate-limited' });
+    assert.ok(drawn(list).cv.has(WAIT), drawn(list).cv.all());
+    assert.ok(drawn(Object.assign({}, list, { screen: 'LIST' })).cv.has(WAIT));
+});
+
 test('a press acts only on the choice it was made in: its late "done" closes no other list', () => {
     const s = loaded(picker(), mine(1)), other = M.reduce(s, { type: 'back' });
     assert.strictEqual(M.reduce(other, { type: 'picker-done', key: 'save:107' }), other);
@@ -102,12 +115,12 @@ test('a press acts only on the choice it was made in: its late "done" closes no 
 test('the answer: a note on whatever screen is on; no answer is not called a failure; the lists that count the track load again', () => {
     const s = evs(M.initial(), START.concat([{ type: 'open-list', key: 'playlists', title: 'P', kind: 'playlists', source: { cmd: 'playlists', params: {} } }, { type: 'list-loaded', key: 'playlists', offset: 0, total: 1, items: [PLAYLIST] }, LIST]));
     const done = (answer, st) => M.reduce(st || s, { type: 'playlist-added', uuid: PLAYLIST.uuid, title: 'Road trip', answer: answer });
-    [[{ ok: true, added: true }, 'Added to Road trip', true], [{ ok: true, added: false }, 'Already in Road trip', false],
+    [[{ ok: true, added: true }, 'Added to Road trip', true, true], [{ ok: true, added: false }, 'Already in Road trip', false, true],
         [{ ok: false, error: 'timeout' }, 'No answer from TIDAL yet. Check Road trip.', true], [{ ok: false, error: 'disconnected' }, 'No answer from TIDAL yet. Check Road trip.', true],
         [{ ok: false, error: 'offline' }, 'No internet', true], [{ ok: false, error: 'tidal-error' }, 'Can\'t add to Road trip', true], [{ ok: false, error: 'not-available' }, 'Can\'t add to Road trip', true],
         [{ ok: false, error: 'not-found' }, 'Can\'t add to Road trip', true], [{ ok: false, error: 'bad-request' }, M.OLD_SERVICE_TEXT, false]].forEach((x) => {
         const n = done(x[0]);
-        assert.deepStrictEqual([n.message, n.screen, n.stack.length, n.stack[0].loading], [x[1], 'LIST', 2, x[2]], JSON.stringify(x[0]));
+        assert.deepStrictEqual([n.message, n.screen, n.stack.length, n.stack[0].loading, !!n.noteDone], [x[1], 'LIST', 2, x[2], !!x[3]], JSON.stringify(x[0]));
         const lib = M.reduce(s, { type: 'open-library' });
         assert.deepStrictEqual([done(x[0], lib).screen, done(x[0], lib).message], ['LIBRARY', x[1]]);
     });

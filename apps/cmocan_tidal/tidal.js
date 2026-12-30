@@ -281,7 +281,7 @@ function createApp(ctx, kit) {
         const idle = !M.trackOn(s);
         if (idle) audio.userPlay();
         command(cmd, { itemId: a.itemId, kind: a.kind }).then((r) => {
-            if (r.ok) { if (!idle) dispatch({ type: 'notice', text: done }); } else if (r.error === 'bad-request') {
+            if (r.ok) { if (!idle) dispatch({ type: 'notice', text: done, done: true }); } else if (r.error === 'bad-request') {
                 dispatch({ type: 'notice', text: s.player && s.player.queueLength >= L.MAX_PLAY ? I.t('The queue is full') : I.t(M.OLD_SERVICE_TEXT) });
             }
         });

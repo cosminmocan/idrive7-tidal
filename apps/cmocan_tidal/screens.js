@@ -109,6 +109,8 @@ const ICON = {
     chevron(cv, x, y, s, c) { cv.stroke([[x - s * 0.18, y - s * 0.34], [x + s * 0.16, y], [x - s * 0.18, y + s * 0.34]], 2.4, c); },
     warn(cv, x, y, s, c) { cv.stroke([[x, y - s * 0.46], [x + s * 0.5, y + s * 0.4], [x - s * 0.5, y + s * 0.4], [x, y - s * 0.46]], 3, c); cv.line(x, y - s * 0.14, x, y + s * 0.12, 3.2, c); cv.circle(x, y + s * 0.26, 2.2, c); },
     back(cv, x, y, s, c) { cv.stroke([[x + s * 0.1, y - s * 0.3], [x - s * 0.2, y], [x + s * 0.1, y + s * 0.3]], 2.6, c); cv.line(x - s * 0.2, y, x + s * 0.44, y, 2.6, c); },
+    /** something is done: the tick of the kit's fonts */
+    tick(cv, x, y, s, c) { cv.text('✓', x, y + s * 0.5, s * 1.4, c, { literal: true, font: 'label', align: 'center' }); },
     /** a music video's mark: a frame with a play triangle in it */
     film(cv, x, y, s, c) {
         cv.strokeRoundRect(x - s * 0.5, y - s * 0.36, s, s * 0.72, s * 0.12, 2.2, c);
@@ -205,13 +207,18 @@ function cover(c, coverId, x, y, size, small) {
     return 'placeholder';
 }
 
-/** the caption line: the list's name (or a message, in the warning colour) and, on the right, where one is; buttons: with
+/** a note's sign, and the colour of its text: a tick for what is done (model.js noteDone), else the warning */
+function noteSign(c, x, y, s) {
+    const done = !!c.s.noteDone, col = done ? c.p.text : c.p.warn;
+    ICON[done ? 'tick' : 'warn'](c.cv, x, y, s, col);
+    return col;
+}
+/** the caption line: the list's name (or a message, noteSign) and, on the right, where one is; buttons: with
  *  the list's buttons at its right end (captionbar.js) */
 function caption(c, left, right, buttons) {
     const x = LAY.x, y = LAY.capY, bw = buttons ? CB.draw(c, PIECES, LAY) : 0;
     if (messageOn(c)) {
-        ICON.warn(c.cv, x + 22, y - 9, 26, c.p.warn);
-        txt(c, I.t(c.s.message), x + 48, y, 24, c.p.warn, { w: (right ? 1100 : 1400) - bw });
+        txt(c, I.t(c.s.message), x + 48, y, 24, noteSign(c, x + 22, y - 9, 26), { w: (right ? 1100 : 1400) - bw });
     } else if (left) txt(c, left, x + 8, y, 24, c.p.dim, { w: (right ? 1000 : 1400) - bw });
     if (right) txt(c, right, x + LAY.w - 8 - bw, y, 22, c.p.dim, { align: 'right' });
     c.cv.fillRect(x, LAY.y0 - 6, LAY.w, 1, c.p.line);
@@ -303,6 +310,7 @@ function drawListPage(c) {
     if (!f.items.length) {
         if (f.loading) centredNote(c, I.t('Loading...'), 250);
         else if (f.error === 'bad-request') centredNote(c, I.t(M.OLD_SERVICE_TEXT), 250);   // a command an older service has not
+        else if (f.error === 'rate-limited') centredNote(c, I.t(M.WAIT_TEXT), 250);
         else if (f.error) centredNote(c, I.t('Could not load this list ({0}).', f.error), 250);
         else centredNote(c, I.t(picker ? 'You have no playlists of your own yet.' : 'Nothing here yet.'), 250);
         if (!picker) return;
@@ -426,8 +434,7 @@ function drawVideo(c) {
     c.info.hits.push(tap);
     if (messageOn(c)) {
         cv.fillRect(edge.x, 0, edge.w, 60, alpha(c.p.bg, 0.8));
-        ICON.warn(cv, 70, 27, 24, c.p.warn);
-        txt(c, I.t(s.message), 94, 38, 23, c.p.warn, { w: W - 160 });
+        txt(c, I.t(s.message), 94, 38, 23, noteSign(c, 70, 27, 24), { w: W - 160 });
     }
     if (shown) {
         const x = 96, w = W - 2 * x, top = H - 176;
@@ -458,8 +465,7 @@ function drawNowPlaying(c) {
     // the caption: a message, the player's error, or its state, the list and where in it
     const quality = NP.qualityText(p.quality);
     if (messageOn(c)) {
-        ICON.warn(cv, x + 14, 107, 24, c.p.warn);
-        txt(c, I.t(s.message), x + 38, 116, 23, c.p.warn, { w: w - 240 });
+        txt(c, I.t(s.message), x + 38, 116, 23, noteSign(c, x + 14, 107, 24), { w: w - 240 });
     } else if (p.state === 'error') txt(c, I.t(NP.errorText(p.error)), x, 116, 23, c.p.warn, { w: w - 200 });
     else if (!s.npView) {
         const where = p.queueLength > 0 && p.queueIndex >= 0 ? I.t('{0} of {1}', p.queueIndex + 1, p.queueLength) : '';
