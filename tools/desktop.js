@@ -4,14 +4,14 @@
  * (native/cmocan-tidal/service.js, with its client.js child), the app in the kit's emulator (kit/tools/emu.js) and a
  * browser window with the car's screen. No Docker, no npm packages; Node 16 or newer and Python 3.
  *
- *   node tools/desktop.js [--real] [--login] [--players auto|fake] [--audio alsa:default] [--port 8077] [--no-open]
+ *   node tools/desktop.js [--real] [--login] [--players fake|auto] [--audio alsa:default] [--port 8077] [--no-open]
  *   node tools/desktop.js --logout        deletes the real account's session on this computer (reference/desktop)
  *
  * TIDAL: the fake one (tests/fakes/fake_tidal.js, logged in; --login: logged out, Enter in the terminal approves the
  * code), or with --real the real one, logged in from the app's own login screen. The real session, the queue and the
  * covers are in reference/desktop (git ignores reference/; only this user can read it).
- * The players: native/tidal-player and native/tidal-video built by `make desktop-players`, playing to ALSA's
- * `default` device; without them tests/fakes/fake_player.js, which plays no sound and shows no picture.
+ * The players: tests/fakes/fake_player.js, which plays no sound and shows no picture. --players auto (being worked on):
+ * native/tidal-player and native/tidal-video, where built for this computer, playing to --audio.
  *
  * startDesktop(config) is the same for a script: tools/desktop-drive.js.
  */
@@ -32,7 +32,7 @@ const MIN_NODE = 16;
 /* ---------- what is asked for, and what is here ---------- */
 
 function parseArgs(argv) {
-    const o = { real: false, login: false, logout: false, players: 'auto', audio: 'alsa:default', port: 8077, open: true };
+    const o = { real: false, login: false, logout: false, players: 'fake', audio: 'alsa:default', port: 8077, open: true };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i], value = () => { if (++i >= argv.length) throw new Error(a + ' needs a value'); return argv[i]; };
         if (a === '--real') o.real = true;
@@ -54,7 +54,7 @@ function parseArgs(argv) {
 function findPlayers() {
     const cpu = { x64: '', arm64: 'arm64' }[process.arch];
     const runs = (bin) => { try { return fs.existsSync(bin) && cp.spawnSync(bin, ['--version'], { timeout: 5000 }).status === 0; } catch (e) { return false; } };
-    const find = (name) => [path.join(BUILD, 'players', 'out', name)]                          // tools/desktop-players.sh, g++
+    const find = (name) => [path.join(BUILD, 'players', 'out', name)]                          // a native build
         .concat(cpu === undefined ? [] : path.join(ROOT, 'native', name, 'build', cpu, 'out', name))      // Docker (make player, test-target)
         .filter(runs)[0] || null;
     return { player: find('tidal-player'), video: find('tidal-video') };
@@ -139,7 +139,7 @@ function fakeState(tmp, o, log) {
  * -> Promise<{ url, port, sock, service, fake, players, notes, stop() }>
  */
 async function startDesktop(config) {
-    const o = Object.assign({ players: 'auto', audio: 'alsa:default', port: 0, print: () => {}, onExit: () => {} }, config);
+    const o = Object.assign({ players: 'fake', audio: 'alsa:default', port: 0, print: () => {}, onExit: () => {} }, config);
     const why = missing();
     if (why) throw new Error(why);
     const port = o.port || await freePort();
@@ -181,8 +181,8 @@ async function startDesktop(config) {
         // the fake TIDAL without its sound has nothing a real player could decode
         if (!o.real && !st.media && (found.player || found.video)) { h.notes.push('ffmpeg is missing or failed: the fake TIDAL has no sound to play'); found.player = found.video = null; }
         h.players = found;
-        if (o.players !== 'fake' && !found.player) h.notes.push('no sound: the music player is not built (make desktop-players)');
-        if (o.players !== 'fake' && !found.video) h.notes.push('no video: the video player is not built (make desktop-players)');
+        if (o.players !== 'fake' && !found.player) h.notes.push('no sound: the music player is not built');
+        if (o.players !== 'fake' && !found.video) h.notes.push('no video: the video player is not built');
 
         const seconds = (id, kind) => {
             const list = h.fake ? h.fake.data[kind === 'video' ? 'videos' : 'tracks'] : [];
@@ -256,7 +256,8 @@ function openWindow(url) {
     const bin = findBrowser();
     if (!bin || (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY)) return null;
     return cp.spawn(bin, ['--app=' + url + '?panel=none', '--window-size=1600,680', '--user-data-dir=' + path.join(BUILD, 'browser'),
-        '--no-first-run', '--no-default-browser-check'], { stdio: 'ignore' });
+        // (WebGL also where the browser finds no usable graphics card: drawn by the processor)
+        '--no-first-run', '--no-default-browser-check', '--enable-unsafe-swiftshader'], { stdio: 'ignore' });
 }
 
 /* ---------- the command ---------- */
@@ -301,7 +302,7 @@ async function main(argv) {
     if (win) win.on('exit', () => { if (!ending) say('The window is closed; everything still runs: ' + h.url + ' (Ctrl-C ends it)'); });
     say((win ? 'open:    ' : 'open in a browser: ') + h.url + '   Ctrl-C ends everything');
     if (!o.real && o.login) {
-        say('The fake TIDAL waits for its login: press Login in the app, then Enter here approves the code.');
+        say('The fake TIDAL waits for its login: Enter here approves the code on the screen.');
         process.stdin.on('data', () => { h.fake.approve(); say('approved'); });
     }
     return undefined;

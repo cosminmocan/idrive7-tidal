@@ -408,7 +408,7 @@ function buildPicker(apps, titles) {
   const ids = ORDER.filter((k) => apps.includes(k)).concat(apps.filter((a) => !ORDER.includes(a)));
   P.tiles = ids.map((id) => ({ id, title: titles[id] || id }));
   $('.pk-grid').replaceChildren(...P.tiles.map((t, i) => {
-    const icon = el('img', { src: '/icon/' + encodeURIComponent(t.id) + '.png', alt: '', draggable: false });
+    const icon = el('img', { src: '/icon/' + encodeURIComponent(t.id) + '.png', alt: '', draggable: false, on: { error: (e) => { e.target.style.visibility = 'hidden'; } } });
     t.el = el('div', { className: 'pk-tile', role: 'option', 'aria-label': t.title, 'data-i': i }, icon, el('span', { textContent: t.title }));
     return t.el;
   }));
