@@ -751,6 +751,71 @@ Albums like an album, or artists like an artist (`kind` says which `itemId` is):
 {"id": 63, "ok": true, "total": 0, "items": []}
 ```
 
+#### `browse`
+
+TIDAL's moods and genres, page by page. Without `page` the top; `page` is an id from an earlier answer (the service makes
+them; TIDAL's paths are not seen here). `kind` says what the page lists:
+
+- `pages`: more to open, `{page, title, of}`. `of`, optional, says what is in it: `tracks`, `videos`, `albums`, `artists`,
+  `playlists` or `mixes`; without it, it is a page of its own.
+- `tracks` (videos too, with `kind` `video`; `of` `videos` opens such a list), `albums`, `artists`, `playlists`, `mixes`: the
+  contract's objects.
+
+A page of TIDAL's with several sections is a list of them, one with a single section is that section's list; sections of a kind
+not named here are left out, so a page can be empty (`pages`, no `items`). Paged. An id stays good over a restart of the
+service; one TIDAL has no page for (any more): `not-found`. `partial` `true`, optional: not all of it is there. Either a
+part did not come (what TIDAL has not answered within 8 seconds is left out): the next request asks TIDAL again; or TIDAL counts
+more than it gives: then the list is kept as any other.
+
+```json request
+{"id": 70, "cmd": "browse"}
+```
+
+```json answer browse
+{"id": 70, "ok": true, "kind": "pages", "total": 2, "items": [
+  {"page": "5b1c9f02", "title": "Moods & Activities"},
+  {"page": "a07c33e1", "title": "Genres"}]}
+```
+
+```json request
+{"id": 71, "cmd": "browse", "page": "5b1c9f02-91d0c7aa", "offset": 0, "limit": 50}
+```
+
+```json answer browse
+{"id": 71, "ok": true, "kind": "pages", "total": 1, "items": [
+  {"page": "5b1c9f02-91d0c7aa-0c4e7711", "title": "Party Playlists", "of": "playlists"}]}
+```
+
+```json answer browse
+{"id": 72, "ok": true, "kind": "playlists", "total": 1, "items": [
+  {"uuid": "4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e", "title": "Party", "numberOfTracks": 50, "coverId": null, "own": false}]}
+```
+
+#### `folders`, `folder`
+
+The folders the account keeps playlists in, by name, and the playlists in one: `folderId` is an `id` from `folders`. Both paged.
+They are only read: no command makes, fills, renames or removes a folder. An account without folders: no `items`, `total` 0; a
+folder that is gone: `not-found`. Playlists as in `playlists`; `own` is there when their creator tells (this list of TIDAL's
+does not name the ones the account made). A folder inside a folder is not listed.
+
+```json request
+{"id": 73, "cmd": "folders", "offset": 0, "limit": 50}
+```
+
+```json answer folders
+{"id": 73, "ok": true, "total": 1, "items": [
+  {"id": "9b0c1d2e-3f4a-4b5c-8d6e-7f8091a2b3c4", "title": "Car", "numberOfPlaylists": 2}]}
+```
+
+```json request
+{"id": 74, "cmd": "folder", "folderId": "9b0c1d2e-3f4a-4b5c-8d6e-7f8091a2b3c4", "offset": 0, "limit": 50}
+```
+
+```json answer folder
+{"id": 74, "ok": true, "total": 1, "items": [
+  {"uuid": "4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e", "title": "Party", "numberOfTracks": 50, "coverId": null, "own": false}]}
+```
+
 #### `playlists`, contract 7
 
 A playlist object says whether it is one of the account's own: `own` `true` or `false`; absent when it is not
@@ -798,6 +863,10 @@ playlist and the account's whole listing of playlists first, and refuses (`not-a
 is somebody else's: of type `USER` with another user as its creator, or `EDITORIAL` (TIDAL's own), and listed as a favourite.
 The user's own, a folder, an artist's playlist, and one of any other type stay; so does every one while the listing cannot be
 read to its end (then that error, or `not-available`). An app offers it only for a playlist with `own` `false`.
+
+A playlist that lies in one of the user's folders counts as a favourite (`favorite` `true`) and is never added: TIDAL's call
+names the top as the place, and could take it out of its folder. The service reads the folders before each adding and refuses
+(`not-available`, nothing sent) when it is in one of them, or when they cannot be read to the end.
 
 ```json request
 {"id": 67, "cmd": "favorite", "kind": "playlist", "itemId": "4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e", "on": false}

@@ -61,6 +61,7 @@ test('fake service: answers carry the request id; bad lines get bad-request and 
 test('fake service: every command gets a valid answer', async () => {
     const sock = tmpSock();
     const svc = await createFakeService({ socketPath: sock });
+    svc.folders.push({ id: 'f1', title: 'Car', numberOfPlaylists: 2 });
     try {
         const reqs = P.COMMANDS.filter((c) => c !== 'exit').map((cmd, i) => Object.assign({ id: i + 1, cmd: cmd }, P.sampleParams(cmd)));
         reqs.forEach((r) => assert.deepStrictEqual(P.validateRequest(r), [], 'sample request ' + r.cmd));

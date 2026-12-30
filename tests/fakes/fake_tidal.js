@@ -46,10 +46,13 @@
  *     users/<uid>/favorites/<kind> takes order and orderDirection (an order TIDAL does not know: 400)
  *     users/<uid>/playlists      the playlists whose creator is the user; playlists/<uuid>: one, with its ETag
  *                                (fake.etagOf(uuid); it changes with the playlist)
- *     fake.data.pages[path] = <page>   pages/<path>, with a deviceType only
+ *     fake.data.pages[path] = <page>   pages/<path>, with a deviceType only; browsePages(fake.data) fills in moods and genres
  *     v2 (api.tidal.com/v2): favorites/mixes (fake.data.savedMixes) and my-collection/playlists/folders: folderId,
  *                                includeOnly PLAYLIST or FOLDER, cursor paging (offset is ignored, at most 50 a page), from
- *                                fake.data.folders = [{ id, name, playlists: [uuids] }]
+ *                                fake.data.folders = [{ id, name, playlists: [uuids], parent (a folder's id; none: at the top) }];
+ *                                (the answer's total counts folders and playlists whatever includeOnly says, as the owner's account showed;
+ *                                a folder's own count is its playlists', tidalapi says no more: folders in it are not counted)
+ *                                fake.data.folderPlaylists: playlists that only their folder has, not the account's listing
  *     writes: POST playlists/<uuid>/items (trackIds, toIndex, onDupes SKIP; If-None-Match an ETag that is not the
  *                                playlist's: 412; not the user's own: 403) -> { addedItemIds }; v2 PUT my-collection/playlists/folders/add-favorites
  *                                (uuids), .../folders/remove (trns: whatever they name goes, own playlists and folders too, as at
@@ -86,6 +89,31 @@ function jpeg(id, size) {
     Buffer.from(String(id)).copy(b, 6, 0, n - 8);
     b[n - 2] = 0xff; b[n - 1] = 0xd9;
     return b;
+}
+
+/** pages of moods and genres (tidalapi page.py: PageLinks, ItemList), into data.pages: links, a page of several sections,
+ *  one with a longer "show more", one with a single list, one with nothing this app knows */
+function browsePages(data) {
+    const link = (title, apiPath) => ({ title: title, icon: 'x', apiPath: apiPath, imageId: null });
+    const mod = (type, title, items, extra) => Object.assign({ type: type, title: title, description: '', pagedList: { limit: 50, offset: 0, totalNumberOfItems: items.length, items: items }, showMore: null }, extra);
+    const page = (title, mods) => ({ id: 'fake', title: title, rows: mods.map((m) => ({ modules: [m] })) });
+    const pl = (n, title) => ({ uuid: 'eeeeeeee-0000-4000-8000-' + String(100000000000 + n), title: title, numberOfTracks: 20 + n, numberOfVideos: 0, type: 'EDITORIAL', creator: { id: 0 }, squareImage: null, image: null });
+    const party = [], tracks = data.tracks.filter((t) => t.streamReady && t.album);
+    for (let i = 0; i < 60; i++) party.push(pl(i, 'Party ' + (i + 1)));
+    const calm = [pl(80, 'Quiet Evening'), pl(81, 'Rain')];
+    party.concat(calm).forEach((p) => { data.playlistTracks[p.uuid] = tracks.map((t) => t.id); });
+    data.otherPlaylists = (data.otherPlaylists || []).concat(party, calm);
+    Object.assign(data.pages = data.pages || {}, {
+        moods: page('Moods', [mod('PAGE_LINKS_CLOUD', 'Moods & Activities', [link('Party', 'pages/mood_party'), link('Relax', 'pages/mood_relax')])]),
+        genre_page: page('Genres', [mod('PAGE_LINKS_CLOUD', 'Genres', [link('Pop', 'pages/genre_pop'), link('Classical', 'pages/genre_classical')]), mod('PAGE_LINKS', 'Decades', [link('1990s', 'pages/m_1990s')])]),
+        mood_party: page('Party', [{ type: 'TEXT_BLOCK', title: '', text: 'Party time', icon: 'x' }, mod('PLAYLIST_LIST', 'Party Playlists', party.slice(0, 4), { showMore: { title: 'View all', apiPath: 'pages/show/more/party' } }),
+            mod('TRACK_LIST', 'Party Tracks', tracks), mod('MIXED_TYPES_LIST', 'New This Week', [{ type: 'ALBUM', item: data.albums[0] }, { type: 'PLAYLIST', item: party[9] }, { type: 'ALBUM', item: data.albums[1] }])]),
+        'show/more/party': page('Party Playlists', [mod('PLAYLIST_LIST', '', party)]),
+        mood_relax: page('Relax', [mod('PLAYLIST_LIST', 'Relax Playlists', calm)]),
+        genre_pop: page('Pop', [mod('ARTIST_LIST', 'Pop Artists', data.artists), mod('ALBUM_LIST', 'Pop Albums', data.albums), mod('VIDEO_LIST', 'Pop Videos', data.videos), mod('MIX_LIST', 'Pop Mixes', data.mixes)]),
+        genre_classical: page('Classical', [{ type: 'SOMETHING_NEW', title: 'New', payload: {} }]),
+        m_1990s: page('1990s', [mod('ALBUM_LIST', '1990s Albums', data.albums)]),
+    });
 }
 
 function createFakeTidal(o) {
@@ -241,12 +269,13 @@ function createFakeTidal(o) {
             const folders = d.folders || [], at = folders.filter((f) => f.id === q.folderId)[0];
             if (!at && q.folderId !== 'root') return apiError(res, 404, 2001, 'Folder not found');
             const inFolders = folders.reduce((a, f) => a.concat(f.playlists), []);
-            const pls = d.playlists.filter((pl) => (at ? at.playlists.indexOf(pl.uuid) >= 0 : inFolders.indexOf(pl.uuid) < 0));
-            const all = (q.includeOnly === 'PLAYLIST' || at ? [] : folders.map((f) => ({ trn: 'trn:folder:' + f.id, itemType: 'FOLDER', name: f.name, parent: null, addedAt: '2024-01-01T00:00:00.000Z',
+            const pls = (at ? d.playlists.concat(d.folderPlaylists || []) : d.playlists).filter((pl) => (at ? at.playlists.indexOf(pl.uuid) >= 0 : inFolders.indexOf(pl.uuid) < 0));
+            const dirs = folders.filter((f) => (at ? f.parent === at.id : !f.parent));
+            const all = (q.includeOnly === 'PLAYLIST' ? [] : dirs.map((f) => ({ trn: 'trn:folder:' + f.id, itemType: 'FOLDER', name: f.name, parent: null, addedAt: '2024-01-01T00:00:00.000Z',
                 data: { trn: 'trn:folder:' + f.id, id: f.id, name: f.name, createdAt: '2024-01-01T00:00:00.000Z', lastModifiedAt: '2024-01-01T00:00:00.000Z', totalNumberOfItems: f.playlists.length, itemType: 'FOLDER' } })))
                 .concat(q.includeOnly === 'FOLDER' ? [] : pls.map((pl) => ({ trn: 'trn:playlist:' + pl.uuid, itemType: 'PLAYLIST', name: pl.title, parent: null, addedAt: '2024-01-01T00:00:00.000Z', data: pl })));
             const from = q.cursor ? Number(Buffer.from(q.cursor, 'base64').toString()) : 0, n = Math.min(50, fake.pageMax, Number(q.limit) || 50), next = from + n;
-            return send(res, 200, { lastModifiedAt: '2024-01-01T00:00:00.000Z', items: all.slice(from, next), totalNumberOfItems: all.length, cursor: next < all.length ? Buffer.from(String(next)).toString('base64') : null });
+            return send(res, 200, { lastModifiedAt: '2024-01-01T00:00:00.000Z', items: all.slice(from, next), totalNumberOfItems: dirs.length + pls.length, cursor: next < all.length ? Buffer.from(String(next)).toString('base64') : null });
         }
         return apiError(res, 404, 2001, 'The resource could not be found');
     }
@@ -333,7 +362,7 @@ function createFakeTidal(o) {
             return apiError(res, 404, 2001, 'not found');
         }
         if ((mm = /^playlists\/([^/]+)$/.exec(p)) && req.method === 'GET') {
-            const pl = d.playlists.filter((x) => x.uuid === mm[1])[0];
+            const pl = d.playlists.concat(d.otherPlaylists || []).filter((x) => x.uuid === mm[1])[0];
             return pl ? send(res, 200, pl, { ETag: fake.etagOf(pl.uuid) }) : apiError(res, 404, 2001, 'Playlist could not be found');
         }
         if ((mm = /^playlists\/([^/]+)\/tracks$/.exec(p))) {
@@ -672,4 +701,4 @@ function startTidal(o) {
     });
 }
 
-module.exports = { createFakeTidal: createFakeTidal, startTidal: startTidal, writeLease: writeLease, tmpDir: tmpDir, jpeg: jpeg, CLIENT_ID: CLIENT_ID, CLIENT_SECRET: CLIENT_SECRET, SCOPE: SCOPE };
+module.exports = { createFakeTidal: createFakeTidal, browsePages: browsePages, startTidal: startTidal, writeLease: writeLease, tmpDir: tmpDir, jpeg: jpeg, CLIENT_ID: CLIENT_ID, CLIENT_SECRET: CLIENT_SECRET, SCOPE: SCOPE };

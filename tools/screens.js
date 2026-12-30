@@ -109,8 +109,12 @@ const KEYS = { 'Favourite tracks': 'fav-tracks', 'Favourite albums': 'fav-albums
 const listKey = (title) => KEYS[title || 'Favourite tracks'] || 'k';
 function list(kind, items, extra) {
     return [status(), { type: 'open-list', key: listKey(extra && extra.title), title: extra && extra.title || 'Favourite tracks', kind: kind, source: { cmd: extra && extra.cmd || 'favorites', params: { kind: extra && extra.of || 'tracks' } } },
-        { type: 'list-loaded', key: listKey(extra && extra.title), offset: 0, total: extra && extra.total != null ? extra.total : items.length, items: items, order: extra && extra.order, stale: !!(extra && extra.stale) }];
+        { type: 'list-loaded', key: listKey(extra && extra.title), offset: 0, total: extra && extra.total != null ? extra.total : items.length, items: items, order: extra && extra.order, stale: !!(extra && extra.stale), partial: !!(extra && extra.partial) }];
 }
+/** a page of moods and genres */
+const MOODS = ['Pop', 'Hip-Hop', 'Rock / Indie', 'Dance & Electronic', 'R&B / Soul', 'Classical', 'Jazz', 'Metal'];
+const MOOD = [['Party Playlists', 'playlists'], ['Party Songs', 'tracks'], ['New Albums', 'albums'], ['Party Artists', 'artists'], ['Videos for a Party', 'videos'], ['Party Mixes', 'mixes']].map((x, i) => ({ page: 'bbbbbbbb-0000000' + i, title: x[0], of: x[1] }));
+const browsed = (title, items) => [status(), { type: 'open-list', key: 'browse:x', title: title, kind: 'pages', source: { cmd: 'browse', params: { page: 'aaaaaaaa' } } }, { type: 'list-loaded', key: 'browse:x', offset: 0, total: items.length, items: items, kind: 'pages' }];
 const OWN = PLAYLISTS.map((p) => Object.assign({}, p, { own: true }));
 /** "Save to..." opened on the third track of a list */
 function save() {
@@ -148,7 +152,7 @@ function cases() {
         ['login-pending-restart', [status({ login: 'login-pending', loginPending: { url: 'https://link.tidal.com/KLMNO', userCode: 'KLMNO', expiresAt: NOW + 150000 } })], {}],
         ['login-failed', [status({ login: 'logged-out' }), { type: 'login-requested' }, { type: 'login-failed', code: 'tidal-error' }], {}],
         ['library', [status()], {}],
-        ['library-playing', [status({ player: player('playing') }), { type: 'cursor', sel: 7, top: 2 }], {}],
+        ['library-playing', [status({ player: player('playing') }), { type: 'cursor', sel: 8, top: 3 }], {}],
         ['library-offline', [status({ online: false }), { type: 'open-library' }], {}],
         ['list-loading', [status(), { type: 'open-list', key: 'playlists', title: 'Playlists', kind: 'playlists', source: { cmd: 'playlists', params: {} } }], {}],
         ['list-empty', list('tracks', [], { title: 'Favourite tracks' }), {}],
@@ -172,6 +176,10 @@ function cases() {
         ['list-save-none', save().concat([{ type: 'list-loaded', key: 'save:' + TRACKS[2].id, offset: 0, total: 0, items: [] }]), { thumb: true }],
         ['list-save-done', save().concat([{ type: 'back' }, { type: 'playlist-added', uuid: OWN[1].uuid, title: OWN[1].title, answer: { ok: true, added: true } }]), { thumb: true }],
         ['list-playlists-row-menu', list('playlists', PLAYLISTS.map((p) => Object.assign({}, p, { own: false })), { title: 'Playlists', cmd: 'playlists' }).concat(knob(1), [{ type: 'row-menu', row: 1, items: ['play', 'shuffle', 'favorite'] }]), {}],
+        // moods and genres: links to pages; a page of several sections, each with what is in it
+        ['library-moods', [status(), { type: 'cursor', sel: 7, top: 2 }], {}],
+        ['list-moods', browsed('Genres', MOODS.map((t, i) => ({ page: 'aaaaaaaa-0000000' + i, title: t }))).concat(knob(1)), {}],
+        ['list-mood', browsed('Party', MOOD), {}],
         // lists they open: albums of an artist, nothing like it, a service from before contract 7
         ['list-artist-singles', [status(), L.openSinglesOf(8847, 'Daft Punk'), { type: 'list-loaded', key: 'singles:8847', offset: 0, total: 3, items: ALBUMS }], { thumb: true }],
         ['list-old-service', [status(), L.openSimilar('artist', 8847, 'Daft Punk'), { type: 'list-failed', key: 'similar:artist:8847', code: 'bad-request' }], {}],
@@ -182,7 +190,12 @@ function cases() {
         ['list-artists', list('artists', ARTISTS, { title: 'Favourite artists', of: 'artists' }).concat(knob(1)), { thumb: true }],
         ['list-albums', list('albums', ALBUMS, { title: 'Favourite albums' }).concat(knob(1)), { thumb: true }],
         ['list-playlists', list('playlists', PLAYLISTS, { title: 'Playlists', cmd: 'playlists' }).concat(knob(1)), {}],
+        // contract 7: an account with folders: the button to them, the folders
+        ['list-playlists-folders', list('playlists', PLAYLISTS, { title: 'Playlists', cmd: 'playlists' }).concat([{ type: 'folders-known', count: 3 }, { type: 'focus', area: 'caption', cap: 'folders' }]), {}],
+        ['list-folders', [status(), L.FOLDERS, { type: 'list-loaded', key: 'folders', offset: 0, total: 3, items: [['Car', 12], ['Summer 2024, Costa Brava', 1], ['Work', 0]].map((x, i) => ({ id: 'f' + i, title: x[0], numberOfPlaylists: x[1] })) }].concat(knob(1)), {}],
         ['list-mixes', list('mixes', MIXES, { title: 'Mixes', cmd: 'mixes' }), {}],
+        // some of the saved ones did not come in time
+        ['list-mixes-incomplete', list('mixes', MIXES, { title: 'Mixes', cmd: 'mixes', partial: true }), {}],
         // V1c: My music > Videos, the first one playing
         ['list-videos', list('tracks', VIDEOS, { title: 'Videos' }).concat([status({ player: player('playing', { track: VIDEOS[0], duration: 175, queueIndex: 0, queueLength: 4 }) }), played(VIDEOS, 'Videos')], knob(1)), { thumb: true }],
         ['list-500-scrolled', list('tracks', big).concat([{ type: 'cursor', sel: 300, top: 297 }]), {}],

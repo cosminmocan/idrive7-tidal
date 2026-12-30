@@ -146,7 +146,7 @@ test('albums, playlists and mixes open their track lists; tilt left goes back', 
     assert.strictEqual(M.top(b.s).kind, 'mixes', 'back to the mixes');
 });
 
-test('the library home: favourites (tracks, albums, artists), playlists, mixes, search (then videos); a press opens one', () => {
+test('the library home: favourites (tracks, albums, artists), playlists, mixes, search (then videos, moods and genres); a press opens one', () => {
     let s = loggedIn();
     assert.strictEqual(s.screen, 'LIBRARY');
     const { cv } = drawn(s);
@@ -159,8 +159,10 @@ test('the library home: favourites (tracks, albums, artists), playlists, mixes, 
     assert.deepStrictEqual(M.top(p.s).source, { cmd: 'playlists', params: {} });
     s = apply(s, N.input(s, null, { knob: 2 })).s;
     assert.deepStrictEqual(N.input(s, null, { press: true }), [{ type: 'open-search' }], 'the sixth row is search');
+    s = apply(s, N.input(s, null, { knob: 1 })).s;
+    assert.strictEqual(L.rowActs(s, L.cursor(s).sel)[0].key, 'fav-videos');
     s = apply(s, N.input(s, null, { knob: 10 })).s;
-    assert.strictEqual(L.rowActs(s, L.cursor(s).sel)[0].key, 'fav-videos', 'the last');
+    assert.strictEqual(L.rowActs(s, L.cursor(s).sel)[0].key, 'browse', 'the last');
 });
 
 test('touch: a tap on a row acts on that row', () => {

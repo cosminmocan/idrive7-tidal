@@ -13,12 +13,15 @@
  *            playlist and then the account's whole listing of playlists are read first, never from what is kept, and nothing is
  *            sent unless both say that it is somebody else's (playlist.js ownOf false; listed as USER_FAVORITE). Own, not known,
  *            not in the listing, a listing that ends early, no such playlist (a folder's id): not-available
+ *            In: folderId=root could take a playlist that lies in one of the user's folders out of it (what TIDAL does is not
+ *            known). So the folders are read first (folders.js everyPlaylist: two questions, and two for each folder), and one that
+ *            is in them, or folders that cannot be read to the end: not-available, nothing is sent
  *       mix: PUT v2 favorites/mixes/add | remove?mixIds=<id>&onArtifactNotFound=FAIL; a 404 on remove: it was not one
  *       TIDAL refusing the write (401 after the one refresh and retry, 403 that is not the abuse one): not-available
  *       (the device login may not be allowed to write; checked in the car). A POST 404: not-found (no such item).
  *   isFavorite(kind, id, background) -> Promise<boolean>
  *       from the favourites' ids, read once (GET users/<uid>/favorites/<kind>s, pages of 100, at most MAX_IDS;
- *       playlists: playlistsAndFavoritePlaylists without the user's own; mixes: v2 favorites/mixes)
+ *       playlists: playlistsAndFavoritePlaylists without the user's own, and those in the folders; mixes: v2 favorites/mixes)
  *       and kept for KEEP_MS; a change made by setFavorite is put into them at once. Then the newest page alone is read, and
  *       the rest only when it or TIDAL's total says that something changed. An id found is answered at once. The pages
  *       are not asked for back to back (TIDAL answers a burst with 429): ASKED_GAP_MS between them for the driver's question,
@@ -52,7 +55,7 @@ const posInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const bad = (msg) => Promise.reject(E.tidalError('bad-request', msg));
 
-function createFavorite(ctx, api, playlists) {
+function createFavorite(ctx, api, playlists, folders) {
     const kept = {};   // kind -> { ids: { <id>: true }, total, complete, at } | a reading: { pending: Promise, ids, changed, hurry, ... }
     const me = () => 'users/' + ctx.session.userId + '/favorites/';
     const needLogin = () => (ctx.session ? null : Promise.reject(E.tidalError('not-logged-in', 'not logged in')));
@@ -83,8 +86,17 @@ function createFavorite(ctx, api, playlists) {
             });
         }).catch((e) => { throw e.status === 404 ? no('no such playlist or listing') : e; }).then(() => put(FOLDERS + 'remove', { trns: 'trn:playlist:' + uuid }));
     }
+    /** a playlist saved, only when it certainly lies in none of the user's folders (see above) */
+    function addPlaylist(uuid) {
+        const uid = ctx.session.userId;
+        return folders.everyPlaylist().then((there) => {
+            if (!ctx.session || ctx.session.userId !== uid) throw E.tidalError('not-available', 'not added: another login');
+            if (there[uuid]) throw E.tidalError('not-available', 'not added: it is in a folder already');
+            return put(FOLDERS + 'add-favorites', { folderId: 'root', uuids: uuid });
+        });
+    }
     const WRITE = {
-        playlist: (id, on) => (on ? put(FOLDERS + 'add-favorites', { folderId: 'root', uuids: id }) : removePlaylist(id)),
+        playlist: (id, on) => (on ? addPlaylist(id) : removePlaylist(id)),
         mix: (id, on) => put('favorites/mixes/' + (on ? 'add' : 'remove'), { mixIds: id, onArtifactNotFound: 'FAIL' }),
     };
     const validId = (kind, id) => (KINDS[kind].valid || posInt)(id);
@@ -123,13 +135,13 @@ function createFavorite(ctx, api, playlists) {
         playlist: { path: () => 'users/' + ctx.session.userId + '/playlistsAndFavoritePlaylists', page: LIST_PAGE, idOf: (w) => (isObj(w.playlist) && w.type !== 'USER_CREATED' && PL.ownOf(w.playlist, ctx.session && ctx.session.userId, w.type) !== true ? w.playlist.uuid : null) },
         mix: { path: () => 'favorites/mixes', v2: true, page: 50, idOf: (w) => w.id },
     };
-    /** the pause before the next page; a question of the driver's (rd.hurry) ends the long one */
+    /** the pause before the next page; a question of the driver's (rd.hurry) ends the long one, and the wait for whatever else is on its way */
     function pause(rd) {
         const gap = rd.hurry ? ASKED_GAP_MS : GAP_MS;
         return new Promise((resolve) => {
-            const t = setTimeout(resolve, gap);
+            const t = setTimeout(() => { if (rd.hurry) resolve(); else api.quiet().then(resolve); }, gap);
             rd.wake = () => { clearTimeout(t); setTimeout(resolve, ASKED_GAP_MS); };
-        }).then(() => { rd.wake = null; return rd.hurry ? undefined : api.quiet(); });
+        }).then(() => { rd.wake = null; });
     }
     /** every favourite's id of a kind, read page by page into rd.ids; old: what was kept until now */
     function readIds(kind, rd, old) {
@@ -163,7 +175,18 @@ function createFavorite(ctx, api, playlists) {
                 return pause(rd).then(() => step(offset + items.length));
             });
         }
-        return step(0);
+        if (kind !== 'playlist') return step(0);
+        // (the folders not read: what is listed is known, the rest is not, and the next question reads again)
+        const inFolders = folders.everyPlaylist().catch((e) => {
+            if (e.code === 'login-expired' || e.code === 'not-logged-in') throw e;
+            ctx.log('tidal: playlists in folders not read: ' + e.message);
+            return null;
+        });
+        return Promise.all([step(0), inFolders]).then((r) => {
+            if (!r[1]) return Object.assign(r[0], { complete: false, at: -Infinity });
+            Object.keys(r[1]).forEach((i) => { if (rd.changed[i] !== false) ids[i] = true; });
+            return r[0];
+        });
     }
 
     function isFavorite(kind, id, background) {
