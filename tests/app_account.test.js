@@ -100,4 +100,37 @@ test('app: another account logs in while answers for the first are on their way:
     } finally { h.close(); await svc.close(); }
 });
 
+test('app: the login ends while a seek is unanswered: the next account can still seek', async () => {
+    const sock = path.join(os.tmpdir(), 'cmocan-acc2-' + process.pid + '.sock');
+    const svc = await createFakeService({ socketPath: sock, state: { login: 'logged-in' } });
+    const h = await kitApp({ socketPath: sock, kit: { pollMs: 100 } }), s = () => h.app.state();
+    const seeks = () => svc.requests.filter((r) => r.cmd === 'seek');
+    const play = async () => {
+        await waitFor(() => s().screen === 'LIBRARY', 'My music');
+        h.app.act({ type: 'play', tracks: [TRACK.id], index: 0, queue: { key: 'k', title: 'K', tracks: [TRACK] } });
+        await waitFor(() => M.trackOn(s()), 'the track');
+        h.app.act({ type: 'open-now-playing' });
+        await h.frame();
+    };
+    try {
+        await play();
+        const c = svc.conns[0], write = c.write.bind(c);
+        let late = null;
+        c.write = (d) => { if (!late && seeks().some((r) => r.id === JSON.parse(d).id)) { late = () => write(d); return true; } return write(d); };
+        h.app.act({ type: 'seek-step', steps: 1 });
+        await waitFor(() => late, 'the seek');
+        svc.state.login = 'logged-out';
+        await waitFor(() => s().screen === 'LOGIN', 'the login');
+        late();
+        // (the app asks for a login code by itself: before the other login, not after it)
+        await waitFor(() => svc.state.login === 'login-pending', 'the login code');
+        svc.state.login = 'logged-in';
+        svc.state.loginPending = null;
+        await play();
+        const n = seeks().length;
+        h.app.act({ type: 'seek-step', steps: 1 });
+        await waitFor(() => seeks().length > n, 'a seek after the other login');
+    } finally { h.close(); await svc.close(); }
+});
+
 run();

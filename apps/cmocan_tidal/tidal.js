@@ -207,8 +207,8 @@ function createApp(ctx, kit) {
     }
 
     /* ---------- requests ---------- */
-    // what is no account's: answered whoever is logged in
-    const ANYONES = ['status', 'login-start', 'login-cancel', 'log', 'prefs', 'cover', 'lyrics'];
+    // what is no account's: answered whoever is logged in (seek.js waits for its answer before it sends the next)
+    const ANYONES = ['status', 'login-start', 'login-cancel', 'log', 'prefs', 'cover', 'lyrics', 'seek'];
     /** a request; its answer never comes when the login it was asked for has ended meanwhile (model.js forgetAccount) */
     const ask = (cmd, params, ms) => {
         const who = s.account;
