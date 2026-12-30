@@ -13,7 +13,7 @@ const P = require('./fakes/protocol');
 
 const UID = 192837465;
 const OWN = '11111111-2222-4333-8444-555555555555', THEIRS = '66666666-7777-4888-9999-aaaaaaaaaaaa', FOLDER = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
-const UNKNOWN = '4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e';   // of the catalogue: TIDAL names no creator
+const UNKNOWN = '4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e', ARTISTS = 'cccccccc-7777-4888-9999-aaaaaaaaaaaa';
 const pl = (uuid, title, creator, n) => ({ uuid: uuid, title: title, numberOfTracks: n, numberOfVideos: 0, creator: { id: creator }, type: 'USER', squareImage: null });
 
 async function withService(fn) {
@@ -49,8 +49,13 @@ test('playlistAdd: added, and "in it already"; the playlists\' counts and the pl
 }));
 
 test('favorite off NEVER removes the user\'s own playlist, a folder or a playlist of an unknown owner', () => withService(async (ask, env, d) => {
+    // a type nobody told us about; the user's own as an artist (its creator's id is the artist's)
+    d.playlists.filter((p) => p.uuid === UNKNOWN)[0].type = 'NEW_KIND';
+    d.playlists.push(Object.assign(pl(ARTISTS, 'My artist playlist', 5551234, 0), { type: 'ARTIST' }));
+    d.listedAs = {};
+    d.listedAs[ARTISTS] = 'USER_CREATED';
     const before = d.playlists.map((p) => p.uuid);
-    for (const id of [OWN, FOLDER, UNKNOWN, '36ea71a8-445e-41a4-82ab-6628c581535d']) assert.strictEqual((await ask({ cmd: 'favorite', kind: 'playlist', itemId: id, on: false })).error, 'not-available', id);
+    for (const id of [OWN, FOLDER, UNKNOWN, ARTISTS, '36ea71a8-445e-41a4-82ab-6628c581535d']) assert.strictEqual((await ask({ cmd: 'favorite', kind: 'playlist', itemId: id, on: false })).error, 'not-available', id);
     for (const id of ['trn:folder:' + FOLDER, THEIRS + ',' + OWN, 'root', '', 5]) assert.strictEqual((await ask({ cmd: 'favorite', kind: 'playlist', itemId: id, on: false })).error, 'bad-request', String(id));
     assert.deepStrictEqual([env.fake.removed, d.playlists.map((p) => p.uuid), d.folders.length], [[], before, 1]);
     assert.strictEqual(env.fake.log.filter((e) => e.method === 'PUT').length, 0, 'not even asked');
@@ -64,6 +69,23 @@ test('favorite: somebody else\'s playlist and a mix, out and in again; read with
     assert.deepStrictEqual([await fav('playlist', THEIRS), await fav('mix', 'aaaabbbbcccc')], [false, true]);
     assert.deepStrictEqual([await fav('playlist', THEIRS, true), await fav('mix', 'aaaabbbbcccc', false), await lists()], [true, false, [4, 2]]);
     for (const bad of [{ kind: 'mix', itemId: 1 }, { kind: 'mix', itemId: 'a,b' }, { kind: 'track', itemId: OWN }]) assert.strictEqual((await ask(Object.assign({ cmd: 'favorite', on: true }, bad))).error, 'bad-request', JSON.stringify(bad));
+}));
+
+test('mixes: the saved ones did not come in time: the daily ones, and the next question asks TIDAL again; without internet the last whole list', () => withService(async (ask, env, d, h) => {
+    d.savedMixes = d.otherMixes;
+    const mixes = () => ask({ cmd: 'mixes' }), slow = () => env.fake.fault({ path: '/api/v2/favorites/mixes', stall: true });
+    slow();
+    assert.deepStrictEqual(titles(await mixes()), ['My Mix 1', 'Daily Discovery']);
+    assert.deepStrictEqual(titles(await mixes()), ['My Mix 1', 'Daily Discovery', 'Artist radio']);
+    const n = env.fake.log.length;
+    await mixes();
+    assert.strictEqual(env.fake.log.length, n, 'the whole list is kept');
+    await ask({ cmd: 'favorite', kind: 'mix', itemId: 'aaaabbbbcccc', on: true });
+    slow();
+    assert.strictEqual(titles(await mixes()).length, 2);
+    h.online(false);
+    const a = await mixes();
+    assert.deepStrictEqual([a.stale, titles(a).length], [true, 3]);
 }));
 
 run();

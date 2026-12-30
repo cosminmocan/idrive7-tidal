@@ -54,6 +54,8 @@
  *                                playlist's: 412; not the user's own: 403) -> { addedItemIds }; v2 PUT my-collection/playlists/folders/add-favorites
  *                                (uuids), .../folders/remove (trns: whatever they name goes, own playlists and folders too, as at
  *                                TIDAL: fake.removed lists them), favorites/mixes/add and /remove (mixIds, onArtifactNotFound FAIL)
+ *   fake.data.listedAs[uuid] = 'USER_CREATED' | 'USER_FAVORITE' | ...   the wrapper's type in playlistsAndFavoritePlaylists
+ *   fake.fault({ skip: 1, ... })   the first matching request is answered as usual
  *   fake.fault({ taken: true, drop: true })   the request is carried out, its answer never comes
  *   fake.data                    // the catalogue (tests/fixtures/tidal/library.json), changeable
  *   fake.pageMax                 // the largest page the fake gives (TIDAL caps limit too)
@@ -276,11 +278,18 @@ function createFakeTidal(o) {
         }
         return apiError(res, 404, 2001, 'The resource could not be found');
     }
+    /** TIDAL's word for a playlist in the account's list: fake.data.listedAs[uuid], else created for the first and the user's own */
+    function listedAs(pl) {
+        const d = fake.data, as = d.listedAs || {};
+        if (as.hasOwnProperty(pl.uuid)) return as[pl.uuid];
+        return pl === d.playlists[0] || (pl.creator && pl.creator.id === d.userId) ? 'USER_CREATED' : 'USER_FAVORITE';
+    }
+    const created = (pl) => listedAs(pl) === 'USER_CREATED';
     /** a playlist's items added (playlist.py UserPlaylist.add) */
     function addItems(req, res, uuid, form) {
         const d = fake.data, pl = d.playlists.filter((x) => x.uuid === uuid)[0], ids = idList(form.trackIds).map(Number);
         if (!pl) return apiError(res, 404, 2001, 'Playlist could not be found');
-        if (d.playlists.indexOf(pl) > 0 && !(pl.creator && pl.creator.id === d.userId)) return apiError(res, 403, 2001, 'Not your playlist');
+        if (!created(pl)) return apiError(res, 403, 2001, 'Not your playlist');
         if (req.headers['if-none-match'] !== fake.etagOf(uuid)) return apiError(res, 412, 7002, 'Precondition failed');
         const mixed = (d.playlistItems || {})[uuid], list = mixed || d.playlistTracks[uuid] || (d.playlistTracks[uuid] = []);
         const has = (id) => list.some((x) => (mixed ? x.type === 'track' && x.id === id : x === id));
@@ -318,9 +327,9 @@ function createFakeTidal(o) {
             if (mm[2] === 'favorites/albums') return favList('albums', d.favoriteAlbums.map(albumById).filter(Boolean).map((a) => ({ created: '2024-01-01T00:00:00.000+0000', item: a })));
             if (mm[2] === 'playlistsAndFavoritePlaylists') {
                 return paged(res, Object.assign({}, q, { limit: Math.min(50, Number(q.limit) || 0) }),
-                    d.playlists.map((pl, i) => ({ type: i === 0 ? 'USER_CREATED' : 'USER_FAVORITE', created: '2024-01-01T00:00:00.000+0000', playlist: pl })));
+                    d.playlists.map((pl) => ({ type: listedAs(pl), created: '2024-01-01T00:00:00.000+0000', playlist: pl })));
             }
-            if (mm[2] === 'playlists') return paged(res, q, d.playlists.filter((pl) => pl.creator && pl.creator.id === d.userId));
+            if (mm[2] === 'playlists') return paged(res, q, d.playlists.filter((pl) => created(pl) && (d.playlists[0] !== pl || (pl.creator && pl.creator.id === d.userId))));
             return apiError(res, 404, 2001, 'not found');
         }
         if ((mm = /^playlists\/([^/]+)$/.exec(p)) && req.method === 'GET') {
@@ -499,6 +508,7 @@ function createFakeTidal(o) {
             const f = fake.faults[i];
             const pathOk = f.path === undefined || (typeof f.path === 'string' ? p === f.path : f.path.test(p));
             if (!pathOk || (f.method && f.method !== req.method) || f.times <= 0) continue;
+            if (f.skip > 0) { f.skip--; continue; }
             f.times--;
             entry.fault = true;
             if (f.taken) serve(req, { writeHead: () => {}, write: () => {}, end: () => {} }, p, q, form);

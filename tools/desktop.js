@@ -125,12 +125,16 @@ function browseData(fake) {
     of('similarAlbums', albums);
 }
 
+/** the first playlist is the user's own: "Save to..." has one to offer */
+function ownPlaylist(fake) { fake.data.playlists[0].creator = { id: fake.data.userId }; }
+
 function fakeState(tmp, o, log) {
     const F = require(path.join(ROOT, 'tests', 'fakes', 'fake_tidal.js'));
     const media = o.media === false ? null : require('./desktop_media').make(path.join(BUILD, 'media'), { log: log });
     return F.createFakeTidal({ dns: true, loginInterval: 1 }).then((fake) => {
         longList(fake);
         browseData(fake);
+        ownPlaylist(fake);
         if (media) require('./desktop_media').give(fake, media);
         else fake.data.tracks.forEach((t) => { if (t && t.id) fake.files[t.id + '.m4a'] = Buffer.alloc(4096, 1); });
         const stateDir = path.join(tmp, 'state'), leasePath = path.join(tmp, 'lease.json');

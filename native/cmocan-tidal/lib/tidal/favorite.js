@@ -10,8 +10,9 @@
  *       off: DELETE users/<uid>/favorites/tracks/<id> (<kind>s/<id>); a 404 there: it was not one (false, fine)
  *       playlist: PUT v2 my-collection/playlists/folders/add-favorites?folderId=root&uuids=<uuid>, and out:
  *            .../folders/remove?trns=trn:playlist:<uuid>. THAT CALL ALSO DELETES THE USER'S OWN PLAYLISTS AND FOLDERS: the
- *            playlist is read first, and nothing is sent unless TIDAL names somebody else as its creator (playlist.js
- *            ownOf false); own, not known, no such playlist (a folder's id): not-available
+ *            playlist and then the account's whole listing of playlists are read first, never from what is kept, and nothing is
+ *            sent unless both say that it is somebody else's (playlist.js ownOf false; listed as USER_FAVORITE). Own, not known,
+ *            not in the listing, a listing that ends early, no such playlist (a folder's id): not-available
  *       mix: PUT v2 favorites/mixes/add | remove?mixIds=<id>&onArtifactNotFound=FAIL; a 404 on remove: it was not one
  *       TIDAL refusing the write (401 after the one refresh and retry, 403 that is not the abuse one): not-available
  *       (the device login may not be allowed to write; checked in the car). A POST 404: not-found (no such item).
@@ -29,6 +30,7 @@ const PL = require('./playlist');
 
 const KEEP_MS = 5 * 60000;
 const PAGE = 100;
+const LIST_PAGE = 50; // TIDAL's most for the account's playlists
 const MAX_IDS = 2000;
 const MIX_ID = /^[0-9A-Za-z_-]{1,64}$/;
 const KINDS = {
@@ -52,12 +54,29 @@ function createFavorite(ctx, api, playlists) {
 
     const FOLDERS = 'my-collection/playlists/folders/';
     const put = (path, params) => api.write('PUT', path, null, { v2: true, params: params });
+    /** what the account's listing calls a playlist (the wrapper's type, null: none), read now to its end; all of them */
+    function listedAs(uuid) {
+        const found = [], uid = ctx.session.userId;
+        const step = (offset) => api.get('users/' + uid + '/playlistsAndFavoritePlaylists', { offset: offset, limit: LIST_PAGE }).then((json) => {
+            const items = isObj(json) && Array.isArray(json.items) ? json.items : [], total = isObj(json) ? json.totalNumberOfItems : null, next = offset + items.length;
+            items.forEach((w) => { if (isObj(w) && isObj(w.playlist) && w.playlist.uuid === uuid) found.push(typeof w.type === 'string' ? w.type : null); });
+            if (typeof total !== 'number' || (next < total && (!items.length || next >= MAX_IDS))) throw E.tidalError('not-available', 'not taken out: the account\'s playlists could not be read to the end');
+            return next < total ? step(next) : found;
+        });
+        return step(0);
+    }
     /** a saved playlist taken out, only when it is certainly somebody else's (see above) */
     function removePlaylist(uuid) {
-        const no = (why) => E.tidalError('not-available', 'not taken out: ' + why);
+        const no = (why) => E.tidalError('not-available', 'not taken out: ' + why), uid = ctx.session.userId;
         return playlists.fetchPlaylist(uuid).then((p) => {
             if (p.own !== false) throw no(p.own ? 'the account\'s own playlist' : 'TIDAL does not say whose playlist it is');
-        }, (e) => { throw e.status === 404 ? no('no such playlist') : e; }).then(() => put(FOLDERS + 'remove', { trns: 'trn:playlist:' + uuid }));
+            if (!ctx.session || ctx.session.userId !== uid) throw no('another login');
+            return listedAs(uuid).then((types) => {
+                if (!ctx.session || ctx.session.userId !== uid) throw no('another login');
+                if (!types.length) throw no('not among the account\'s playlists');
+                types.forEach((type) => { if (PL.ownOf(p.json, uid, type) !== false) throw no('listed as ' + type); });
+            });
+        }).catch((e) => { throw e.status === 404 ? no('no such playlist or listing') : e; }).then(() => put(FOLDERS + 'remove', { trns: 'trn:playlist:' + uuid }));
     }
     const WRITE = {
         playlist: (id, on) => (on ? put(FOLDERS + 'add-favorites', { folderId: 'root', uuids: id }) : removePlaylist(id)),
@@ -90,7 +109,7 @@ function createFavorite(ctx, api, playlists) {
 
     // (the user's own playlists are in that list too: not saved ones)
     const READ = {
-        playlist: { path: () => 'users/' + ctx.session.userId + '/playlistsAndFavoritePlaylists', page: 50, idOf: (w) => (isObj(w.playlist) && w.type !== 'USER_CREATED' && PL.ownOf(w.playlist, ctx.session && ctx.session.userId, w.type) !== true ? w.playlist.uuid : null) },
+        playlist: { path: () => 'users/' + ctx.session.userId + '/playlistsAndFavoritePlaylists', page: LIST_PAGE, idOf: (w) => (isObj(w.playlist) && w.type !== 'USER_CREATED' && PL.ownOf(w.playlist, ctx.session && ctx.session.userId, w.type) !== true ? w.playlist.uuid : null) },
         mix: { path: () => 'favorites/mixes', v2: true, page: 50, idOf: (w) => w.id },
     };
     /** every favourite's id of a kind, read page by page */

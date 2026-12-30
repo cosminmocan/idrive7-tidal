@@ -114,6 +114,24 @@ test('the answer: a note on whatever screen is on; no answer is not called a fai
     assert.strictEqual(done({ ok: false, error: 'login-expired' }).screen, 'LOGIN');
 });
 
+test('a save answered while another choice is open: that choice stays as it is, its cursor on the same playlist; the lists under it load again', () => {
+    const under = evs(M.initial(), START.concat([{ type: 'open-list', key: 'playlists', title: 'P', kind: 'playlists', source: { cmd: 'playlists', params: {} } }, { type: 'list-loaded', key: 'playlists', offset: 0, total: 1, items: [PLAYLIST] }, LIST,
+        { type: 'list-loaded', key: 'album:1', offset: 0, total: 20, items: rows(20) }]));
+    const open = M.reduce(under, L.saveActs(under, 7)[0]), many = [];
+    for (let i = 0; i < 60; i++) many.push(Object.assign({}, PLAYLIST, { uuid: '36ea71a8-445e-41a4-82ab-0000000000' + (10 + i), title: 'P' + i }));
+    const part = (offset, items) => ({ type: 'list-loaded', key: 'save:107', params: { own: true }, offset: offset, total: 60, items: items });
+    // on the last row, past the first part of the list
+    const s = evs(open, [part(0, many.slice(0, 50)), part(50, many.slice(50)), { type: 'cursor', sel: 60, top: 55 }]);
+    [{ type: 'playlist-added', uuid: many[0].uuid, title: 'P0', answer: { ok: true, added: true } }, { type: 'playlist-added', uuid: many[0].uuid, title: 'P0', answer: { ok: false, error: 'timeout' } },
+        { type: 'favorite-done', say: true, params: { kind: 'playlist', itemId: SAVED.uuid, on: false }, answer: { ok: true, favorite: false } }].forEach((ev) => {
+        const n = M.reduce(s, ev), f = M.top(n);
+        assert.ok(n.message);
+        assert.strictEqual(f, M.top(s), 'not touched: ' + ev.type);
+        assert.strictEqual(n.stack[0].loading, true);
+        assert.strictEqual(L.rowActs(n, f.sel)[1].uuid, many[59].uuid);
+    });
+});
+
 test('favourites on a playlist: only when it is certainly somebody else\'s; on every mix; the requests are the contract\'s, the list loads again', () => {
     const of = (kind, items) => evs(M.initial(), START.concat([{ type: 'open-list', key: kind, title: kind, kind: kind, source: { cmd: kind, params: {} } }, { type: 'list-loaded', key: kind, offset: 0, total: items.length, items: items }]));
     const p = of('playlists', [PLAYLIST, SAVED, Object.assign({}, SAVED, { own: undefined })]);

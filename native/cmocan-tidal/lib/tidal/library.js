@@ -16,7 +16,8 @@
  * A list is fetched in pages of at most pageSize until `limit` items, the end of the list, or MAX_PAGES requests.
  * The mixes and a mix's tracks come whole in one page (TIDAL's /pages): the module pages them itself, with total.
  * Contract 7: a playlist says whether it is the account's own (`own`, playlist.js; absent when TIDAL does not say), and the
- * saved mixes (v2 favorites/mixes) come after the daily ones; when TIDAL does not give those, the daily ones alone.
+ * saved mixes (v2 favorites/mixes) come after the daily ones; when TIDAL refuses those, the daily ones alone; when they are
+ * not there within SAVED_MIXES_MS (all their pages), or fail, the same with `partial: true`: worth asking again.
  * An item that cannot be read is dropped; a track that cannot be streamed is kept with streamReady false.
  */
 const E = require('./errors');
@@ -25,6 +26,7 @@ const { ownOf } = require('./playlist');
 const MAX_PAGES = 10;
 const MAX_LIMIT = 100;
 const MAX_SAVED_MIXES = 500;
+const SAVED_MIXES_MS = 4000;  // the app waits 15 s for the whole answer: the daily ones must not be lost to these
 const PLAYLISTS_PAGE = 50; // tidalapi: playlistsAndFavoritePlaylists "is limited to 50 by TIDAL"
 const UUID = /^[0-9A-Za-z-]{1,64}$/;
 const MIX_ID = /^[0-9A-Za-z_-]{1,64}$/;
@@ -217,7 +219,7 @@ function createLibrary(ctx, api, o) {
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
         if (own) return needLogin() || paged(me() + 'playlists', {}, pg, plain, (p) => owned(p, 'USER_CREATED'), PLAYLISTS_PAGE);
-        return needLogin() || paged(me() + 'playlistsAndFavoritePlaylists', {}, pg, plain, (w) => (isObj(w) ? owned(w.playlist, w.type) : null), PLAYLISTS_PAGE);
+        return needLogin() || paged(me() + 'playlistsAndFavoritePlaylists', {}, pg, plain, (w) => (isObj(w) ? owned(w.playlist, w.type || null) : null), PLAYLISTS_PAGE);
     }
 
     function playlistTracks(uuid, offset, limit) {
@@ -244,7 +246,14 @@ function createLibrary(ctx, api, o) {
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
         if (!ctx.session) return needLogin();
-        const saved = paged('favorites/mixes', {}, { offset: 0, limit: MAX_SAVED_MIXES }, plain, mix, undefined, true).then((r) => r.items, (e) => {
+        let partial = false, timer = null;
+        const late = new Promise((resolve, reject) => { timer = setTimeout(() => { partial = true; reject(new Error('no answer within ' + SAVED_MIXES_MS + ' ms')); }, SAVED_MIXES_MS); });
+        // (given up: no further page is asked)
+        const pages = paged('favorites/mixes', {}, { offset: 0, limit: MAX_SAVED_MIXES }, (json) => (partial ? {} : plain(json)), mix, undefined, true);
+        const saved = Promise.race([pages, late]).then((r) => { clearTimeout(timer); return r.items; }, (e) => {
+            clearTimeout(timer);
+            // a refusal is TIDAL's answer; anything else may be different the next time
+            if ([401, 403, 404].indexOf(e.status) < 0 || e.code === 'rate-limited') partial = true;
             ctx.log('tidal: saved mixes not read: ' + e.message);
             return [];
         });
@@ -255,7 +264,8 @@ function createLibrary(ctx, api, o) {
             });
             const daily = {};
             items.forEach((m) => { daily[m.id] = true; });
-            return slice(items.concat(r[1].filter((m) => !daily[m.id])), pg);
+            const out = slice(items.concat(r[1].filter((m) => !daily[m.id])), pg);
+            return partial ? Object.assign(out, { partial: true }) : out;
         });
     }
 
