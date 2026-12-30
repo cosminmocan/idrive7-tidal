@@ -152,7 +152,7 @@ function cases() {
         ['login-pending-restart', [status({ login: 'login-pending', loginPending: { url: 'https://link.tidal.com/KLMNO', userCode: 'KLMNO', expiresAt: NOW + 150000 } })], {}],
         ['login-failed', [status({ login: 'logged-out' }), { type: 'login-requested' }, { type: 'login-failed', code: 'tidal-error' }], {}],
         ['library', [status()], {}],
-        ['library-playing', [status({ player: player('playing') }), { type: 'cursor', sel: 8, top: 3 }], {}],
+        ['library-playing', [status({ player: player('playing') }), { type: 'cursor', sel: 9, top: 4 }], {}],
         ['library-offline', [status({ online: false }), { type: 'open-library' }], {}],
         ['list-loading', [status(), { type: 'open-list', key: 'playlists', title: 'Playlists', kind: 'playlists', source: { cmd: 'playlists', params: {} } }], {}],
         ['list-empty', list('tracks', [], { title: 'Favourite tracks' }), {}],

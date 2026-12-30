@@ -71,7 +71,7 @@ test('turn: moves inside the list and stops at both ends; it never leaves into t
     let l = walk(loggedIn(), [{ knob: -3 }]);
     assert.deepStrictEqual([at(l), sel(l)], ['page', 0]);
     l = walk(l, [{ knob: 50 }]);
-    assert.deepStrictEqual([at(l), sel(l)], ['page', 7], 'Moods & genres is the last row while nothing plays');
+    assert.deepStrictEqual([at(l), sel(l)], ['page', 8], 'Available offline is the last row while nothing plays');
 });
 
 test('turn: a track that cannot be played is skipped', () => {
@@ -195,7 +195,7 @@ test('message pages (an error, no internet, the login, nothing playing): the kno
     assert.strictEqual(o.screen, 'OFFLINE');
     assert.deepStrictEqual(go(o, { press: true }).acts, [{ type: 'retry' }], 'first: try again');
     o = walk(o, [{ knob: 5 }]);
-    assert.strictEqual(o.focus.row, 1, 'stops at the last choice');
+    assert.strictEqual(o.focus.row, 2, 'stops at the last choice');
     assert.strictEqual(go(o, { press: true }).s.screen, 'LIBRARY', 'the library, lists from before');
     let l = M.reduce(M.initial(), { type: 'status', state: Object.assign(defaultState(), { login: 'logged-out', loginError: 'login-denied' }) });
     assert.deepStrictEqual(go(l, { press: true }).acts, [{ type: 'login-new' }]);

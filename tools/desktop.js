@@ -200,6 +200,8 @@ async function startDesktop(config) {
     try {
         const st = o.real ? realState(o.realDir) : await fakeState(tmp, o, o.print);
         h.fake = st.fake;
+        h.leasePath = st.leasePath;
+        h.stateDir = st.stateDir;
         logFd = fs.openSync(st.logFile, 'w', 0o600);
         h.logFile = st.logFile;
 
@@ -230,6 +232,8 @@ async function startDesktop(config) {
             log: (l) => { if (logFd >= 0) fs.writeSync(logFd, new Date().toISOString() + ' ' + l + '\n'); },
             exit: (code) => { if (!stopping) o.onExit('the service ended (' + code + ')'); },
             storageProbe: () => {},
+            // (the fake TIDAL's folder is in the temp folder, often memory: there the kept songs are told of a roomy disk)
+            savedSpace: o.real ? undefined : () => Promise.resolve({ kind: 'flash', avail: 8 * 1024 * 1024 * 1024 }),
             createTidal: (x) => require(path.join(SVC, 'lib', 'tidal.js')).createTidal(Object.assign({}, x, st.baseUrls ? { baseUrls: st.baseUrls } : {})),
             playerBin: found.player || process.execPath, playerArgs: found.player ? [] : [FAKE_PLAYER],
             videoBin: found.video || process.execPath, videoArgs: found.video ? [] : [FAKE_PLAYER],

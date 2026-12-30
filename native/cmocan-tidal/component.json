@@ -22,6 +22,8 @@
     { "path": "client.js", "from": "client.js", "mode": "0644" },
     { "path": "player.js", "from": "player.js", "mode": "0644" },
     { "path": "playback.js", "from": "playback.js", "mode": "0644" },
+    { "path": "trackdata.js", "from": "trackdata.js", "mode": "0644" },
+    { "path": "saved.js", "from": "saved.js", "mode": "0644" },
     { "path": "queueitems.js", "from": "queueitems.js", "mode": "0644" },
     { "path": "radio.js", "from": "radio.js", "mode": "0644" },
     { "path": "state.js", "from": "state.js", "mode": "0644" },

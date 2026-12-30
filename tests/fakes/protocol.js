@@ -12,7 +12,7 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     // contract 6
     'playLast',
     // contract 7
-    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse', 'folders', 'folder'];
+    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse', 'folders', 'folder', 'saved'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
@@ -76,6 +76,7 @@ function track(errs, t) {
     nullable(errs, t, 'coverId', () => str(errs, t, 'coverId'));
     int(errs, t, 'duration', 0); bool(errs, t, 'streamReady'); bool(errs, t, 'explicit');
     int(errs, t, 'artistId', 1, undefined, true);   // contract 6: the first artist's id
+    bool(errs, t, 'saved', true);                   // contract 8: kept in the car
 }
 function album(errs, a) {
     int(errs, a, 'id', 1); nestr(errs, a, 'title');
@@ -118,7 +119,7 @@ const REQUEST_PARAMS = {
             if (r.kinds !== undefined) need(e, Array.isArray(r.kinds) && r.kinds.length === r.tracks.length && r.kinds.every((k) => ITEM_KINDS.indexOf(k) >= 0), 'kinds must name track or video for every id in tracks');
         }
     },
-    prefs: (e, r) => { oneOf(e, r, 'quality', QUALITIES, true); oneOf(e, r, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, r, 'normalize', true); },
+    prefs: (e, r) => { oneOf(e, r, 'quality', QUALITIES, true); oneOf(e, r, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, r, 'normalize', true); bool(e, r, 'keepSongs', true); },
     // contract 5
     // (contract 6: without `on` it only reads)
     favorite: (e, r) => { 
@@ -139,6 +140,7 @@ const REQUEST_PARAMS = {
     artistVideos: (e, r) => { int(e, r, 'artistId', 1); paging(e, r); },
     similar: (e, r) => { oneOf(e, r, 'kind', ['album', 'artist']); int(e, r, 'itemId', 1); paging(e, r); },
     folders: (e, r) => paging(e, r),
+    saved: (e, r) => paging(e, r),
     folder: (e, r) => { if (nestr(e, r, 'folderId')) need(e, MIX_ID.test(r.folderId), 'folderId must be an id'); paging(e, r); },
     browse: (e, r) => { if (r.page !== undefined) need(e, PAGE_ID.test(r.page), 'page must be an id from an answer to browse'); paging(e, r); },
     seek: (e, r) => { num(e, r, 'position', 0); },
@@ -197,9 +199,9 @@ function status(errs, s) {
     if (s.cache !== undefined) cache(errs, s.cache);
     nestr(errs, s, 'version');
 }
-/** prefs as status and the prefs answer give them; normalize (contract 5) optional: a service before it has none */
-function prefsOut(errs, p) { oneOf(errs, p, 'quality', QUALITIES); oneOf(errs, p, 'videoHeight', VIDEO_HEIGHTS, true); bool(errs, p, 'normalize', true); }
-/** status.cache (contract 5, for C1; not yet filled by any service) */
+/** prefs as status and the prefs answer give them; normalize (contract 5) and keepSongs (contract 8) optional: a service before them has none */
+function prefsOut(errs, p) { oneOf(errs, p, 'quality', QUALITIES); oneOf(errs, p, 'videoHeight', VIDEO_HEIGHTS, true); bool(errs, p, 'normalize', true); bool(errs, p, 'keepSongs', true); }
+/** status.cache (contract 5; filled since contract 8) */
 function cache(errs, c) {
     if (!need(errs, isObj(c), 'cache must be an object')) return;
     list(errs, c, 'ahead', (e, x) => { int(e, x, 'id', 1); oneOf(e, x, 'kind', ITEM_KINDS); int(e, x, 'bytes', 0); bool(e, x, 'complete'); });
@@ -234,6 +236,7 @@ const ANSWER_FIELDS = {
     artistVideos: listAnswer((e, v) => { need(e, v.kind === 'video', 'kind must be video'); track(e, v); }),
     similar: listAnswer((e, v) => (v.name !== undefined ? artist(e, v) : album(e, v))),
     folders: listAnswer(folder),
+    saved: listAnswer(track),
     folder: listAnswer(playlist),
     browse: (e, a) => { if (oneOf(e, a, 'kind', PAGE_KINDS)) listAnswer({ pages: page, tracks: track, albums: album, artists: artist, playlists: playlist, mixes: mix }[a.kind])(e, a); bool(e, a, 'partial', true); },
     cover: (e, a) => { oneOf(e, a, 'mime', ['image/jpeg']); if (nestr(e, a, 'data')) need(e, /^[A-Za-z0-9+/]+=*$/.test(a.data), 'data must be base64'); },
@@ -311,7 +314,7 @@ const STATE_FIELDS = {
     },
     // videoHeight: optional (a file written before videos has none: 720 then)
     // normalize, shuffle, repeat (contract 5): optional (absent: off, off, off)
-    prefs: (e, s) => { oneOf(e, s, 'quality', QUALITIES); oneOf(e, s, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, s, 'normalize', true); bool(e, s, 'shuffle', true); oneOf(e, s, 'repeat', REPEAT_MODES, true); },
+    prefs: (e, s) => { oneOf(e, s, 'quality', QUALITIES); oneOf(e, s, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, s, 'normalize', true); bool(e, s, 'keepSongs', true); bool(e, s, 'shuffle', true); oneOf(e, s, 'repeat', REPEAT_MODES, true); },
     queue: (e, s) => {
         need(e, Array.isArray(s.tracks) && s.tracks.every((t) => isInt(t) && t > 0), 'tracks must be a list of track ids');
         int(e, s, 'index', -1, Array.isArray(s.tracks) ? s.tracks.length - 1 : undefined); num(e, s, 'position', 0);

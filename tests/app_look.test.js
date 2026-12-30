@@ -167,8 +167,8 @@ test('My music: icons, six rows at once, Videos under them; "Now playing" the la
     const none = drawn(loggedIn()).cv;
     ['My music', 'Favourite tracks', 'Favourite albums', 'Favourite artists', 'Playlists', 'Mixes', 'Search'].forEach((x) => assert.ok(textAt(none, x), x));
     assert.ok(!none.has('Now playing'));
-    assert.ok(!none.has('Videos') && !none.has('Moods & genres'), 'the seventh and eighth row: under them');
-    const on = drawn(M.reduce(loggedIn({}), { type: 'cursor', sel: 8, top: 3 })).cv;
+    assert.ok(!none.has('Videos') && !none.has('Moods & genres') && !none.has('Available offline'), 'the seventh to the ninth row: under them');
+    const on = drawn(M.reduce(loggedIn({}), { type: 'cursor', sel: 9, top: 4 })).cv;
     const np = textAt(on, 'Now playing');
     assert.ok(np && rowOf(np.y) === 5, on.all());
     assert.ok(on.has('One More Time  ·  Daft Punk'), on.all());
@@ -212,9 +212,9 @@ test('search: what was typed over a keyboard on the left; the kinds and the resu
 
 test('message pages: a headline, a sentence, the choices as rows with the first highlighted (no internet, an error, no service)', () => {
     const o = drawn(M.reduce(loggedIn(), status(null, { online: false })));
-    ['No internet', 'Try again', 'Open the library (lists from before)'].forEach((x) => assert.ok(textAt(o.cv, x), x + '\n' + o.cv.all()));
+    ['No internet', 'Try again', 'Available offline', 'Open the library (lists from before)'].forEach((x) => assert.ok(textAt(o.cv, x), x + '\n' + o.cv.all()));
     assert.strictEqual(textAt(o.cv, 'No internet').size, 50);
-    assert.deepStrictEqual(o.info.hits.filter((h) => h.act).map((h) => h.act.type), ['retry', 'open-library']);
+    assert.deepStrictEqual(o.info.hits.filter((h) => h.act).map((h) => h.act.type), ['retry', 'open-list', 'open-library']);
     assert.strictEqual(o.info.focus.key, 'choice:0');
     const e = drawn(M.reduce(loggedIn(), { type: 'error', code: 'rate-limited' }));
     assert.ok(e.cv.has(/Busy/) && e.cv.has('Back'), e.cv.all());
