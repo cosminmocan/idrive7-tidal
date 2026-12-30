@@ -65,4 +65,7 @@ function give(fake, m) {
     ids.filter((id, i) => id && ids.indexOf(id) === i).forEach((id, i) => { fake.covers[id] = m.covers[i % m.covers.length]; });
 }
 
-module.exports = { make: make, give: give };
+/** the frequencies (Hz) a track of the catalogue sounds with */
+function chordOf(fake, id) { return CHORDS[fake.data.tracks.findIndex((t) => t && t.id === id) % CHORDS.length]; }
+
+module.exports = { make: make, give: give, chordOf: chordOf };

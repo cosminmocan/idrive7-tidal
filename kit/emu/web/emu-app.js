@@ -16,11 +16,12 @@ const stage = $('#stage');
 // WebGL context was lost, or when the shared glyph atlases are full (reset() keeps them, as the car's daemon does).
 let gfx = null, gfxErr = null, gfxMod = null, gfxApp = null, gfxGen = 0, errSeen = 0;
 let pending = null;         // bytes that come while a new renderer is being made wait for it
+let inbox = [];             // the app's messages since the last repaint (flush)
 let awaitReset = false;     // a replay was asked for: bytes before its 'reset' are dropped
 const gfxLog = (l) => (s) => addLog([[l, 'renderer: ' + s]]);
 async function newGfx(app, replayAfter) {
   const gen = ++gfxGen;
-  gfxApp = app; errSeen = 0;
+  gfxApp = app; errSeen = 0; inbox = [];
   if (gfx) { try { gfx.destroy(); } catch (e) { /* lost already */ } gfx = null; }
   pending = [];
   const c = el('canvas', { id: 'screen', width: W, height: H });
@@ -41,7 +42,7 @@ let ws = null;
 const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
 const S = { app: null, spec: null, values: {}, stack: [], closed: false, status: 'connecting', conn: { on: false }, focus: null, sig: null };
 // what arrived from the app (for the stats and "renderer not built")
-const rx = { frames: 0, msgs: 0, bytes: 0, types: {}, sawFrame: false, feedErr: null };
+const rx = { frames: 0, drawn: 0, msgs: 0, bytes: 0, types: {}, sawFrame: false, feedErr: null };
 const NAMES = { 1: 'HELLO', 2: 'PLACE', 3: 'SHOW', 4: 'ATLAS', 5: 'RAMP', 6: 'LAYER', 7: 'FRAME', 8: 'DROP_LAYER', 9: 'IMAGE/CLAIM', 10: 'GRAB/IMAGE', 11: 'DROP_IMAGE', 12: 'FPS', 13: 'VIDEO', 14: 'DROP_VIDEO',
   0x4d520001: 'X_MODE', 0x4d520002: 'X_GRAB', 0x4d520003: 'X_PIXMAP', 0x4d520004: 'X_PIXELS', 0x4d520005: 'X_PALETTE' };
 
@@ -70,9 +71,48 @@ function onBinary(u8) {
   }
   rx.bytes += u8.length;
   if (!gfx) return;
+  inbox.push(u8);
+  if (show) inboxShow = true;
+  if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_MS);
+}
+
+/**
+ * What came since the last repaint, in one feed at the next one (raf): every message is applied in its order, and only
+ * the newest FRAME is drawn. Drawing each on arrival never catches up where a draw takes longer than the app's next
+ * frame (WebGL without a graphics card): the draws queue up and the page hardly repaints. A page that does not repaint
+ * (hidden) takes them twice a second, without the frames a newer one follows (a FRAME carries nothing but the drawing).
+ */
+const FLUSH_MS = 500;
+let flushTimer = null, inboxShow = false;
+function newestFrame(list) {
+  const out = [];
+  let seen = false, n = 0;
+  for (let k = list.length - 1; k >= 0; k--) {
+    const u8 = list[k], dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), part = [];
+    for (let o = 0; o + 8 <= u8.length;) {
+      const end = o + 8 + dv.getUint32(o + 4, true);
+      part.push([o, end, dv.getUint32(o, true) === 7]);
+      o = end;
+    }
+    for (let i = part.length - 1; i >= 0; i--) {
+      const [a, b, frame] = part[i];
+      if (frame) { if (seen) continue; seen = true; }
+      out.push(u8.subarray(a, b)); n += b - a;
+    }
+  }
+  const all = new Uint8Array(n);
+  let o = 0;
+  for (let i = out.length - 1; i >= 0; i--) { all.set(out[i], o); o += out[i].length; }
+  return all;
+}
+function flush() {
+  clearTimeout(flushTimer); flushTimer = null;
+  if (!inbox.length || !gfx) return;
+  const u8 = newestFrame(inbox), show = inboxShow;
+  inbox = []; inboxShow = false;
   let r = 0;
   try { r = gfx.feed(u8); } catch (e) { r = -1; rx.feedErr = e; }
-  if (r === 1) { const ms = gfx.stats().lastMs; draws.n++; draws.sum += ms; if (ms > draws.max) draws.max = ms; }
+  if (r === 1) { rx.drawn++; const ms = gfx.stats().lastMs; draws.n++; draws.sum += ms; if (ms > draws.max) draws.max = ms; }
   if (r < 0 && gfx.stats().lost) return;      // (onLost makes a new renderer)
   // a malformed message: the car's daemon ends the connection ("bad message"); the app reconnects
   if (r < 0 && !rx.dropped) {
@@ -99,7 +139,7 @@ function onText(m) {
   case 'settings': S.values = m.values; syncSettings(); break;
   case 'status': setStatus(m.s, m.text); break;
   case 'reset':
-    awaitReset = false; rx.feedErr = null; rx.dropped = false; rx.types = {};
+    inbox = []; awaitReset = false; rx.feedErr = null; rx.dropped = false; rx.types = {};
     if (!gfxMod) break;
     if (!gfx || (gfxApp !== null && m.app !== gfxApp) || gfx.stats().atlasFull) newGfx(m.app);
     else { gfxApp = m.app; errSeen = 0; gfx.reset(); }
@@ -120,10 +160,11 @@ function onText(m) {
 /* ---------------- frames: tick after each drawn one, stats ---------------- */
 // every figure in the panel is this page's, over one window (about a second): frames shown, what came in, the draws
 let shown = 0, lastStat = performance.now(), rx0 = { frames: 0, msgs: 0, bytes: 0 };
-// each draw (gfx.feed draws on arrival, between two refreshes too): the CPU time of its draw calls, not the GPU's
+// each draw (gfx.feed, once a refresh): the CPU time of its draw calls, not the GPU's
 const draws = { n: 0, sum: 0, max: 0 };
 function raf(now) {
-  // the frames received were drawn on arrival (gfx.feed); this refresh shows them: the app may send the next
+  // the newest frame received is drawn now and shown by this refresh: the app may send the next
+  flush();
   if (rx.sawFrame) { rx.sawFrame = false; shown++; send({ t: 'tick' }); }
   if (now - lastStat >= 1000) {
     let st = null;
@@ -294,6 +335,7 @@ async function screenshot() {
   g.drawImage(img, 0, 0, W, H);
   // the app, as the renderer shows it (not while the HMI's app picker has the screen)
   if (gfx && getComputedStyle(canvas).visibility !== 'hidden') {
+    flush();
     const px = gfx.readPixels(), layer = el('canvas', { width: W, height: H });
     layer.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer, px.byteOffset, px.length), W, H), 0, 0);
     g.drawImage(layer, 0, 0);
@@ -550,6 +592,6 @@ buildSignals();
 layout();
 connect();
 // for a script (tools/desktop-drive.js): is the app shown, and how many frames came from it
-window.emu = { state: () => ({ status: S.status, app: S.app, stack: S.stack, closed: S.closed, shown: !!S.conn.shown, grab: !!S.conn.grab, overlay: !$('#overlay').hidden, frames: rx.frames, renderer: !!gfx }) };
+window.emu = { state: () => ({ status: S.status, app: S.app, stack: S.stack, closed: S.closed, shown: !!S.conn.shown, grab: !!S.conn.grab, overlay: !$('#overlay').hidden, frames: rx.frames, drawn: rx.drawn, renderer: !!gfx }) };
 requestAnimationFrame(raf);
 stage.focus();
