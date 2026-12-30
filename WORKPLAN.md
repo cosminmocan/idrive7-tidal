@@ -599,7 +599,8 @@ buttons as a mock picture (docs/ui-mock) for the owner to see: favourite, shuffl
   may write, and its memory limit: it reaches the owner's next QR log and decides C1's design.
 
 **Wave B:**
-- **C1 Cache and look-ahead.** Two parts. (1) Look-ahead, in RAM: while a track plays, the next two are fetched
+- **C1 Cache and look-ahead.** (Built 2026-12-30, contract 8, but for the videos: `native/cmocan-tidal/README.md`; 1 GB always
+  stays free; the car's free storage is still to be seen in a log.) Two parts. (1) Look-ahead, in RAM: while a track plays, the next two are fetched
   whole (about 10 MB each at AAC 320), so next starts at once and a tunnel does not stop the music; for a video,
   the next video's first segments only. (2) The kept cache, on flash, if C0 shows a place for it: played tracks
   stay, least recently played out first, under a cap (proposed 2 GB, a setting); favourites can be played from

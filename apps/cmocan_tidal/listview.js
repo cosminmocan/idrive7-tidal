@@ -52,7 +52,7 @@ const SO = require('./sort');
 const Y0 = 92, ROW_H = 70, VISIBLE = 6;
 const SEARCH_Y0 = 114, SEARCH_ROW_H = 78, SEARCH_VISIBLE = 5;
 const PAGED = { favorites: true, playlists: true, playlist: true, album: true, mixes: true, mix: true, search: true, artist: true,
-    artistAlbums: true, artistVideos: true, similar: true, browse: true, folders: true, folder: true };
+    artistAlbums: true, artistVideos: true, similar: true, browse: true, folders: true, folder: true, saved: true };
 const PAGE = 50, MAX_PLAY = 1000;
 const ON = ['playing', 'paused', 'buffering', 'loading'];
 
@@ -75,6 +75,8 @@ const LIBRARY = [
     { label: 'Videos', icon: 'film', act: { type: 'open-list', key: 'fav-videos', title: 'Videos', kind: 'tracks', source: { cmd: 'favorites', params: { kind: 'videos' } } } },
     // contract 7: TIDAL's own lists, page by page
     { label: 'Moods & genres', icon: 'grid', act: { type: 'open-list', key: 'browse', title: 'Moods & genres', kind: 'pages', source: { cmd: 'browse', params: {} } } },
+    // contract 8: the songs kept in the car, which play with no internet
+    { label: 'Available offline', icon: 'saved', act: { type: 'open-list', key: 'saved', title: 'Available offline', kind: 'tracks', source: { cmd: 'saved', params: {} } } },
 ];
 
 /** a list's or a queue's title: My music's own lists in the language in use, any other is TIDAL's */
@@ -238,7 +240,7 @@ function shuffleActs(s) {
     return M.canShuffle(s) ? [{ type: 'play-list', key: f.key, title: f.title, source: f.source, shuffle: true }] : [];
 }
 
-/** My music: eight rows, and "Now playing" as the last while a track is loaded (the others never move) */
+/** My music: nine rows, and "Now playing" as the last while a track is loaded (the others never move) */
 function libraryRows(s) {
     const r = LIBRARY.slice();
     const p = s.player;
@@ -271,6 +273,7 @@ function rows(s) {
             base.off = offItem(s, f, o);
             base.right = base.off ? I.t('Not available') : mmss(o.duration);
             base.video = isVideo(o);
+            base.saved = o.saved === true && !base.off;
             // (videos and tracks have separate ids at TIDAL: the kind must match too)
             base.playing = on != null && o.id === on && base.video === (s.player.track.kind === 'video');
         } else if (k === 'pages') {
@@ -358,7 +361,9 @@ function needMore(f) {
     return { key: f.key, cmd: f.source.cmd, params: params };
 }
 
-module.exports = { titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, lastActs: lastActs, albumActs: albumActs, artistActs: artistActs, albumsActs: albumsActs, similarActs: similarActs, saveActs: saveActs, openAlbumsOf: openAlbumsOf, openSinglesOf: openSinglesOf, openVideosOf: openVideosOf, openSimilar: openSimilar, favItem: favItem, isFavorite: isFavorite,
+const SAVED = LIBRARY[LIBRARY.length - 1].act;
+module.exports = {
+    SAVED: SAVED, titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, lastActs: lastActs, albumActs: albumActs, artistActs: artistActs, albumsActs: albumsActs, similarActs: similarActs, saveActs: saveActs, openAlbumsOf: openAlbumsOf, openSinglesOf: openSinglesOf, openVideosOf: openVideosOf, openSimilar: openSimilar, favItem: favItem, isFavorite: isFavorite,
     favoriteActs: favoriteActs, collectionActs: collectionActs, shuffleActs: shuffleActs, playAll: playAll, albumOf: albumOf, artistOf: artistOf, radioActs: radioActs, artistRadio: artistRadio, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
     playingId: playingId, joinArtists: joinArtists, kindOf: kindOf, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_ROW_H: SEARCH_ROW_H,
     SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, MAX_PLAY: MAX_PLAY, PAGED: PAGED, FOLDERS: FOLDERS };

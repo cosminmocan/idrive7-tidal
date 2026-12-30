@@ -60,7 +60,7 @@ function message(s) {
                 choices: [{ label: 'Try again', act: { type: 'retry' } }] };
         case 'OFFLINE': {
             const choices = [{ label: 'Try again', act: { type: 'retry' } }];
-            if (s.service.login === 'logged-in') choices.push({ label: 'Open the library (lists from before)', act: { type: 'open-library' } });
+            if (s.service.login === 'logged-in') choices.push({ label: 'Available offline', act: L.SAVED }, { label: 'Open the library (lists from before)', act: { type: 'open-library' } });
             return { icon: 'warn', title: 'No internet', lines: ['The car is not online right now. Lists you opened before still work.'], choices: choices };
         }
         case 'ERROR':

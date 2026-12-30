@@ -22,7 +22,7 @@
  *       forkClient, clientPath, clientEnv, restarts: { max, windowMs, delayMs }, spawn, playerBin, playerArgs,
  *       videoBin, videoArgs, videoName ('cmocan-tidal': the frame file /dev/shm/mgu-video-<name>), videoDecoder ('auto'),
  *       playerEnv (object, or (id, kind) -> object), audio, retryWaits, outageMs, segmentTries, cacheMs, watchMs, idleMs, tickMs,
- *       random (shuffle's random source, F2) });
+ *       random (shuffle's random source, F2), savedSpace (saved.js's space), aheadTracks, maxTrack, aheadBudget, localSkipMs (playback.js) });
  *   svc.listen(path | fd) -> Promise   svc.start()   svc.stop(code) -> Promise (children ended, then exit(code))
  *   svc.tick()   (the watch, every tickMs)   svc.status()   svc.netx
  *
@@ -41,6 +41,8 @@ const { startRadio } = require('./radio');
 const { createFavorite, validFavorite } = require('./favorite');
 const { UUID } = require('./lib/tidal/playlist');
 const gain = require('./gain');
+const { createSaved } = require('./saved');
+const storage = require('./storage_probe');
 
 const VERSION = '0.1.6';
 const MAX_LINE = 64 * 1024;
@@ -61,7 +63,9 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     'queue', 'jump', 'playNext', 'playLast', 'radio',
     'favorite', 'lyrics',
     // contract 7
-    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse', 'folders', 'folder'];
+    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse', 'folders', 'folder',
+    // contract 8
+    'saved'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -100,7 +104,7 @@ const PARAMS = {
         isInt(r.index) && r.index >= 0 && r.index < r.tracks.length &&
         (r.kinds === undefined || (Array.isArray(r.kinds) && r.kinds.length === r.tracks.length && r.kinds.every((k) => KINDS.indexOf(k) >= 0))),
     prefs: (r) => (r.quality === undefined || QUALITIES.indexOf(r.quality) >= 0) && (r.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(r.videoHeight) >= 0) &&
-        (r.normalize === undefined || typeof r.normalize === 'boolean'),
+        (r.normalize === undefined || typeof r.normalize === 'boolean') && (r.keepSongs === undefined || typeof r.keepSongs === 'boolean'),
     mode: (r) => (r.shuffle === undefined || typeof r.shuffle === 'boolean') && (r.repeat === undefined || REPEATS.indexOf(r.repeat) >= 0),
     // a track's, or (contract 7) an artist's: one of the two
     radio: (r) => (r.artistId === undefined ? isInt(r.trackId) && r.trackId >= 1 : r.trackId === undefined && isInt(r.artistId) && r.artistId >= 1),
@@ -117,6 +121,7 @@ const PARAMS = {
     artistVideos: (r) => isInt(r.artistId) && r.artistId >= 1 && paging(r),
     playlistAdd: (r) => typeof r.uuid === 'string' && UUID.test(r.uuid) && isInt(r.trackId) && r.trackId >= 1,
     folders: paging,
+    saved: paging,   // contract 8
     folder: (r) => typeof r.folderId === 'string' && ID_TEXT.test(r.folderId) && paging(r),
     browse: (r) => (r.page === undefined || (typeof r.page === 'string' && PAGE_ID.test(r.page))) && paging(r),
     similar: (r) => ['album', 'artist'].indexOf(r.kind) >= 0 && isInt(r.itemId) && r.itemId >= 1 && paging(r),
@@ -168,7 +173,7 @@ function createService(opts) {
     const videoHeight = () => (VIDEO_HEIGHTS.indexOf(prefs.videoHeight) >= 0 ? prefs.videoHeight : VIDEO_HEIGHT);
     // even volume (contract 5, F4): off unless prefs.json says on
     const normalize = () => prefs.normalize === true;
-    const prefsOut = () => ({ quality: prefs.quality, videoHeight: videoHeight(), normalize: normalize() });
+    const prefsOut = () => ({ quality: prefs.quality, videoHeight: videoHeight(), normalize: normalize(), keepSongs: prefs.keepSongs === true });
 
     /* ---------- the client (internet uid): every request goes through it; tests may give a netx instead ---------- */
     const link = o.netx ? null : createClientLink({ fork: o.forkClient, file: o.clientPath || path.join(__dirname, 'client.js'),
@@ -179,6 +184,17 @@ function createService(opts) {
     const createTidal = o.createTidal || require('./lib/tidal').createTidal;
     const tidal = createTidal({ netx: netx, sessionFile: path.join(o.stateDir, 'session.json'), coverDir: path.join(o.stateDir, 'covers'),
         now: now, mono: mono, log: log });
+
+    /* ---------- the songs kept in the car (C1, saved.js) ---------- */
+    /** whose they are: the account logged in, or null */
+    function accountId() { const s = tidal.loggedIn() ? st.read('session') : null; return s && s.userId !== undefined && s.userId !== null ? s.userId : null; }
+    const saved = createSaved({ dir: path.join(o.stateDir, 'saved'), on: prefs.keepSongs === true, owner: accountId(), log: log, now: now,
+        space: o.savedSpace || (() => storage.space(o.stateDir)) });
+    /** the kept ones among a list's tracks are marked */
+    function markSaved(a) {
+        const isKept = (t) => isObj(t) && isInt(t.id) && t.kind !== 'video' && typeof t.duration === 'number' && t.numberOfTracks === undefined && typeof t.title === 'string' && saved.has(t.id);
+        return a && Array.isArray(a.items) && a.items.some(isKept) ? Object.assign({}, a, { items: a.items.map((t) => (isKept(t) ? Object.assign({}, t, { saved: true }) : t)) }) : a;
+    }
 
     /* ---------- login ---------- */
     let login = null;        // a pending device login: { timer, until (ms since 1970), ms, url, userCode }
@@ -209,7 +225,7 @@ function createService(opts) {
             if (now() >= l.until) { log('login: the code expired'); return endLogin('login-expired', true); }
             Promise.resolve().then(() => tidal.loginPoll()).then((r) => {
                 // (also when it was cancelled a moment ago: another account may be in)
-                if (r && r.state === 'authorized') cache.clear();
+                if (r && r.state === 'authorized') { cache.clear(); saved.setOwner(accountId()); }
                 if (login !== l) return;
                 const state = r && r.state;
                 if (state === 'authorized') { log('login: done'); endLogin(null); return; }
@@ -292,8 +308,11 @@ function createService(opts) {
             env: env, groups: video ? VIDEO_GROUPS : undefined,
             audio: o.audio, log: log, onEvent: onEvent });
     }
+    saved.items().slice().reverse().forEach(remember);   // (their titles, with no internet to ask)
     const pb = createPlayback({
-        tidal: tidal, netx: netx, log: log, now: mono, retryWaits: o.retryWaits, outageMs: o.outageMs, segmentTries: o.segmentTries,
+        // an address given is TIDAL's word that the account is good
+        tidal: Object.assign({}, tidal, { streamUrl: (id, q) => tidal.streamUrl(id, q).then((r) => { saved.confirmed(); return r; }) }),
+        saved: saved, aheadTracks: o.aheadTracks, maxTrack: o.maxTrack, aheadBudget: o.aheadBudget, localSkipMs: o.localSkipMs, netx: netx, log: log, now: mono, retryWaits: o.retryWaits, outageMs: o.outageMs, segmentTries: o.segmentTries,
         quality: () => prefs.quality,
         videoHeight: videoHeight,
         trackInfo: trackInfo,
@@ -320,6 +339,7 @@ function createService(opts) {
     function status() {
         return { login: loginState(), loginPending: login ? { url: login.url, userCode: login.userCode, expiresAt: login.until } : null,
             loginError: loginError, online: online(), version: VERSION, prefs: prefsOut(), player: player(),
+            cache: { ahead: pb.ahead(), keptBytes: saved.bytes(), keptLimit: saved.limit() },
             // optional in the contract (the log, the Status page): how the service's children are
             children: { client: link ? link.state() : { running: false, inProcess: true }, player: pb.players() } };
     }
@@ -423,6 +443,7 @@ function createService(opts) {
             return Promise.resolve().then(() => tidal.logout()).catch((e) => log('logout: ' + e.message)).then(() => {
                 // the TIDAL module removes them; so does the service, whatever it left
                 st.remove('session');
+                saved.logout();
                 rmrf(path.join(o.stateDir, 'covers'));
                 cache.clear();
                 return {};
@@ -460,6 +481,12 @@ function createService(opts) {
         prefs: (r) => {
             const quality = r.quality || prefs.quality;
             const height = r.videoHeight || videoHeight();
+            if (r.keepSongs !== undefined && r.keepSongs !== prefs.keepSongs) {
+                prefs = Object.assign({}, prefs, { keepSongs: r.keepSongs });
+                try { st.write('prefs', prefs); } catch (e) { log('prefs: ' + e.message); }
+                log('prefs: keep songs ' + (r.keepSongs ? 'on' : 'off'));
+                saved.setOn(r.keepSongs);
+            }
             const norm = typeof r.normalize === 'boolean' ? r.normalize : normalize();
             if (quality !== prefs.quality || height !== videoHeight() || (r.videoHeight && prefs.videoHeight === undefined) ||
                 norm !== normalize() || (r.normalize !== undefined && prefs.normalize === undefined)) {
@@ -475,7 +502,9 @@ function createService(opts) {
         log: (r) => ({ lines: lg.lines(r.lines), start: lg.start() }),
         // contract 5 (F3): the queue in play order (queueitems.js describes its items; TIDAL is not asked), a jump in
         // it, an item put right after the one playing (looked up once when the service has not seen it: not-found)
-        queue: (r) => QI.answer(pb.page(r.offset || 0, r.limit || 50), (id, kind) => tracks.get(keyOf(kind, id)) || null),
+        queue: (r) => markSaved(QI.answer(pb.page(r.offset || 0, r.limit || 50), (id, kind) => tracks.get(keyOf(kind, id)) || null)),
+        // contract 8: the songs kept in the car, the last played first; no internet needed
+        saved: (r) => { needLogin(); const all = saved.items(), at = r.offset || 0; return markSaved({ total: all.length, items: all.slice(at, at + (r.limit || 50)) }); },
         jump: (r) => { needLogin(); if (!pb.jump(r.index)) throw codeError('bad-request', 'no item ' + r.index + ' in the queue'); return {}; },
         playNext: (r) => enqueue(r, pb.playNext),
         // contract 6: the same at the queue's end
@@ -484,7 +513,7 @@ function createService(opts) {
         exit: () => { log('exit: asked by the app'); setTimeout(() => stop(0), 50); return {}; },
         favorite: (r) => fav.command(r),
     };
-    Object.keys(lists).forEach((k) => { handlers[k] = list; });
+    Object.keys(lists).forEach((k) => { handlers[k] = (r) => Promise.resolve(list(r)).then(markSaved); });
 
     /** one request line -> Promise<answer> */
     function handleLine(line) {
@@ -561,9 +590,10 @@ function createService(opts) {
         log('login: ' + (tidal.loggedIn() ? 'logged in' : 'logged out'));
         online();
         if (link) link.start();
+        saved.check();
         ticker = setInterval(tick, o.tickMs || TICK_MS);
         // C0: where a cache could live, a few lines in the log once, a few seconds after the start (storage_probe.js)
-        try { (o.storageProbe || require('./storage_probe').schedule)({ log: log, stateDir: o.stateDir }); } catch (e) { log('storage: ? (' + e.message + ')'); }
+        try { (o.storageProbe || storage.schedule)({ log: log, stateDir: o.stateDir }); } catch (e) { log('storage: ? (' + e.message + ')'); }
     }
     function stop(code) {
         if (stopping) return stopping;
@@ -573,7 +603,7 @@ function createService(opts) {
             conns.slice().forEach((c) => c.destroy());
             if (server) { try { server.close(); } catch (e) { /* closed */ } }
             resolve();
-        }).then(() => pb.close()).then(() => (link ? link.stop() : null)).then(() => { o.exit(code || 0); });
+        }).then(() => pb.close()).then(() => saved.close()).then(() => (link ? link.stop() : null)).then(() => { o.exit(code || 0); });
         return stopping;
     }
 

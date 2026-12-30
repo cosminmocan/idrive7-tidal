@@ -159,6 +159,8 @@ const ICON = {
     sort(cv, x, y, s, c) { [[-0.3, 0.44], [0, 0.18], [0.3, -0.08]].forEach((l) => cv.line(x - s * 0.44, y + s * l[0], x + s * l[1], y + s * l[0], 2.8, c)); },
     /** moods and genres: four tiles */
     grid(cv, x, y, s, c) { [[-0.42, -0.42], [0.06, -0.42], [-0.42, 0.06], [0.06, 0.06]].forEach((t) => cv.strokeRoundRect(x + s * t[0], y + s * t[1], s * 0.36, s * 0.36, s * 0.08, 2.4, c)); },
+    /** kept in the car: an arrow down to a line */
+    saved(cv, x, y, s, c) { cv.line(x, y - s * 0.42, x, y + s * 0.16, 2.6, c); cv.stroke([[x - s * 0.24, y - s * 0.08], [x, y + s * 0.18], [x + s * 0.24, y - s * 0.08]], 2.6, c); cv.line(x - s * 0.38, y + s * 0.42, x + s * 0.38, y + s * 0.42, 2.6, c); },
     check(cv, x, y, s, c) { cv.stroke([[x - s * 0.36, y + s * 0.02], [x - s * 0.1, y + s * 0.28], [x + s * 0.4, y - s * 0.28]], 3, c); },
     more(cv, x, y, s, c) { [-0.32, 0, 0.32].forEach((d) => cv.circle(x + s * d, y, 2.8, c)); },
     radio(cv, x, y, s, c) {
@@ -259,12 +261,13 @@ function mediaRow(c, y, row) {
     cover(c, row.coverId, x + 68, y + 9, 52, true);
     if (off) c.cv.fillRect(x + 68, y + 9, 52, 52, alpha(c.p.bg, 0.6));
     const timeW = row.right ? c.cv.textWidth(T.clean(row.right), 22, { literal: true }) : 0;
-    const tx = x + 140, rightW = (row.right ? timeW + 40 : 20) + (row.video ? 40 : 0);
+    const tx = x + 140, rightW = (row.right ? timeW + 40 : 20) + (row.video || row.saved ? 40 : 0);
     const w = x + LAY.w - 24 - rightW - tx;
     txt(c, row.label, tx, y + 31, 27, c1, { w: w });
     if (row.sub) txt(c, row.sub, tx, y + 57, 20, c2, { w: w });
     if (row.right) txt(c, row.right, x + LAY.w - 24, mid + 8, 22, c2, { align: 'right' });
     if (row.video) ICON.film(c.cv, x + LAY.w - 24 - timeW - (row.right ? 34 : 14), mid, 26, c2);
+    else if (row.saved) ICON.saved(c.cv, x + LAY.w - 24 - timeW - (row.right ? 34 : 14), mid, 22, c2);
 }
 /** the list shown: 'LIBRARY' or its frame's key (a finger's shift, ui.listShift, is for one list: listtouch.js) */
 function listKey(s) { if (s.screen === 'LIBRARY') return 'LIBRARY'; const f = M.top(s); return f ? f.key : null; }
@@ -318,6 +321,7 @@ function drawListPage(c) {
         else if (f.error === 'bad-request') centredNote(c, I.t(M.OLD_SERVICE_TEXT), 250);   // a command an older service has not
         else if (f.error === 'rate-limited') centredNote(c, I.t(M.WAIT_TEXT), 250);
         else if (f.error) centredNote(c, I.t('Could not load this list ({0}).', f.error), 250);
+        else if (f.source.cmd === 'saved') [M.SAVED_TEXT, M.SAVED_HOW].forEach((t, i) => centredNote(c, I.t(t), 230 + 40 * i));
         else centredNote(c, I.t(picker ? 'You have no playlists of your own yet.' : 'Nothing here yet.'), 250);
         if (!picker) return;
     }
