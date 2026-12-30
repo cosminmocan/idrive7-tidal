@@ -122,6 +122,8 @@ test('app: the login ends while a seek is unanswered: the next account can still
         svc.state.login = 'logged-out';
         await waitFor(() => s().screen === 'LOGIN', 'the login');
         late();
+        // (the app asks for a login code by itself: before the other login, not after it)
+        await waitFor(() => svc.state.login === 'login-pending', 'the login code');
         svc.state.login = 'logged-in';
         svc.state.loginPending = null;
         await play();
