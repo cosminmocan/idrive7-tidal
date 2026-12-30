@@ -78,6 +78,7 @@ const AHEAD = 2;                         // tracks loaded ahead of the one playi
 const MAX_TRACK = 24 * 1024 * 1024;      // a longer one (10 minutes at 320 kbit/s) is not held whole
 const BUDGET = 48 * 1024 * 1024;         // for all of them; the unit's MemoryLimit is 256M
 const LOCAL_SKIP_MS = 5000;              // the player has run dry and nothing comes for this long: a track that is here
+const FLOWS = 64 * 1024;                 // less than this since the player ran dry is a trickle, not a stream (1.6 s of AAC 320: the player's 1.5 s before it sounds)
 const MAX_START_MS = 24 * 3600 * 1000;   // the player's limit for MGU_START_MS; no track is that long
 const SEGMENT_TRIES = 2;                 // a video segment the server refuses this many times is skipped
 const PLAYLIST_TRIES = 3;
@@ -311,7 +312,7 @@ function createPlayback(opts) {
     }
     function letGo(id) { const d = held.get(id); held.delete(id); if (d) d.close(); }
     function feed(c, d) {
-        let pos = 0, full = false, ended = false, dry = null;   // dry: since when there is nothing to give
+        let pos = 0, full = false, ended = false, dry = null, dryAt = 0;   // dry: since when there is nothing to give, or only a trickle since byte dryAt
         c.data = d;
         const stop = () => { d.off(go); clearTimeout(c.timer); };
         function go() {
@@ -321,8 +322,8 @@ function createPlayback(opts) {
             while (!full) {
                 const b = d.read(pos);
                 if (!b) break;
-                dry = null;
                 pos += b.length;
+                if (dryAt === 0 || pos - dryAt >= FLOWS) dry = null;   // (the first bytes: the wait begins again)
                 d.pin();
                 const upTo = pos;
                 if (!c.player.stdin.write(b, () => { d.unpin(); d.consumed(upTo); })) { full = true; c.player.stdin.once('drain', () => { full = false; go(); }); }
@@ -332,10 +333,10 @@ function createPlayback(opts) {
                 if (!ended) { ended = true; stop(); try { c.player.stdin.end(); } catch (e) { /* gone */ } }
                 return;
             }
-            // the player has all there is, and no more comes (a connection can hang without breaking, so it is looked at again):
+            // the player has all there is, and no more comes, or a trickle (a connection can hang without breaking, so it is looked at again):
             // once its own queue is played too (c.quiet), another track that is here, or in the end an error. Paused, it waits; so does a track chosen by the user
             // that has not begun
-            if (dry === null) dry = now();
+            if (dry === null) { dry = now(); dryAt = pos; }
             c.timer = setTimeout(go, Math.min(1000, skipMs));
             if (c.quiet !== null && now() - Math.max(dry, c.quiet) > patience(c, pos) && !c.paused && (pos > 0 || byItself(c)) && goLocal(c, 'no internet')) return stop();
             if (d.brokeAt === null) return;
