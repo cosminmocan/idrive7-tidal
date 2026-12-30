@@ -129,7 +129,7 @@ test('push down: the bar, first on PLAY / PAUSE, then the button it was left on;
 
 test('push up: the tabs (LIBRARY, NOW PLAYING, SETTINGS); the knob goes along them, a press opens one, push down returns', () => {
     let s = walk(opened(loggedIn(), 'k', 'tracks', TRACKS), [{ knob: 3 }, { tilt: 'N' }]);
-    assert.strictEqual(at(s), 'shuffle', 'a track list: its Shuffle button first');
+    assert.strictEqual(at(s), 'caption', 'a track list: its Shuffle button first');
     assert.deepStrictEqual(go(s, { knob: 1 }).acts, []);
     assert.deepStrictEqual([at(walk(s, [{ tilt: 'S' }])), sel(walk(s, [{ tilt: 'S' }]))], ['page', 3]);
     assert.deepStrictEqual(go(s, { press: true }).acts.map((a) => [a.type, a.key, a.shuffle]), [['play-list', 'k', true]]);

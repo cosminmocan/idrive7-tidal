@@ -59,6 +59,7 @@ const { createDebounce } = require('./search');
 const NPB = require('./npbuttons');
 const QV = require('./queueview');
 const RM = require('./rowmenu');
+const CB = require('./captionbar');
 const LV = require('./lyricsview');
 const fs = require('fs');
 
@@ -369,6 +370,7 @@ function createApp(ctx, kit) {
         switch (a.type) {
             case 'play-list': playList(a); return;
             case 'row-menu': dispatch(a); askFavorite(); return;
+            case 'caption-press': CB.press(s, a.id).forEach(act); return;
             case 'play': {
                 audio.userPlay();
                 // the screen stays (U1): the playing mark moves to the track; the list it came from is kept. A video

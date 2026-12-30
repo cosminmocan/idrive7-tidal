@@ -17,9 +17,9 @@
  *
  * One rule on every screen (U1, docs/ui-redesign.md section 2). Where the controller is, is the model's focus:
  *   page      turn: along the list (stops at its ends, skips tracks that cannot be played) or a message's choices;
- *             press: choose; up: the tabs (a track list: its Shuffle button first); down: the bar
- *   shuffle   a track list's Shuffle button, in its caption: press plays the whole list shuffled; up: the tabs; down:
- *             back to the row
+ *             press: choose; up: the tabs (a list with buttons in its caption: those first); down: the bar
+ *   caption   the list's buttons in its caption (captionbar.js; coming up from the rows: the last one, Shuffle on a
+ *             track list): turn along them (stops at the ends), press presses; up: the tabs; down: back to the row
  *   search    (task S3) the page has three places. Its keys: turn steps key by key (reading order, stopping at both
  *             ends), up and down go to the key over and under (from the digits: the tabs; from the bottom row: the
  *             bar), press types, right: the results (none: the kinds). Its results: as a list, but up: the kinds,
@@ -55,6 +55,7 @@ const { barPosition } = require('./seek');
 const NPB = require('./npbuttons');
 const QV = require('./queueview');
 const RM = require('./rowmenu');
+const CB = require('./captionbar');
 
 const TILTS = ['N', 'S', 'E', 'W'];
 
@@ -92,16 +93,17 @@ function listPage(s, knob, tilt, press) {
     if (press) return count ? L.rowActs(s, cur.sel) : [];
     // search's results: the kinds are over them, the keys to their left
     const found = P.searchZone(s) === 'results';
-    if (tilt === 'N') return found ? [{ type: 'search-zone', zone: 'kinds' }] : M.canShuffle(s) ? [{ type: 'focus', area: 'shuffle' }] : toTabs(s);
+    if (tilt === 'N') return found ? [{ type: 'search-zone', zone: 'kinds' }] : M.captionButtons(s).length ? [{ type: 'focus', area: 'caption', cap: M.captionButtons(s).slice(-1)[0] }] : toTabs(s);
     if (tilt === 'S') return toBar;
     if (tilt === 'W' && found) return [{ type: 'search-zone', zone: 'keys' }];
     return sideways(s, tilt);
 }
 
-/** a track list's Shuffle button, over its rows */
-function shufflePlace(s, knob, tilt, press) {
-    if (knob) return [];
-    if (press) return L.shuffleActs(s);
+/** the list's buttons in its caption, over its rows (captionbar.js) */
+function captionPlace(s, knob, tilt, press) {
+    const b = M.captionButtons(s), on = M.captionOn(s);
+    if (knob) { const to = b[clamp(b.indexOf(on) + knob, 0, b.length - 1)]; return to === on ? [] : [{ type: 'focus', area: 'caption', cap: to }]; }
+    if (press) return CB.press(s, on);
     if (tilt === 'N') return toTabs(s);
     if (tilt === 'S') return [{ type: 'focus', area: 'page' }];
     return sideways(s, tilt);
@@ -274,7 +276,7 @@ function input(s, info, ev) {
         case 'tabs': return tabPlace(s, knob, tilt, press, info);
         case 'buttons': return buttonsPlace(s, knob, tilt, press);
         case 'queue': return queuePlace(s, knob, tilt, press);
-        case 'shuffle': return shufflePlace(s, knob, tilt, press);
+        case 'caption': return captionPlace(s, knob, tilt, press);
         case 'menu': return menuPlace(s, knob, tilt, press);
         case 'progress': return progressPlace(s, knob, tilt, press, info);
         case 'scale': return scalePlace(s, knob, tilt, press);

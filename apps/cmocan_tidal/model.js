@@ -28,8 +28,8 @@
  *   search-zone {zone, chip}  where the controller is on the search page: 'keys', 'results' (when there are any) or
  *                             'kinds' (chip: which one)
  *   driving {moving}          the car's speed (kept; search works while moving too: the owner, 2026-11-28)
- *   focus {area, bar, tab, row, key}   where the controller is (U1): area 'page' (a list's row, a message's choice,
- *                             search's keys), 'shuffle' (a track list's Shuffle button, in its caption), 'bar' (bar: 0 BACK, 1 PLAY / PAUSE, 2 HOME), 'tabs' (tab: 0 LIBRARY,
+ *   focus {area, bar, tab, row, key, cap}   where the controller is (U1): area 'page' (a list's row, a message's choice,
+ *                             search's keys), 'caption' (the list's buttons in its caption, captionbar.js; cap: which one), 'bar' (bar: 0 BACK, 1 PLAY / PAUSE, 2 HOME), 'tabs' (tab: 0 LIBRARY,
  *                             1 NOW PLAYING, then SETTINGS), 'progress' (now playing's progress line), 'scale' (a video's
  *                             scale button over its picture, V2); row: a message page's choice; key: the search key's
  *                             index (keyboard.js)
@@ -82,7 +82,7 @@ const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const SEARCH_ZONES = ['keys', 'results', 'kinds'];
 const KEY_START = 10;       // Q (keyboard.js START)
 const MAX_KEYS = 64;
-const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons', 'queue', 'shuffle'];
+const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons', 'queue', 'caption'];
 const NP_VIEWS = ['lyrics', 'queue'];
 const NP_BUTTONS = 6;       // npbuttons.js IDS
 const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
@@ -128,7 +128,7 @@ function initial() {
         moving: false,
         offlineBrowse: false,
         unavailable: {},
-        focus: { area: 'page', bar: 1, tab: 0, row: 0, btn: 0 },
+        focus: { area: 'page', bar: 1, tab: 0, row: 0, btn: 0, cap: null },
         npView: null,
         npQueue: null,
         rowMenu: null,
@@ -436,7 +436,7 @@ function frameIndex(s, key) { for (let i = s.stack.length - 1; i >= 0; i--) if (
 /** where the controller goes on a screen it comes to: the page (now playing with a track: PLAY / PAUSE in the bar) */
 function arrive(n, s) {
     const np = n.screen === 'NOW_PLAYING';
-    return { area: np && trackOn(n) ? 'bar' : 'page', bar: np ? 1 : s.focus.bar, tab: np ? 1 : 0, row: 0, btn: s.focus.btn || 0 };
+    return { area: np && trackOn(n) ? 'bar' : 'page', bar: np ? 1 : s.focus.bar, tab: np ? 1 : 0, row: 0, btn: s.focus.btn || 0, cap: null };
 }
 function reduce(s, ev) {
     let n = step(s, ev);
@@ -468,6 +468,7 @@ function onFocus(s, ev) {
     if (ev.tab !== undefined) { if (!isIndex(ev.tab) || ev.tab > 9) return s; o.tab = ev.tab; }
     if (ev.row !== undefined) { if (!isIndex(ev.row) || ev.row > 9) return s; o.row = ev.row; }
     if (ev.btn !== undefined) { if (!isIndex(ev.btn) || ev.btn >= NP_BUTTONS) return s; o.btn = ev.btn; }
+    if (ev.cap !== undefined) { if (captionButtons(s).indexOf(ev.cap) < 0) return s; o.cap = ev.cap; }
     let n = s;
     if (ev.key !== undefined) {
         if (!isIndex(ev.key) || ev.key >= MAX_KEYS) return s;
@@ -687,6 +688,14 @@ function canShuffle(s) {
     const f = top(s);
     return !!(s.screen === 'LIST' && f && f.kind === 'tracks' && f.items.some((t, i) => isObj(t) && playable(s, f, i)));
 }
+/** the buttons in the caption of the list shown, left to right (captionbar.js; search's results have no caption): */
+function captionButtons(s) {
+    const f = top(s);
+    if (s.screen !== 'LIST' || !f || f.kind === 'search') return [];
+    return canShuffle(s) ? ['shuffle'] : [];
+}
+/** the caption's button the controller is on (the last one, unless it was turned to another), or null */
+function captionOn(s) { const b = captionButtons(s); return b.length ? (b.indexOf(s.focus.cap) >= 0 ? s.focus.cap : b[b.length - 1]) : null; }
 /** where the controller is, as it acts: now playing with a track has no other place on its page than the progress line */
 function area(s) {
     const a = s.focus.area;
@@ -700,13 +709,13 @@ function area(s) {
         // the button row (Q5): only while a track is on
         if (a === 'buttons') return trackOn(s) ? 'buttons' : 'bar';
         if (a === 'page' && trackOn(s)) return 'bar';
-        return a === 'shuffle' ? 'page' : a;
+        return a === 'caption' ? 'page' : a;
     }
     // a row's menu (wave A): the controller is in it while it is open
     if (s.rowMenu && s.screen === 'LIST') return 'menu';
-    if (a === 'shuffle') return canShuffle(s) ? 'shuffle' : 'page';
+    if (a === 'caption') return captionOn(s) ? 'caption' : 'page';
     return a === 'progress' || a === 'scale' || a === 'buttons' || a === 'queue' ? 'bar' : a;
 }
 
 module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, playable: playable, canShuffle: canShuffle, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
+    area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

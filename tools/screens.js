@@ -150,7 +150,7 @@ function cases() {
         ['list-tracks-tabs-focus', list('tracks', TRACKS).concat(knob(2), [{ type: 'focus', area: 'tabs', tab: 1 }]), {}],
         ['list-tracks-stale', list('tracks', TRACKS, { stale: true }), {}],
         // the Shuffle button in the caption, the controller on it
-        ['list-tracks-shuffle-focus', list('tracks', TRACKS, { total: 120 }).concat(knob(2), [{ type: 'focus', area: 'shuffle' }]), { thumb: true }],
+        ['list-tracks-shuffle-focus', list('tracks', TRACKS, { total: 120 }).concat(knob(2), [{ type: 'focus', area: 'caption' }]), { thumb: true }],
         // a row's menu (a finger held on the row, or the knob's long press): a track's six items, an album's
         ['list-tracks-row-menu', list('tracks', TRACKS, { total: 120 }).concat([status({ player: player('playing') }), played(TRACKS)], knob(2),
             [{ type: 'row-menu', row: 2, items: ['next', 'last', 'radio', 'album', 'artist', 'favorite'] }]), { thumb: true }],
