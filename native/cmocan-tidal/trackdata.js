@@ -8,7 +8,7 @@
  *   d.address -> Promise       the address is known (d.url, d.gain, d.quality); rejected with TIDAL's refusal. Ahead of its
  *                              turn no internet is no refusal: asked again until there is some
  *   d.read(pos) -> Buffer | null    the bytes from pos on, as many as lie together; null: none yet
- *   d.consumed(pos)            the player has the bytes before pos
+ *   d.consumed(pos)            the player has the bytes before pos: their write is over (of a windowed track they are gone then)
  *   d.on(fn)                   fn() after more bytes, the end, a break or an error; d.off(fn)
  *   d.bytes, d.total (null: not known), d.complete, d.error ({ code, message }: it will not go on), d.brokeAt (now() of
  *   the first break since the last byte, else null), d.brokeWhy
@@ -86,7 +86,7 @@ function createTrackData(o) {
     d.consumed = (pos) => {
         player = Math.max(player, pos);
         if (!windowed) return;
-        while (blocks.length > 1 && base + BLOCK <= player) { blocks.shift(); base += BLOCK; }   // (left to the garbage collection: a write may still use it)
+        while (blocks.length > 1 && base + BLOCK <= player) { free([blocks.shift()]); base += BLOCK; }
         if (!held || d.bytes - player > WINDOW / 2) return;
         held = false;
         if (stream) stream.resume();

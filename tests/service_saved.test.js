@@ -231,17 +231,74 @@ test('paused stays paused with no internet: a track that ran dry waits, and goes
     } finally { await h.close(); await files.close(); await dead.close(); }
 });
 
+/** a player with a queue, as the real one: sound taken in and played in its own time, `buffering` once it is out (1000 bytes: 0.1 s) */
+const QUEUED = ['-e', `const S = 10000; let got = 0, pos = 0, over = false, paused = false;
+    const say = (x) => process.stdout.write('MGU ' + JSON.stringify(x) + '\\n');
+    process.stdin.on('data', (d) => { got += d.length; }); process.stdin.on('end', () => { over = true; });
+    const c = new (require('net').Socket)({ fd: 3, readable: true, writable: false });
+    c.on('data', (d) => { d = String(d); if (/quit/.test(d)) process.exit(0); if (/pause/.test(d)) paused = true; if (/resume/.test(d)) paused = false; }); c.on('end', () => process.exit(0));
+    setInterval(() => { if (paused) return say({ ev: 'tick', pos: pos, state: 'paused' });
+        if (pos + 0.05 <= got / S) { pos += 0.05; return say({ ev: 'tick', pos: pos, state: 'playing' }); }
+        if (over) { say({ ev: 'end' }); return setTimeout(() => process.exit(0), 20); }
+        say({ ev: 'tick', pos: pos, state: 'buffering' }); }, 50);`];
+/** 20000 bytes (2 s of QUEUED's sound), nothing for `ms`, the rest (1 s), on one connection */
+async function stalling(ms) {
+    const srv = require('http').createServer((req, res) => { res.writeHead(200, { 'Content-Length': '30000' }); res.write(pattern(0, 20000)); setTimeout(() => res.end(pattern(20000, 30000)), ms); });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    return { url: 'http://127.0.0.1:' + srv.address().port + '/x', close: () => new Promise((r) => srv.close(r)) };
+}
+/** track 1 kept in the state folder of a service that plays with QUEUED; track 2 from `slow` */
+async function withKept(slow, skipMs, fn) {
+    const files = await createFileServer({ size: 5000 });
+    const h = await setup(files, { service: { playerArgs: ['-e', QUEUED[1]], playerBin: process.execPath, localSkipMs: skipMs }, tidal: { streamUrl: (id, q) => ({ url: id === 2 ? slow.url : files.url('t' + id), codec: 'aac', quality: q }) } });
+    try {
+        await playOut(h, 1, 2);
+        await until(() => bins(h).length === 1, 8000, 'kept');
+        await fn(h);
+    } finally { await h.close(); await files.close(); await slow.close(); }
+}
+
+test('a stall the player\'s own queue covers, longer than localSkipMs, is no reason to leave the song', async () => {
+    await withKept(await stalling(1600), 500, async (h) => {
+        await h.req({ cmd: 'play', tracks: [2, 1], index: 0 });
+        await until(() => st(h).then((p) => p.queueIndex === 1), 8000, 'the next track');
+        assert.ok(!said(h, /no internet/), 'played to its end');
+    });
+});
+
+test('once the sound is out: on after localSkipMs; a pause does not count, resume gives it the whole time again', async () => {
+    await withKept(await stalling(60000), 1000, async (h) => {
+        await h.req({ cmd: 'play', tracks: [2, 1], index: 0 });
+        await until(() => st(h).then((p) => p.position >= 1), 5000, 'half of what there is');
+        await h.req({ cmd: 'pause' });
+        await sleep(1500);
+        await h.req({ cmd: 'resume' });
+        const t0 = Date.now();
+        await until(() => st(h).then((p) => p.queueIndex === 1), 8000, 'on to track 1');
+        const t = Date.now() - t0;
+        assert.ok(t > 1700 && t < 4500, 'about 1 s of sound and 1 s of silence: ' + t);
+        assert.ok(said(h, /track 2: no internet, on to track 1/));
+    });
+});
+
 test('a long mix and a player that reads slowly: only the window is in memory; the tracks after it are still loaded ahead', async () => {
-    const size = 160 * 1024 * 1024, files = await createFileServer({ size: size, chunk: 65536 }), small = await createFileServer({ size: SIZE });
+    const size = 160 * 1024 * 1024, small = await createFileServer({ size: SIZE });
+    // (a server of its own process: its buffers are not the service's)
+    const srv = require('child_process').spawn(process.execPath, ['-e', `const B = Buffer.alloc(65536, 5), S = ${size};
+        require('http').createServer((q, r) => { let p = 0; r.writeHead(200, { 'Content-Length': String(S) });
+            const go = () => { while (p < S) { p += 65536; if (!r.write(B)) return r.once('drain', go); } r.end(); }; r.on('error', () => {}); go(); }).listen(0, '127.0.0.1', function () { console.log(this.address().port); });`]);
+    const port = await new Promise((r) => srv.stdout.once('data', (d) => r(Number(d))));
     const SLOW = ['-e', 'const s = process.stdin; s.on("data", () => { s.pause(); setTimeout(() => s.resume(), 3); }); s.on("end", () => {}); setInterval(() => {}, 1000)'];
-    const h = await setup(small, { service: { playerArgs: SLOW }, tidal: { streamUrl: (id, q) => ({ url: id === 1 ? files.url('t1') : small.url('t' + id), codec: 'aac', quality: q }) } });
-    let peak = 0;
-    const t = setInterval(() => { peak = Math.max(peak, process.memoryUsage().external); }, 20);
+    const h = await setup(small, { service: { playerArgs: SLOW }, tidal: { streamUrl: (id, q) => ({ url: id === 1 ? 'http://127.0.0.1:' + port + '/' : small.url('t' + id), codec: 'aac', quality: q }) } });
+    // the blocks made (trackdata.js makes nothing else this way)
+    const make = Buffer.allocUnsafeSlow;
+    let made = 0;
+    Buffer.allocUnsafeSlow = (n) => { made += n; return make(n); };
     try {
         await h.req({ cmd: 'play', tracks: [1, 2, 3], index: 0 });
         await until(() => cache(h).then((c) => c.ahead.length === 2 && c.ahead[1].complete), 50000, 'the mix loaded, and two after it');
-        assert.ok(peak < 90 * 1024 * 1024, 'peak ' + Math.round(peak / 1048576) + ' MB');
-    } finally { clearInterval(t); await h.close(); await files.close(); await small.close(); }
+        assert.ok(made <= 40 * 1024 * 1024, 'made ' + Math.round(made / 1048576) + ' MB of blocks for a mix of 160');
+    } finally { Buffer.allocUnsafeSlow = make; await h.close(); srv.kill(); await small.close(); }
 }, { timeout: 60000 });
 
 test('logout, keepSongs off, another account: every kept song is gone; off by default nothing is kept', async () => {
