@@ -11,7 +11,8 @@ root `LICENSE`).
 | `platform/` | `permissions.json`, the template `build.py` puts in each package | MIT |
 | `emu/` | the emulator's web page and the draw engine as WebAssembly (`emu.js` serves it) | page MIT; `emu/wasm`, `emu/web/gfx` GPL-3.0-or-later (built from mgu-render) |
 
-Copied unchanged but for what "Our changes" below lists. One file is ours, not the kit's: `tools/emu_forward.js` (runs `emu.js` inside Docker for
+Copied unchanged but for what "Our changes" below lists. Two files are ours, not the kit's: `tools/emu_video.js` (an app's
+video in the emulator, below) and `tools/emu_forward.js` (runs `emu.js` inside Docker for
 `make emu`: `emu.js` listens on 127.0.0.1 only, so it passes the container's published port on to it; and `emu.js`
 builds with `build.py`, which wants BMW's SDK, so a `python3` first on its PATH adds `--preview-only`: the
 emulator runs the staged app, no SDK and no stand-in for it are needed). Not copied (not needed by this app): `kit/renderd` (the GPU renderer's C source and
@@ -41,6 +42,11 @@ the kit has it). Each has its tests in `tests/`.
 | `runtime/kitpages.js`, `runtime/qrlog.js` | A long text is translated whole before it is cut into lines, and Chinese may break between characters; the settings history translates its parts; "Page 1 / 3" for "Page 1 of 3" | The same | `tests/app_i18n.test.js` |
 | `runtime/fonts.js`, `runtime/fonts/` | `covers(family, code point)`; for `cjk` the size that has every character of the text. `label`, `bold`, `light`, `num`: 70 accented letters added after the kit's glyphs, which are unchanged. `cjk`: our own atlas (our words at 40 px, common characters at 24 px). Made by `tools/bake_locale_fonts.py` | Titles and translations with their letters | `tests/app_i18n.test.js`, `tests/app_lists.test.js` |
 | `tools/build.py` | An app's `locales/` folder is copied as it is, and gives the HMI's own text files (tile, bar, settings) their languages | The same | `tests/dist.test.js` |
+| `tools/emu.js` | `--preview-only` (build without the SDK), `--data <folder>` (the app's settings elsewhere); forked with an IPC channel it says when it listens and how the app does, and ends when its parent has gone | `make desktop` (tools/desktop.js) runs it without Docker | `tests/desktop.test.js` |
+| `tools/emu.js`, `emu/web/emu-app.js`, `emu/web/index.html` | `{t:'ccu', hold}`: the controller's long press (`frontRotaryEncoderPushButton` 2), key `L` | The app's row menus open on it | `tests/desktop.test.js` |
+| `tools/emu.js`, `tools/emu_video.js` (new) | X_READY offers video (16); the app's VIDEO and op 19 are drawn on the page as a pixmap filled from the player's frame file | The page's draw engine opens no files | `tests/emu_video.test.js` |
+| `emu/web/` | `?panel=none` and the key `P` (no side panel), `?screen` (the screen alone), `window.emu.state()` for a script; a tile without an icon shows no broken picture | `make desktop`'s window, `tools/desktop-drive.js` | `tests/desktop.test.js` |
+| `tools/hu-stub.js` | `wireSettings` gets the kit's `onLanguage` | The Settings button did nothing (`ReferenceError: onLanguage is not defined`) | `tests/desktop.test.js`'s settings picture |
 
 The Store's package leaves out what this app cannot load: the kit's unused modules, fonts and translation catalogues
 (`tools/dist_app.py`, `trim`).
