@@ -135,13 +135,13 @@ function createFavorite(ctx, api, playlists, folders) {
         playlist: { path: () => 'users/' + ctx.session.userId + '/playlistsAndFavoritePlaylists', page: LIST_PAGE, idOf: (w) => (isObj(w.playlist) && w.type !== 'USER_CREATED' && PL.ownOf(w.playlist, ctx.session && ctx.session.userId, w.type) !== true ? w.playlist.uuid : null) },
         mix: { path: () => 'favorites/mixes', v2: true, page: 50, idOf: (w) => w.id },
     };
-    /** the pause before the next page; a question of the driver's (rd.hurry) ends the long one */
+    /** the pause before the next page; a question of the driver's (rd.hurry) ends the long one, and the wait for whatever else is on its way */
     function pause(rd) {
         const gap = rd.hurry ? ASKED_GAP_MS : GAP_MS;
         return new Promise((resolve) => {
-            const t = setTimeout(resolve, gap);
+            const t = setTimeout(() => { if (rd.hurry) resolve(); else api.quiet().then(resolve); }, gap);
             rd.wake = () => { clearTimeout(t); setTimeout(resolve, ASKED_GAP_MS); };
-        }).then(() => { rd.wake = null; return rd.hurry ? undefined : api.quiet(); });
+        }).then(() => { rd.wake = null; });
     }
     /** every favourite's id of a kind, read page by page into rd.ids; old: what was kept until now */
     function readIds(kind, rd, old) {
