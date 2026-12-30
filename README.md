@@ -45,7 +45,10 @@ The app talks to the service over a local socket ([docs/PROTOCOL.md](docs/PROTOC
 
 ## Develop
 
-Needs Docker only. Tests run on the computer's own CPU (x86-64, or arm64 on a Mac); the car's packages are built for
+`make desktop` runs the app on your computer, in a window with the car's screen, to try it without the car:
+[docs/DESKTOP.md](docs/DESKTOP.md) (needs Node, Python and Chromium, no Docker).
+
+Everything else needs Docker only. Tests run on the computer's own CPU (x86-64, or arm64 on a Mac); the car's packages are built for
 x86-64. Every push runs the tests on GitHub (`.github/workflows/test.yml`).
 
 ```sh
