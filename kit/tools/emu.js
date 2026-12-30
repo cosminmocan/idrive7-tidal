@@ -246,7 +246,7 @@ const daemon = net.createServer((sock) => {
     const c = R = {
         sock, id: App.childId || appId, app: '?', dialect: null, visible: false, onScreen: false, grab: false, claims: [], place: null, fps: 0,
         cache: { hello: null, mode: null, place: null, claim: null, grab: null, fps: null, show: null, frame: null, res: new Map() },
-        parts: [], n: 0, need: 8, gesture: null, videos: new Map(), videoTimer: null, appFrame: null,
+        parts: [], n: 0, need: 8, gesture: null, videos: new Map(), videoTimer: null, videoAt: 0, appFrame: null,
     };
     tickReset();
     toPages({ t: 'reset', app: c.id });
@@ -396,7 +396,8 @@ function videoFrame(c, p) {
 /** a newer picture in a file the app's last frame draws: to the pages, with that frame again (as mgu-render draws it by itself) */
 function videoPoll(c) {
     if (R !== c || !c.visible || !c.appFrame || !pages.size) return;
-    if (Array.from(pages).some((x) => x.sock.writableLength)) return;          // (a page still reading the last one)
+    // one picture a repaint: the next one when a page has shown the last (its tick), or after a second (a hidden page)
+    if (Array.from(pages).some((x) => x.sock.writableLength) || (Tick.pageAt <= c.videoAt && Date.now() - c.videoAt < 1000)) return;
     const C = c.cache, out = [];
     new Set(video.videosIn(c.appFrame)).forEach((id) => {
         const v = c.videos.get(id), k = videoKey(id);
@@ -414,6 +415,7 @@ function videoPoll(c) {
         out.push(msg(X.PIXELS, null, Buffer.concat([head, px])));
     });
     if (!out.length) return;
+    c.videoAt = Date.now();
     C.frame = videoFrame(c, c.appFrame);
     out.push(C.frame);
     toPages(Buffer.concat(out));

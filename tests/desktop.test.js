@@ -1,7 +1,8 @@
 'use strict';
 /**
  * desktop.test.js - `make desktop` used as a person uses it (tools/desktop-drive.js): the real app in the emulator, the
- * real service, the fake TIDAL, the silent stand-in player, a headless Chromium whose screen is looked at. Runs with
+ * real service, the fake TIDAL, the silent stand-in player, a headless Chromium whose screen is looked at. Then with the
+ * real players where they are built (`make desktop-players`; needs ffmpeg too): their sound in WAVs, a video's picture. Runs with
  * DESKTOP=1 (`make test-desktop`; needs Chromium and Python 3); in `make test` it prints one skip line and passes.
  * The pictures are kept in $DESKTOP_SHOTS (build/desktop/shots). Node 8 syntax (the tools it loads need a newer one).
  */
@@ -19,7 +20,8 @@ if (process.env.DESKTOP !== '1') {
 const desktop = require('../tools/desktop');
 const openDrive = require('../tools/desktop-drive').openDrive;
 const SHOTS = process.env.DESKTOP_SHOTS || path.join(__dirname, '..', 'build', 'desktop', 'shots');
-const slow = { timeout: 90000 };
+// (how long to wait at most: a picture is drawn by the processor here, slowly on a busy computer; nothing waits longer than it must)
+const slow = { timeout: 180000 }, MOST = 20000;
 
 // where things are on the 1920 x 720 screen (tools/screens.js' pictures): list rows, the bar, the tabs
 const row = (n) => [500, 185 + 82 * (n - 1)];
@@ -38,8 +40,17 @@ const favourites = () => d.desktop.fake.data.favoriteTracks;
 /** the list part of the screen now; and until it looks as wanted (same: as `was`; else: not as it) */
 const look = () => d.shot(null, LIST);
 async function until(was, same, what) {
-    for (const end = Date.now() + 5000; Date.now() < end; await sleep(100)) if (was.equals(await look()) === same) return;
+    for (const end = Date.now() + MOST; Date.now() < end; await sleep(100)) if (was.equals(await look()) === same) return;
     throw new Error(what);
+}
+
+/** a row of My music (null: the one with the focus) opened, its list there (TIDAL answered, the app drew it) */
+async function open(p, re) {
+    const was = await look(), n = asked(re);
+    if (p) await d.tap(p[0], p[1]); else await d.press();
+    for (const end = Date.now() + MOST; asked(re) === n; await sleep(50)) assert(Date.now() < end, 'the app asked nothing for ' + re);
+    await until(was, false, 'no list opened');
+    await d.settle(700, 6000);
 }
 
 t.test('options: the defaults, and what is refused', () => {
@@ -66,26 +77,26 @@ t.test('a port in use is said in words', async () => {
 });
 
 t.test('the login screen, and the library once the code is approved', async () => {
-    d = await openDrive({ config: { login: true, media: false } });
+    d = await openDrive({ config: { login: true, media: false, players: 'fake' } });
     try {
         const s = await d.wait((x) => x.loginPending);
         assert.strictEqual(s.login, 'login-pending');
         await d.settle();
-        const code = await shot('login');
+        await shot('login');
+        const code = await look();
         await d.approve();
         await d.wait('login', 'logged-in');
+        await until(code, false, 'the login screen stays');
         await d.settle();
-        assert(!code.equals(await shot('login-done')));
+        await shot('login-done');
         assert.deepStrictEqual(d.page.errors, []);
     } finally { await d.close(); d = null; }
 }, slow);
 
 t.test('the library opens, its list plays: from a tap to the player', async () => {
-    d = await openDrive({ config: {} });
+    d = await openDrive({ config: { players: 'fake' } });
     await shot('library');
-    await tap(row(1));
-    await d.settle();
-    assert(asked(/favorites\/tracks/) > 0, 'the app asked TIDAL for the favourites');
+    await open(row(1), /favorites\/tracks/);
     await shot('tracks');
     await tap(row(2));
     const s = await d.wait('player.state', 'playing');
@@ -102,6 +113,19 @@ t.test('now playing, pause and resume from the bar', async () => {
     await d.wait('player.state', 'paused');
     await tap(BAR.play);
     await d.wait('player.state', 'playing');
+}, slow);
+
+t.test('a page that repaints slowly draws only the newest frame each time, and its picture still comes', async () => {
+    // (each repaint kept busy for 150 ms, as drawing without a graphics card does; the app sends its frames meanwhile)
+    await d.page.evaluate('window.__n = 0; window.__slow = true; (function f() { if (!window.__slow) return; window.__n++; const t = performance.now(); while (performance.now() - t < 150); requestAnimationFrame(f); })(); 0');
+    const at0 = () => d.page.evaluate('Object.assign({ repaints: window.__n }, window.emu.state())');
+    const a = await at0();
+    await sleep(3000);
+    const b = await at0();
+    await shot('slow-page');
+    await d.page.evaluate('window.__slow = false');
+    assert(b.frames - a.frames > 3, 'the app sent frames');
+    assert(b.drawn - a.drawn <= b.repaints - a.repaints + 1, (b.drawn - a.drawn) + ' draws in ' + (b.repaints - a.repaints) + ' repaints');
 }, slow);
 
 t.test('a row\'s menu: a finger held, "Play next"', async () => {
@@ -136,7 +160,7 @@ t.test('search: typed on the screen\'s keyboard, a result plays', async () => {
     await d.settle();
     const empty = await look();
     for (const c of 'daft') await d.tap(KEYS[c][0], KEYS[c][1]);
-    for (const end = Date.now() + 10000; !asked(/search/); await sleep(100)) assert(Date.now() < end, 'no search asked');
+    for (const end = Date.now() + MOST; !asked(/search/); await sleep(100)) assert(Date.now() < end, 'no search asked');
     await d.settle();
     await until(empty, false, 'no results shown');
     const q = d.desktop.fake.log.filter((r) => /search/.test(r.path)).pop().query;
@@ -183,11 +207,11 @@ t.test('sorted favourites; an artist\'s albums, similar artists and radio under 
 
 t.test('the car\'s arrow puts the app away and its tile opens it again; the music plays on', async () => {
     await d.key('Backspace');
-    for (const end = Date.now() + 5000; !(await d.state()).closed; await sleep(50)) assert(Date.now() < end, 'still open');
+    for (const end = Date.now() + MOST; !(await d.state()).closed; await sleep(50)) assert(Date.now() < end, 'still open');
     await shot('put-away');
     assert.strictEqual((await d.status()).player.state, 'playing');
     await d.key('o');
-    for (const end = Date.now() + 5000; !(await d.state()).shown; await sleep(50)) assert(Date.now() < end, 'not open again');
+    for (const end = Date.now() + MOST; !(await d.state()).shown; await sleep(50)) assert(Date.now() < end, 'not open again');
     await tap(TAB.settings);
     await shot('settings');
 }, slow);
@@ -200,6 +224,116 @@ t.test('the end: nothing is left running, no folder left, no error on the page',
     pids.forEach((p) => assert.throws(() => process.kill(p, 0), /ESRCH/));
     assert(!fs.existsSync(path.dirname(sock)));
 }, slow);
+
+/* ---------- the real players: what is heard (WAV files in place of the loudspeaker) and a video's picture ---------- */
+
+const built = desktop.findPlayers(), wavDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-wav-'));
+process.on('exit', () => fs.rmSync(wavDir, { recursive: true, force: true }));
+const wavs = () => fs.readdirSync(wavDir).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+const size = (name) => fs.statSync(path.join(wavDir, name)).size;
+/** how loud `hz` is in the second of 48 kHz stereo sound `from` seconds into a WAV (0..1, one channel) */
+function level(name, from, hz) {
+    const b = fs.readFileSync(path.join(wavDir, name)), at0 = 44 + Math.floor(from * 48000) * 4, n = 48000;
+    assert(b.length >= at0 + n * 4, name + ': ' + (b.length / 192000).toFixed(1) + ' s of sound, wanted ' + (from + 1));
+    let re = 0, im = 0;
+    for (let i = 0; i < n; i++) { const v = b.readInt16LE(at0 + i * 4) / 32768, a = 2 * Math.PI * hz * i / 48000; re += v * Math.cos(a); im += v * Math.sin(a); }
+    return 2 * Math.sqrt(re * re + im * im) / n;
+}
+/** the newest player's WAV sounds, a second into it, with exactly these notes of the media's */
+async function heard(chord) {
+    for (const end = Date.now() + MOST; size(wavs().pop()) < 44 + 2 * 192000; await sleep(100)) assert(Date.now() < end, 'no sound');
+    const name = wavs().pop();
+    [220, 277, 330, 247, 311, 370, 262, 392, 196, 294].forEach((hz) => {
+        const l = level(name, 1, hz);
+        assert(chord.indexOf(hz) >= 0 ? l > 0.03 : l < 0.005, name + ': ' + hz + ' Hz is ' + l.toFixed(4) + ', the track has ' + chord);
+    });
+}
+const chordOf = (id) => require('../tools/desktop_media').chordOf(d.desktop.fake, id);
+/** the colour of one point of the screen: a 1 x 1 PNG's only pixel is the same under every PNG filter */
+async function colour(x, y) {
+    const png = await d.shot(null, { x: x, y: y, width: 1, height: 1 }), idat = [];
+    for (let o = 8; o < png.length;) { const n = png.readUInt32BE(o); if (png.toString('latin1', o + 4, o + 8) === 'IDAT') idat.push(png.slice(o + 8, o + 8 + n)); o += 12 + n; }
+    return Array.from(require('zlib').inflateSync(Buffer.concat(idat)).slice(1, 4));
+}
+async function waitColour(x, y, want) {
+    let c = null;
+    for (const end = Date.now() + MOST; Date.now() < end; await sleep(100)) { c = await colour(x, y); if (c.every((v, i) => Math.abs(v - want[i]) < 40)) return; }
+    throw new Error('at ' + x + ',' + y + ': ' + c + ', wanted ' + want);
+}
+
+if (!built.player || !built.video) console.log('  skip the real players: not built (make desktop-players)');
+else {
+    t.test('real players: a track is heard, and paused it is silent', async () => {
+        d = await openDrive({ config: { players: 'auto', audio: 'wav:' + wavDir } });
+        assert.deepStrictEqual(d.desktop.notes, []);
+        await open(row(1), /favorites\/tracks/);
+        await tap(row(2));
+        const s = await d.wait((x) => x.player.state === 'playing' && x.player.position > 3);
+        assert.strictEqual(wavs().length, 1);
+        await heard(chordOf(s.player.track.id));
+        await tap(TAB.now);
+        await tap(BAR.play);
+        await d.wait('player.state', 'paused');
+        await sleep(300);
+        const n = size(wavs()[0]);
+        await sleep(1000);
+        assert.strictEqual(size(wavs()[0]), n, 'sound while paused');
+        await tap(BAR.play);
+        await d.wait('player.state', 'playing');
+        for (const end = Date.now() + MOST; size(wavs()[0]) <= n; await sleep(50)) assert(Date.now() < end, 'no sound after the pause');
+    }, slow);
+
+    t.test('real players: a tap on the progress line seeks', async () => {
+        await d.tap(1270, 409);          // (its middle)
+        const s = await d.wait((x) => x.player.state === 'playing' && x.player.position > 25);
+        assert(s.player.position < 50, 'at ' + s.player.position + ' s of 60');
+        await shot('real-player-now-playing');
+        assert(wavs().length >= 2, 'a seek is a new player');
+        await heard(chordOf(s.player.track.id));
+    }, slow);
+
+    t.test('real players: the queue goes on to the next track', async () => {
+        const id = (await d.status()).player.track.id;
+        await d.tap(1800, 409);          // near the end
+        const s = await d.wait((x) => x.player.track && x.player.track.id !== id && x.player.position > 2.5, null, 30);
+        await heard(chordOf(s.player.track.id));
+    }, slow);
+
+    t.test('real players: a music video\'s picture is on the screen, and moves', async () => {
+        await tap(TAB.library);
+        await tap(BAR.home);
+        await d.turn(9);                 // (the last row is Now playing, Videos is over it)
+        await d.turn(-1);
+        await d.settle();
+        await shot('library-end');
+        await open(null, /favorites\/videos/);
+        await d.press();
+        await d.wait((x) => x.player.state === 'playing' && x.player.video);
+        await d.tap(TAB.now[0], TAB.now[1]);
+        // FFmpeg's testsrc2: its bars, the picture 720 high in the middle of the screen
+        await waitColour(400, 330, [255, 25, 0]);
+        await waitColour(1500, 330, [0, 230, 255]);
+        await shot('video-controls');
+        const was = await look();
+        await until(was, false, 'the picture stands still');
+        await d.settle(10000, 5000);     // (the controls go after 4 s)
+        await shot('video');
+        const w = wavs();
+        assert(level(w[w.length - 1], 1, 330) > 0.05, 'the video\'s 330 Hz');
+    }, slow);
+
+    t.test('real players: the end leaves none running and no frame file', async () => {
+        const errors = d.page.errors;
+        const mine = fs.readdirSync('/dev/shm').filter((f) => f.indexOf('mgu-video-tidal-desktop-' + process.pid) === 0);
+        assert.strictEqual(mine.length, 1);
+        await d.close();
+        d = null;
+        assert.deepStrictEqual(errors, []);
+        assert(!fs.existsSync('/dev/shm/' + mine[0]));
+        const left = fs.readdirSync('/proc').filter((p) => { try { return /tidal-(player|video)$/.test(fs.readlinkSync('/proc/' + p + '/exe')) && fs.readFileSync('/proc/' + p + '/stat', 'utf8').split(' ')[3] === String(process.pid); } catch (e) { return false; } });
+        assert.deepStrictEqual(left, []);
+    }, slow);
+}
 
 // (a failed test leaves its desktop open for the next ones: closed here)
 t.run().then(() => (d ? d.close() : null)).then(() => process.exit());
