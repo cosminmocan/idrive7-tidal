@@ -157,6 +157,7 @@ function cannedAnswer(svc, r) {
         case 'artistVideos': return items([VIDEO]);
         case 'folders': return ok({ total: svc.folders.length, items: svc.folders.slice(r.offset || 0, (r.offset || 0) + (r.limit || 50)) });
         case 'folder': return svc.folders.some((f) => f.id === r.folderId) ? items([PLAYLIST, SAVED]) : { id: r.id, ok: false, error: 'not-found' };
+        case 'saved': return items([Object.assign({}, TRACK, { saved: true })]);
         case 'browse': return browse(r, ok);
         case 'similar': return items([r.kind === 'artist' ? ARTIST : ALBUM]);
         case 'cover': return ok({ mime: 'image/jpeg', data: COVER });
@@ -168,6 +169,7 @@ function cannedAnswer(svc, r) {
             if (r.quality) svc.state.prefs.quality = r.quality;
             if (r.videoHeight) svc.state.prefs.videoHeight = r.videoHeight;
             if (typeof r.normalize === 'boolean') svc.state.prefs.normalize = r.normalize;
+            if (typeof r.keepSongs === 'boolean') svc.state.prefs.keepSongs = r.keepSongs;
             return ok({ prefs: svc.state.prefs });
         default: return ok();   // play, pause, resume, next, prev, stop, exit
     }

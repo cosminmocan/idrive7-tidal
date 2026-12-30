@@ -404,12 +404,12 @@ test('Q5 prefs.normalize: a boolean in the prefs command, its answer, status.pre
     ['`MGU_GAIN_DB`'].forEach((w) => assert.ok(DOC.indexOf(w) >= 0, w + ' is documented'));
 });
 
-test('Q5 status.cache: absent (not yet filled), or {ahead: [{id, kind, bytes, complete}], keptBytes, keptLimit}', () => {
+test('Q5 status.cache: absent (a service before contract 8), or {ahead: [{id, kind, bytes, complete}], keptBytes, keptLimit}', () => {
     assert.deepStrictEqual(P.validateAnswer('status', statusWith((s) => { s.cache = { ahead: [{ id: 5, kind: 'track', bytes: 1000, complete: false }], keptBytes: 0, keptLimit: null }; })), []);
     assert.deepStrictEqual(P.validateAnswer('status', statusWith((s) => { s.cache = { ahead: [], keptBytes: 5, keptLimit: 2147483648 }; })), []);
     assert.ok(P.validateAnswer('status', statusWith((s) => { s.cache = { ahead: [{ id: 5 }], keptBytes: 0, keptLimit: null }; })).length > 0);
     assert.ok(P.validateAnswer('status', statusWith((s) => { s.cache = 'full'; })).length > 0);
-    assert.ok(/status\.cache[\s\S]{0,400}not yet filled/i.test(DOC), 'the document says it is not filled yet');
+    assert.ok(/`cache` \| contract 5, optional; filled since contract 8/.test(DOC), 'the document says since when it is filled');
 });
 
 test('Q5 compatibility: the status of a service before contract 5 is still valid, and every contract-5 field is optional in it', () => {

@@ -280,6 +280,47 @@ t.test('a folder of the playlists and a mood: each opens the next, a playlist in
     assert.deepStrictEqual(paths(/my-collection/).filter((x) => !/^GET /.test(x)), []);
 }, slow);
 
+t.test('songs kept in the car: turned on in Settings, a song heard twice is kept; with no internet it plays from "Available offline"', async () => {
+    const fake = d.desktop.fake, lease = fs.readFileSync(d.desktop.leasePath);
+    let t0 = null, was = 0;
+    try {
+        await tap(TAB.settings); await d.turn(20); await d.settle();
+        await tap([1810, 421]);
+        await d.wait('prefs.keepSongs', 'true');
+        await shot('keep-songs');
+        await tap([1800, 126]); await tap(BAR.home); await tap(TAB.library);
+        await tap(row(1)); await d.settle(700, 6000);
+        // (whichever song the list, sorted by the scenarios before, has first; made short, so that it is heard to its end)
+        await tap(row(1));
+        const id = (await d.wait((x) => x.player.queueIndex === 0 && x.player.state === 'playing')).player.track.id;
+        t0 = fake.data.tracks.filter((x) => x.id === id)[0];
+        was = t0.duration; t0.duration = 2;
+        for (let i = 0; i < 2; i++) {
+            await d.tap(...row(1));
+            await d.wait((x) => x.player.queueIndex === 0);
+            await d.wait((x) => x.player.queueIndex === 1 && x.player.state === 'playing');
+        }
+        const s = await d.wait((x) => x.cache.keptBytes > 0);
+        assert.strictEqual(s.cache.keptLimit, 2 * 1024 * 1024 * 1024);
+        await tap(BAR.home); await tap(row(1)); await d.settle(700, 6000);
+        await shot('kept-mark');
+        await tap(BAR.home);
+        fs.unlinkSync(d.desktop.leasePath);
+        await d.wait('online', 'false');
+        await d.settle(700, 6000);
+        await shot('no-internet');
+        const n = fake.log.length, before = await look();
+        await d.tap(780, 487);
+        await until(before, false, 'the list did not open');
+        await d.settle();
+        await shot('available-offline');
+        await tap(row(1));
+        await d.wait((x) => x.player.track && x.player.track.id === id && x.player.state === 'playing' && x.player.queueLength === 1);
+        await d.wait('player.state', 'idle');
+        assert.deepStrictEqual(fake.log.slice(n), [], 'nothing asked');
+    } finally { if (t0) t0.duration = was; fs.writeFileSync(d.desktop.leasePath, lease); }
+}, slow);
+
 t.test('the end: nothing is left running, no folder left, no error on the page', async () => {
     const errors = d.page.errors, pids = [d.desktop.emuPid, d.page.pid], sock = d.sock;
     await d.close();

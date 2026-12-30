@@ -314,7 +314,7 @@ test('screen: info.list says where the list is; with a shift its rows are drawn 
 test('screen: My music and search\'s results tell their place too (search, S3: 5 rows of 78 from 114, right of the keyboard); a shift moves the results', () => {
     const lib = M.reduce(M.initial(), { type: 'status', state: Object.assign(defaultState(), { login: 'logged-in' }) });
     const a = drawn(lib).info.list;
-    assert.deepStrictEqual([a.key, a.y, a.vis, a.count], ['LIBRARY', L.Y0, 6, 8]);
+    assert.deepStrictEqual([a.key, a.y, a.vis, a.count], ['LIBRARY', L.Y0, 6, 9]);
     let s = M.reduce(lib, { type: 'open-search' });
     'tone'.split('').forEach((ch) => { s = M.reduce(s, { type: 'key', key: ch }); });
     s = M.reduce(s, { type: 'search-submit' });

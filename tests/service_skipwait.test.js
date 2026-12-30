@@ -31,7 +31,8 @@ function setup(files, seconds) {
         streamUrl: (id, quality) => ({ url: files.url('t' + id), codec: 'aac', quality: quality }),
     };
     return startService({ client: true, record: true, files: { 'session.json': SESSION }, tidal: tidal,
-        service: { playerEnv: { FAKE_TICK_MS: '20', FAKE_SECONDS: seconds || '100' } } })
+        // (nothing loaded ahead of play here: what is fetched is the item's own; tests/service_saved.test.js has the rest)
+        service: { aheadTracks: 0, playerEnv: { FAKE_TICK_MS: '20', FAKE_SECONDS: seconds || '100' } } })
         .then((h) => h.req({ cmd: 'search', query: 'x' }).then(() => h));   // the service learns the titles
 }
 const st = (h) => h.status().then((s) => s.player);

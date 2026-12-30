@@ -373,7 +373,7 @@ function createApp(ctx, kit) {
     const lyrics = LV.createLyrics({ ask: (cmd, p) => ask(cmd, p, SLOW_MS), changed: render, where: () => (info && info.npView) || null });
 
     /* ---------- polling ---------- */
-    let polling = false, heightSent = false, normalizeSent = false;
+    let polling = false, heightSent = false, normalizeSent = false, keepSent = false;
     function poll() {
         if (polling || stopped) return;
         polling = true;
@@ -388,6 +388,9 @@ function createApp(ctx, kit) {
                 // "Even volume" (F4) the same way, to a service that has it (its prefs carry normalize)
                 const hasN = s.service.prefs && s.service.prefs.normalize;
                 if (!normalizeSent && typeof hasN === 'boolean' && normalizeSetting() !== hasN) { normalizeSent = true; sendNormalize(); }
+                // "Keep songs" (contract 8) too
+                const hasK = s.service.prefs && s.service.prefs.keepSongs;
+                if (!keepSent && typeof hasK === 'boolean' && keepSetting() !== hasK) { keepSent = true; sendKeep(); }
                 checkFile();
             } else if (a.error === 'no-service') dispatch({ type: 'no-service' });
             audio.update(s.player);
@@ -575,7 +578,10 @@ function createApp(ctx, kit) {
     function sendNormalize() {
         if (s.service.prefs && typeof s.service.prefs.normalize === 'boolean') ask('prefs', { normalize: normalizeSetting() });
     }
-    if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'videoHeight') sendVideoHeight(); else if (k === 'normalize') sendNormalize(); });
+    /** the "Keep songs" setting (contract 8): on only when ticked */
+    function keepSetting() { return ctx.settings.get('keepSongs') === true; }
+    function sendKeep() { if (s.service.prefs && typeof s.service.prefs.keepSongs === 'boolean') ask('prefs', { keepSongs: keepSetting() }); }
+    if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'videoHeight') sendVideoHeight(); else if (k === 'normalize') sendNormalize(); else if (k === 'keepSongs') sendKeep(); });
 
     // the playing track on the instrument cluster, where cluster-render is installed (it runs itself and ends with the app)
     require('./cluster').forApp(ctx, kit, { request: (cmd, p) => ask(cmd, p, SLOW_MS), player: () => s.player, speakers: () => audio.state(), stopped: () => stopped, where: () => progress.at(now()) });
