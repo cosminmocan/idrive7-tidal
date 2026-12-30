@@ -13,6 +13,10 @@
  * 4. with --record, save TIDAL's raw answers, scrubbed of tokens and account data, in DIR/fixtures/ to compare
  *    with tests/fixtures/tidal/.
  *
+ * 5. contract 7 (reference/plan-contract7.md, step 0): read-only questions about what its features need: the orders the
+ *    favourites take, an artist's radio, albums, videos and similar ones, the user's own playlists and a playlist's
+ *    ETag, TIDAL's v2 folders and saved mixes, the mood and genre pages. Nothing is written to the account.
+ *
  * DIR (default reference/live-check, which git ignores) keeps the session between runs, the samples and the
  * fixtures. Name servers come from /etc/resolv.conf (the car uses mgu-uplink's lease instead).
  */
@@ -124,6 +128,31 @@ function scrubManifest(m) {
     return Buffer.from(JSON.stringify(out)).toString('base64');
 }
 
+/** whose playlist: no id, no name, no picture; only which fields there are */
+function scrubCreator(x) {
+    const out = scrub(x);
+    Object.keys(out).forEach((k) => { if (typeof out[k] === 'string') out[k] = 'redacted'; });
+    return Object.assign(out, { id: 0 });
+}
+/** a deep copy in which every object with a creator says whether that is the user (`own`): scrub() takes the id away */
+function markOwn(v, userId) {
+    if (Array.isArray(v)) return v.map((x) => markOwn(x, userId));
+    if (!v || typeof v !== 'object') return v;
+    const out = {};
+    Object.keys(v).forEach((k) => { out[k] = markOwn(v[k], userId); });
+    if (v.creator && typeof v.creator === 'object') out.own = typeof v.creator.id === 'number' ? v.creator.id === userId : null;
+    return out;
+}
+/** a page's modules in a line each: TYPE "title": items */
+function moduleFacts(j) {
+    const out = [];
+    ((j && Array.isArray(j.rows) && j.rows) || []).forEach((r) => ((r && r.modules) || []).forEach((m) => {
+        const items = m && m.pagedList && Array.isArray(m.pagedList.items) ? m.pagedList.items : m && Array.isArray(m.items) ? m.items : [];
+        if (m) out.push(m.type + ' "' + (m.title || '') + '": ' + items.length + (m.showMore ? ' (showMore)' : ''));
+    }));
+    return out;
+}
+
 /** a deep copy without tokens, account fields, emails, the user's id or stream addresses */
 function scrub(v, key) {
     if (key === 'manifest' && typeof v === 'string') return scrubManifest(v);
@@ -138,7 +167,7 @@ function scrub(v, key) {
             const x = v[k];
             if (SECRET_KEY.test(k) && x !== null && x !== undefined) out[k] = 'redacted';
             else if (USER_KEY.test(k) && x !== null && x !== undefined) out[k] = typeof x === 'number' ? 123456789 : 'redacted';
-            else if (k === 'creator' && x && typeof x === 'object') out[k] = Object.assign(scrub(x), { id: 0 });
+            else if (k === 'creator' && x && typeof x === 'object') out[k] = scrubCreator(x);
             else out[k] = scrub(x, k);
         });
         return out;
@@ -370,6 +399,72 @@ function main(o) {
             });
     }
 
+    /** contract 7's questions, one after another, GETs only; each: { name, outcome, count, total, ... } */
+    function contract7(first) {
+        const c = { checks: [], etag: null, folders: null };
+        report.contract7 = c;
+        let uid = null;
+        try { uid = JSON.parse(fs.readFileSync(path.join(state, 'session.json'), 'utf8')).userId; } catch (e) { /* none */ }
+        const me = 'users/' + uid + '/', V2 = { v2: true }, page = { deviceType: 'BROWSER' };
+        print('');
+        print('Contract 7 (read-only):');
+        function ask(name, p, params, o) {
+            return tidal._answer(p, params, o).then((a) => {
+                const j = a.json, items = j && Array.isArray(j.items) ? j.items : null;
+                const x = { name: name, outcome: 'ok', count: items ? items.length : null, total: j && typeof j.totalNumberOfItems === 'number' ? j.totalNumberOfItems : null };
+                if (j && Array.isArray(j.rows)) x.modules = moduleFacts(j);
+                if (j && j.cursor !== undefined) x.cursor = !!j.cursor;
+                if (items && items[0]) x.fields = Object.keys(items[0]).sort().join(' ');
+                c.checks.push(x);
+                record(name, markOwn(j, uid));
+                print('  ' + name + ': ok' + (x.count !== null ? ', ' + x.count + ' items' + (x.total !== null ? ' of ' + x.total : '') : ''));
+                (x.modules || []).forEach((m) => print('      ' + m));
+                return a;
+            }, (e) => {
+                const x = { name: name, outcome: probeOutcome(e), status: e.status || null };
+                c.checks.push(x);
+                print('  ' + name + ': ' + x.outcome + (x.status ? ' (HTTP ' + x.status + ')' : ''));
+                return null;
+            });
+        }
+        /** the first link of a page: TIDAL's apiPath, asked as it is given */
+        function linked(name, a) {
+            let to = null;
+            (((a && a.json && a.json.rows) || [])).forEach((r) => ((r && r.modules) || []).forEach((m) => {
+                ((m && m.pagedList && m.pagedList.items) || []).forEach((it) => { if (!to && it && typeof it.apiPath === 'string') to = it.apiPath; });
+            }));
+            if (!to) return undefined;
+            print('  a link of ' + name + ': ' + to);
+            return /^pages\/[A-Za-z0-9_\/-]+$/.test(to) ? ask(name + '_link', to, page) : undefined;
+        }
+        const ORDERS = { tracks: ['NAME', 'ARTIST', 'ALBUM', 'DATE', 'LENGTH'], albums: ['NAME', 'ARTIST', 'DATE', 'RELEASE_DATE'], artists: ['NAME', 'DATE'], videos: ['NAME', 'ARTIST', 'DATE'] };
+        const steps = [];
+        Object.keys(ORDERS).forEach((k) => ORDERS[k].forEach((o) => steps.push(() => ask('favorites_' + k + '_' + o, me + 'favorites/' + k,
+            { offset: 0, limit: 5, order: o, orderDirection: /DATE/.test(o) ? 'DESC' : 'ASC' }))));
+        const art = first.artistId, few = { offset: 0, limit: 5 };
+        if (art) {
+            steps.push(() => ask('artist_radio', 'artists/' + art + '/radio', few), () => ask('artist_mix', 'artists/' + art + '/mix', {}), () => ask('artist_albums', 'artists/' + art + '/albums', few),
+                () => ask('artist_eps', 'artists/' + art + '/albums', Object.assign({ filter: 'EPSANDSINGLES' }, few)), () => ask('artist_videos', 'artists/' + art + '/videos', few), () => ask('artist_similar', 'artists/' + art + '/similar', few));
+        }
+        if (first.album) steps.push(() => ask('album_similar', 'albums/' + first.album.id + '/similar', few));
+        steps.push(() => ask('own_playlists', me + 'playlists', few).then((a) => {
+            const p = a && a.json && a.json.items && a.json.items[0];
+            if (!p || !p.uuid) return undefined;
+            return ask('playlist', 'playlists/' + p.uuid, {}).then((b) => {
+                c.etag = !!(b && b.headers && b.headers.etag);
+                print('  a playlist\'s ETag: ' + (c.etag ? 'there' : 'none'));
+            });
+        }));
+        const folder = (kind) => ({ folderId: 'root', offset: 0, limit: 50, order: 'NAME', includeOnly: kind });
+        steps.push(() => ask('v2_mixes', 'favorites/mixes', { offset: 0, limit: 50 }, V2), () => ask('v2_playlists', 'my-collection/playlists/folders', folder('PLAYLIST'), V2),
+            () => ask('v2_folders', 'my-collection/playlists/folders', folder('FOLDER'), V2).then((a) => {
+                c.folders = a && a.json && Array.isArray(a.json.items) ? a.json.items.length : null;
+                print('  playlist folders: ' + (c.folders === null ? 'not known' : c.folders));
+            }));
+        ['moods', 'genre_page'].forEach((n) => steps.push(() => ask('page_' + n, 'pages/' + n, page).then((a) => linked('page_' + n, a))));
+        return steps.reduce((p, f) => p.then(f), Promise.resolve());
+    }
+
     return login().then(() => {
         report.loggedIn = true;
         return tidal.favorites('tracks', 0, 10);
@@ -382,7 +477,7 @@ function main(o) {
         const first = fav.items.filter((t) => t.streamReady)[0];
         if (!first) { print('No playable favourite: add one in the TIDAL app.'); return undefined; }
         print('Stream addresses for: ' + first.title + ' (' + first.id + ')');
-        return sample(first.id, 'HIGH').then(() => phase5(first, fav.items)).then(() => first);
+        return sample(first.id, 'HIGH').then(() => phase5(first, fav.items)).then(() => contract7(first)).then(() => first);
     }).then((first) => {
         if (!opts.record) return undefined;
         let uid = null;
@@ -435,7 +530,7 @@ if (require.main === module) {
     let o;
     try { o = parseArgs(process.argv.slice(2)); } catch (e) { process.stderr.write(e.message + '\n'); process.exit(2); }
     main(o).then((report) => {
-        process.stdout.write('\nReport:\n' + JSON.stringify({ streams: report.streams, favorites: report.favorites.length, fixtures: report.fixtures }, null, 2) + '\n');
+        process.stdout.write('\nReport:\n' + JSON.stringify({ streams: report.streams, favorites: report.favorites.length, contract7: report.contract7, fixtures: report.fixtures }, null, 2) + '\n');
         process.exit(0);
     }, (e) => { process.stderr.write('live check failed: ' + (e.code ? e.code + ': ' : '') + e.message + '\n'); process.exit(1); });
 }

@@ -16,6 +16,7 @@
  *   tidal.setFavorite(kind, id, on) -> boolean / tidal.isFavorite(kind, id) -> boolean   (F1: lib/tidal/favorite.js)
  *   tidal.lyrics(trackId) -> { lines, plain, provider } (GET tracks/<id>/lyrics, task F5; TIDAL's 404: both null)
  *   tidal._get(path, params)   // the raw API GET (diagnostics, tests)
+ *   tidal._answer(path, params, { v2 }) -> { json, headers }
  *
  * Every rejection is an Error with a control-socket code (lib/tidal/errors.js).
  */
@@ -96,6 +97,8 @@ function createTidal(o) {
         lyrics: lyrics.lyrics,
         // the raw GET the library is built on (tools/live-check.js records fixtures with it)
         _get: (p, params) => api.get(p, params),
+        // the same with the answer's headers, or at TIDAL's v2 API ({ v2: true })
+        _answer: (p, params, o) => api.answer(p, params, o),
     };
 }
 

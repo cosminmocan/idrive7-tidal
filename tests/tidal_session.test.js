@@ -246,6 +246,29 @@ test('429 without Retry-After waits 60 s; TIDAL\'s abuse 403 waits 30 minutes', 
 
 /* ---------- logout ---------- */
 
+// contract 7: TIDAL's v2 API (playlist folders, saved mixes) and an answer's headers (a playlist's ETag)
+test('v2: the same token and country at the v2 address made from the api one; a 401 refreshes once there too', () => withEnv({ loggedIn: true }, (env) => {
+    env.fake.expireAccessTokens();
+    return env.tidal._answer('my-collection/playlists/folders', { folderId: 'root', limit: 50 }, { v2: true }).then((r) => {
+        assert.ok(Array.isArray(r.json.items));
+        const c = env.fake.requests('/api/v2/my-collection/playlists/folders');
+        assert.strictEqual(c.length, 2, 'the 401, then the retry');
+        assert.strictEqual(env.fake.counts.refresh, 1);
+        assert.deepStrictEqual(c[1].query, { countryCode: 'RO', folderId: 'root', limit: '50' });
+        assert.ok(/^Bearer /.test(c[1].headers.authorization));
+        assert.ok(env.fake.log.every((e) => /^\/(api\/v2|auth)\//.test(e.path)), 'nothing at v1');
+    });
+}));
+
+test('an answer\'s headers: a playlist\'s ETag', () => withEnv({ loggedIn: true }, (env) => {
+    const uuid = env.fake.data.playlists[0].uuid;
+    return env.tidal._answer('playlists/' + uuid, {}).then((r) => {
+        assert.strictEqual(r.json.uuid, uuid);
+        assert.strictEqual(r.headers.etag, env.fake.etagOf(uuid));
+        assert.ok(r.headers.etag);
+    });
+}));
+
 test('logout deletes the session file and the cover cache', () => withEnv({ loggedIn: true }, (env) => {
     fs.mkdirSync(env.coverDir);
     fs.writeFileSync(path.join(env.coverDir, '24f52ab0-e7d6-414d-a650-20a4c686aa57.jpg'), 'x');
