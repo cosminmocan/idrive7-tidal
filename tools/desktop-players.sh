@@ -1,32 +1,22 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# desktop-players.sh [native|docker] - the real players for this computer, for `make desktop` (docs/DESKTOP.md).
-#   native (the default)  g++ and make: FFmpeg n6.1.2 (the pinned archive of native/tidal-player/build.sh, checked by
-#                         sha256) once, with what both players need, then their own build.mk; into build/desktop/players.
-#                         Linux only.
-#   docker                the repository's own Docker builds for this computer's CPU (native/*/build.sh)
+# desktop-players.sh - the real players for this computer, for `make desktop` (docs/DESKTOP.md), with g++ and make:
+# FFmpeg n6.1.2 (the pinned archive of native/tidal-player/build.sh, checked by sha256) once, with what both players need,
+# then their own build.mk; into build/desktop/players. Linux only.
 # The car's binaries (make player, make video-player) are not made here and do not change.
 set -eu
 # a system's own compiler settings (CachyOS, makepkg: -march, LTO, hardening) and the caller's make variables stay out:
 # the players are built with their own flags, as for the car
 unset CC CXX LD AR NM RANLIB CPPFLAGS CFLAGS CXXFLAGS LDFLAGS LTOFLAGS MAKEFLAGS MFLAGS MAKEOVERRIDES GNUMAKEFLAGS CPATH LIBRARY_PATH || :
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-case "${1:-native}" in
-    docker)
-        command -v docker >/dev/null || { echo "docker is missing" >&2; exit 1; }
-        make -s -C "$ROOT/native/tidal-player" test-target
-        make -s -C "$ROOT/native/tidal-video" test-target
-        exit 0 ;;
-    native) ;;
-    *) echo "usage: $0 [native|docker]" >&2; exit 2 ;;
-esac
+case "$ROOT" in *[[:space:]]*) echo "the players cannot be built in a folder with a space in its path: $ROOT" >&2; exit 1 ;; esac
 
 [ "$(uname -s)" = Linux ] || { echo "the players build natively on Linux only (they play through ALSA)" >&2; exit 1; }
 need="g++ make curl tar strip sha256sum"
 case "$(uname -m)" in x86_64) need="$need nasm" ;; esac      # (FFmpeg's fast H.264 decoder)
 miss=
 for t in $need; do command -v "$t" >/dev/null || miss="$miss $t"; done
-[ -z "$miss" ] || { echo "missing:$miss. Arch: sudo pacman -S --needed base-devel nasm alsa-lib pipewire-alsa; Debian: sudo apt install build-essential nasm curl pipewire-alsa. Or: make desktop-players HOW=docker" >&2; exit 1; }
+[ -z "$miss" ] || { echo "missing:$miss. Arch: sudo pacman -S --needed base-devel nasm alsa-lib pipewire-alsa; Debian: sudo apt install build-essential nasm curl pipewire-alsa" >&2; exit 1; }
 
 B=$ROOT/build/desktop/players
 FF=$B/ffmpeg

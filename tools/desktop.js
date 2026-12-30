@@ -52,11 +52,8 @@ function parseArgs(argv) {
 
 /** the players that start on this computer: { player, video } (paths, or null) */
 function findPlayers() {
-    const cpu = { x64: '', arm64: 'arm64' }[process.arch];
     const runs = (bin) => { try { return fs.existsSync(bin) && cp.spawnSync(bin, ['--version'], { timeout: 5000 }).status === 0; } catch (e) { return false; } };
-    const find = (name) => [path.join(BUILD, 'players', 'out', name)]                          // tools/desktop-players.sh
-        .concat(cpu === undefined ? [] : path.join(ROOT, 'native', name, 'build', cpu, 'out', name))      // Docker (make player, test-target)
-        .filter(runs)[0] || null;
+    const find = (name) => [path.join(BUILD, 'players', 'out', name)].filter(runs)[0] || null;       // tools/desktop-players.sh
     return { player: find('tidal-player'), video: find('tidal-video') };
 }
 
