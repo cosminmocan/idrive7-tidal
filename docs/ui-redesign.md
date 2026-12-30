@@ -418,3 +418,21 @@ Not wanted (the owner): an artist page, TIDAL's own home page.
 | 5 | Add an album and an artist to the favourites, then remove them | TIDAL's phone app shows the same. "Can't change favourites": the QR login may not write; send a QR log |
 | 6 | Now playing: tap the artist, then BACK | The artist's tracks, then now playing |
 | 7 | Home screen: add the TIDAL widget, small and big; play, pause, skip; restart the car | It is in the widget list; the cover, title, artist and bar follow within a second or two; nothing is cut at the edges; a tap opens TIDAL. A placed widget makes the car start the app by itself: note whether the start of the car or the sound suffers |
+
+## More to browse (contract 7, 2026-12-30)
+
+| | Rule |
+|---|---|
+| Buttons in the caption | Up to two, at the right end of a list's caption (`captionbar.js`): the ones the list has, Shuffle always the last. Push up from the rows: the last one; the knob goes along them; up again: the tabs |
+| Their menus | The plate of a row's menu, under the button; push left, BACK or a tap beside it closes only the menu |
+| Sort | Over the four favourites lists: "Sort: Date added", and a menu of the ways that list can be sorted, the one in use marked. Choosing one loads the list again from its first row; each list keeps its choice (`sort.json` in the app's data folder) once it came so. When it does not come (no internet, TIDAL refuses) the rows that were there come back, with a note; a list opened in an order that cannot be had comes in date order. A list sorted anew is no longer "the list that plays" (push right on now playing) until it is in the order it plays in |
+| More | Over an artist's tracks (Go to artist, now playing's artist, a search result): what else TIDAL has of the artist: Radio, Albums, Singles and EPs, Similar artists, Videos. Each opens a list; push left comes back. It is there also while the tracks load or when there are none |
+| Row menus | An artist: Play, Shuffle, Radio, Albums, the favourites. An album: Play, Shuffle, Go to artist, Similar albums, the favourites |
+
+### Car check (what only the car can show)
+
+| # | Do | Expected |
+|---|---|---|
+| 1 | Now playing: tap the artist; More > Radio, with the controller, then by touch | The artist's radio plays; now playing says "Radio: <artist>". "No radio for this artist" on several known artists: send a QR log |
+| 2 | Favourite tracks: Sort, each way in turn; the same for albums, artists and videos; close the app, open it again | Each time the list is in that order, also far down; the choice is kept. "TIDAL could not sort this list": note which one |
+| 3 | An artist's More: Albums, Singles and EPs, Similar artists, Videos; hold an album: Similar albums | Each list is the right one and complete (compare a long one with the phone); an album without similar ones: "Nothing here yet."; a video plays |

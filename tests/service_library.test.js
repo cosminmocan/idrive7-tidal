@@ -84,6 +84,21 @@ test('search by kind (S3): each kind reaches TIDAL as asked and comes back as it
     } finally { await h.close(); }
 });
 
+test('favorites sorted (contract 7): each order is its own list in the cache; a changed favourite makes every order fresh', async () => {
+    const h = await startService(loggedIn());
+    try {
+        const ask = (order) => h.req(Object.assign({ cmd: 'favorites', kind: 'tracks' }, order ? { order: order } : {}));
+        const asked = () => h.cfg.calls.filter((c) => c.method === 'favorites').map((c) => c.args[3]);
+        await ask('NAME'); await ask('ARTIST'); await ask(); await ask('NAME');
+        assert.deepStrictEqual(asked(), ['NAME', 'ARTIST', undefined], 'three lists, the fourth from the cache');
+        await h.req({ cmd: 'favorite', kind: 'track', itemId: 9000, on: true });
+        const a = await ask('NAME');
+        assert.deepStrictEqual([asked().length, a.items[0].id], [4, 9000], 'the list fetched with an order too');
+        assert.deepStrictEqual([(await ask('NAME')).order, (await ask('NAME')).order, (await ask()).order], ['NAME', 'NAME', undefined], 'the answer says which order it is in, from the cache too');
+        for (const bad of [{ kind: 'tracks', order: 'RELEASE_DATE' }, { kind: 'artists', order: 'ALBUM' }, { kind: 'tracks', order: 1 }]) assert.strictEqual((await h.req(Object.assign({ cmd: 'favorites' }, bad))).error, 'bad-request', JSON.stringify(bad));
+    } finally { await h.close(); }
+});
+
 test('artist (S3): the artist\'s tracks, paged; an unknown artist is not-found; a bad id is bad-request', async () => {
     const h = await startService(loggedIn({ tidal: { library: S3_LIB() } }));
     try {
@@ -97,6 +112,22 @@ test('artist (S3): the artist\'s tracks, paged; an unknown artist is not-found; 
         assert.strictEqual((await h.req({ cmd: 'artist', artistId: 5 })).error, 'not-found');
         assert.strictEqual((await h.req({ cmd: 'artist', artistId: 'x' })).error, 'bad-request');
         assert.strictEqual((await h.req({ cmd: 'artist' })).error, 'bad-request');
+    } finally { await h.close(); }
+});
+
+test('contract 7: an artist\'s albums, singles, videos and what is like one: each its own list, also in the cache; bad ones refused', async () => {
+    const VID = Object.assign(track(9, 'A video'), { kind: 'video', album: null });
+    const h = await startService(loggedIn({ tidal: { library: Object.assign(library(), { artistAlbums: { 8847: [ALBUM] }, artistSingles: { 8847: [Object.assign({}, ALBUM, { id: 2, title: 'Single' })] },
+        artistVideos: { 8847: [VID] }, similar: { 'album:5': [ALBUM], 'artist:5': [{ id: 7, name: 'Air', coverId: null }] } }) } }));
+    try {
+        const reqs = [{ cmd: 'artistAlbums', artistId: 8847 }, { cmd: 'artistAlbums', artistId: 8847, filter: 'EPSANDSINGLES' }, { cmd: 'artistVideos', artistId: 8847 }, { cmd: 'similar', kind: 'album', itemId: 5 }, { cmd: 'similar', kind: 'artist', itemId: 5 }, { cmd: 'similar', kind: 'artist', itemId: 6 }];
+        for (let round = 0; round < 2; round++) {
+            const got = [];
+            for (const r of reqs) { const a = await h.req(r); assert.deepStrictEqual(P.validateAnswer(r.cmd, a), [], JSON.stringify(a)); got.push(a.items.map((x) => x.title || x.name)); }
+            assert.deepStrictEqual(got, [[ALBUM.title], ['Single'], ['A video'], [ALBUM.title], ['Air'], []]);
+        }
+        assert.deepStrictEqual(['artistAlbums', 'artistVideos', 'similar'].map((m) => count(h.cfg, m)), [2, 1, 3], 'the second round from the cache');
+        for (const bad of [{ cmd: 'artistAlbums' }, { cmd: 'artistAlbums', artistId: 1, filter: 'x' }, { cmd: 'artistVideos', artistId: -1 }, { cmd: 'similar', kind: 'track', itemId: 1 }, { cmd: 'similar', kind: 'album' }]) assert.strictEqual((await h.req(bad)).error, 'bad-request', JSON.stringify(bad));
     } finally { await h.close(); }
 });
 

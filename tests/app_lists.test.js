@@ -92,7 +92,7 @@ test('the knob moves one row per step and stops at both ends', () => {
     assert.strictEqual(M.top(s).sel, 2, 'stops at the bottom');
     // U1: pushed up / down the controller leaves the list for the tabs / the bar; the row stays (tests/app_nav.test.js)
     const up = apply(s, N.input(s, null, { tilt: 'N' })).s;
-    assert.deepStrictEqual([M.top(up).sel, up.focus.area], [2, 'shuffle'], 'pushed up: the Shuffle button, then the tabs');
+    assert.deepStrictEqual([M.top(up).sel, up.focus.area], [2, 'caption'], 'pushed up: the Shuffle button, then the tabs');
     const down = apply(s, N.input(s, null, { tilt: 'S' })).s;
     assert.deepStrictEqual([M.top(down).sel, down.focus.area], [2, 'bar'], 'pushed down: the bar');
 });

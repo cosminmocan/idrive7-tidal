@@ -10,12 +10,16 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     // contract 5 (Q5, phase 5)
     'favorite', 'mode', 'queue', 'jump', 'playNext', 'radio', 'lyrics',
     // contract 6
-    'playLast'];
+    'playLast',
+    // contract 7
+    'artistAlbums', 'artistVideos', 'similar'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
 const ITEM_KINDS = ['track', 'video'];
 const FAVORITE_KINDS = ['track', 'video', 'album', 'artist'];   // contract 6: albums and artists too
+// contract 7: how `favorites` can be sorted (absent: DATE)
+const FAVORITE_ORDERS = { tracks: ['DATE', 'NAME', 'ARTIST', 'ALBUM', 'LENGTH'], albums: ['DATE', 'NAME', 'ARTIST', 'RELEASE_DATE'], artists: ['DATE', 'NAME'], videos: ['DATE', 'NAME', 'ARTIST'] };
 const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const DEFAULT_VIDEO_HEIGHT = 720;
@@ -92,7 +96,7 @@ function mix(errs, m) { nestr(errs, m, 'id'); nestr(errs, m, 'title'); str(errs,
 
 /* ---------- control socket: requests ---------- */
 const REQUEST_PARAMS = {
-    favorites: (e, r) => { oneOf(e, r, 'kind', ['tracks', 'albums', 'artists', 'videos']); paging(e, r); },
+    favorites: (e, r) => { if (oneOf(e, r, 'kind', ['tracks', 'albums', 'artists', 'videos'])) oneOf(e, r, 'order', FAVORITE_ORDERS[r.kind], true); paging(e, r); },
     playlists: (e, r) => paging(e, r),
     playlist: (e, r) => { nestr(e, r, 'uuid'); paging(e, r); },
     album: (e, r) => { int(e, r, 'albumId', 1); paging(e, r); },
@@ -116,8 +120,12 @@ const REQUEST_PARAMS = {
     jump: (e, r) => { int(e, r, 'index', 0, MAX_QUEUE - 1); },
     playNext: (e, r) => { int(e, r, 'itemId', 1); oneOf(e, r, 'kind', ITEM_KINDS, true); },
     playLast: (e, r) => { int(e, r, 'itemId', 1); oneOf(e, r, 'kind', ITEM_KINDS, true); },
-    radio: (e, r) => { int(e, r, 'trackId', 1); },
+    // (contract 7: an artist's instead)
+    radio: (e, r) => { if (r.artistId !== undefined) { int(e, r, 'artistId', 1); need(e, r.trackId === undefined, 'radio takes trackId or artistId, not both'); } else int(e, r, 'trackId', 1); },
     lyrics: (e, r) => { int(e, r, 'trackId', 1); },
+    artistAlbums: (e, r) => { int(e, r, 'artistId', 1); oneOf(e, r, 'filter', ['EPSANDSINGLES'], true); paging(e, r); },
+    artistVideos: (e, r) => { int(e, r, 'artistId', 1); paging(e, r); },
+    similar: (e, r) => { oneOf(e, r, 'kind', ['album', 'artist']); int(e, r, 'itemId', 1); paging(e, r); },
     seek: (e, r) => { num(e, r, 'position', 0); },
     log: (e, r) => { int(e, r, 'lines', 1, MAX_LOG_LINES, true); },
 };
@@ -199,7 +207,7 @@ const listAnswer = (itemFn) => (e, a) => { list(e, a, 'items', itemFn); int(e, a
 const ANSWER_FIELDS = {
     status: (e, a) => status(e, a.state),
     'login-start': (e, a) => { if (str(e, a, 'url')) need(e, /^https:\/\//.test(a.url), 'url must start with https://'); nestr(e, a, 'userCode'); int(e, a, 'expiresIn', 1); },
-    favorites: (e, a) => list(e, a, 'items', (x, it) => (it.name !== undefined ? artist(x, it) : it.numberOfTracks !== undefined ? album(x, it) : track(x, it))),
+    favorites: (e, a) => { oneOf(e, a, 'order', FAVORITE_ORDERS.tracks.concat(FAVORITE_ORDERS.albums), true); list(e, a, 'items', (x, it) => (it.name !== undefined ? artist(x, it) : it.numberOfTracks !== undefined ? album(x, it) : track(x, it))); },
     playlists: listAnswer(playlist),
     playlist: listAnswer(track),
     album: listAnswer(track),
@@ -207,6 +215,9 @@ const ANSWER_FIELDS = {
     mix: listAnswer(track),
     search: listAnswer(searchItem),
     artist: listAnswer(track),
+    artistAlbums: listAnswer(album),
+    artistVideos: listAnswer((e, v) => { need(e, v.kind === 'video', 'kind must be video'); track(e, v); }),
+    similar: listAnswer((e, v) => (v.name !== undefined ? artist(e, v) : album(e, v))),
     cover: (e, a) => { oneOf(e, a, 'mime', ['image/jpeg']); if (nestr(e, a, 'data')) need(e, /^[A-Za-z0-9+/]+=*$/.test(a.data), 'data must be base64'); },
     prefs: (e, a) => { if (need(e, isObj(a.prefs), 'prefs must be an object')) prefsOut(e, a.prefs); },
     // contract 5
@@ -308,13 +319,14 @@ function sampleParams(cmd) {
         play: { tracks: [17927864, 17927865], index: 0 }, prefs: { quality: 'HIGH' }, seek: { position: 42 }, log: { lines: 50 },
         favorite: { kind: 'track', itemId: 17927864, on: true }, mode: { shuffle: false, repeat: 'off' }, queue: { offset: 0, limit: 50 },
         jump: { index: 0 }, playNext: { itemId: 17927864, kind: 'track' }, playLast: { itemId: 17927864, kind: 'track' }, radio: { trackId: 17927864 }, lyrics: { trackId: 17927864 },
+        artistAlbums: { artistId: 8847 }, artistVideos: { artistId: 8847 }, similar: { kind: 'album', itemId: 17927863 },
     })[cmd] || {};
 }
 
 module.exports = {
     COMMANDS: COMMANDS, ERROR_CODES: ERROR_CODES, PLAYER_EVENTS: PLAYER_EVENTS, PLAYER_ERROR_CODES: PLAYER_ERROR_CODES,
     STATE_FILES: STATE_FILES, PLAYER_STATES: PLAYER_STATES, QUALITIES: QUALITIES, MAX_LIMIT: MAX_LIMIT,
-    ITEM_KINDS: ITEM_KINDS, FAVORITE_KINDS: FAVORITE_KINDS, SEARCH_KINDS: SEARCH_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES, MAX_LOG_START: MAX_LOG_START,
+    ITEM_KINDS: ITEM_KINDS, FAVORITE_KINDS: FAVORITE_KINDS, FAVORITE_ORDERS: FAVORITE_ORDERS, SEARCH_KINDS: SEARCH_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES, MAX_LOG_START: MAX_LOG_START,
     REPEAT_MODES: REPEAT_MODES, MAX_QUEUE: MAX_QUEUE, MAX_LYRICS_LINES: MAX_LYRICS_LINES, MAX_LYRICS_TEXT: MAX_LYRICS_TEXT, MAX_LYRICS_PLAIN: MAX_LYRICS_PLAIN,
     validateRequest: validateRequest, validateAnswer: validateAnswer, validatePlayerEvent: validatePlayerEvent,
     validateState: validateState, parsePlayerLine: parsePlayerLine, sampleParams: sampleParams,

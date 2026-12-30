@@ -39,6 +39,17 @@
  *                                that answers the names in fake.hosts (name -> IPv4; addVideoHls adds its hosts) and
  *                                no other (NXDOMAIN); every question in fake.dnsLog: { name, type }
  *   fake.covers[coverId] = Buffer (a JPEG; one is made up for any coverId of the catalogue otherwise)
+ *   contract 7 (tidalapi 0.9.0 artist.py, album.py, playlist.py, page.py, user.py):
+ *     fake.data.artistRadio[id] = [trackIds] or {status, body}   artists/<id>/radio (else 404); .artistMix[id] = mixId:
+ *                                artists/<id>/mix ({ id }); .artistAlbums[id] = { ALBUMS: [ids], EPSANDSINGLES: [ids] };
+ *                                .artistVideos[id], .similarArtists[id], .similarAlbums[id] = [ids] (else 404)
+ *     users/<uid>/favorites/<kind> takes order and orderDirection (an order TIDAL does not know: 400)
+ *     users/<uid>/playlists      the playlists whose creator is the user; playlists/<uuid>: one, with its ETag
+ *                                (fake.etagOf(uuid); it changes with the playlist)
+ *     fake.data.pages[path] = <page>   pages/<path>, with a deviceType only
+ *     v2 (api.tidal.com/v2): favorites/mixes (fake.data.savedMixes) and my-collection/playlists/folders: folderId,
+ *                                includeOnly PLAYLIST or FOLDER, cursor paging (offset is ignored, at most 50 a page), from
+ *                                fake.data.folders = [{ id, name, playlists: [uuids] }]
  *   fake.data                    // the catalogue (tests/fixtures/tidal/library.json), changeable
  *   fake.pageMax                 // the largest page the fake gives (TIDAL caps limit too)
  *   await fake.close();
@@ -81,6 +92,7 @@ function createFakeTidal(o) {
         counts: { refresh: 0, deviceToken: 0, sessions: 0 },
         login: null, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET,
     };
+    ['artistRadio', 'artistMix', 'artistAlbums', 'artistVideos', 'similarArtists', 'similarAlbums', 'pages'].forEach((k) => { fake.data[k] = fake.data[k] || {}; });
     let seq = 0;
     const access = {};   // token -> 'ok' | 'expired'
     const refresh = {};  // token -> 'ok' | 'revoked'
@@ -195,31 +207,77 @@ function createFakeTidal(o) {
         }
         return apiError(res, 405, 0, 'method');
     }
+    /** a favourites list in the order asked for (user.py: order, orderDirection), or null for one TIDAL does not know */
+    function ordered(kind, wrapped, q) {
+        const name = (x) => String(x.item.title || x.item.name || '').toLowerCase();
+        const artist = (x) => String((x.item.artist && x.item.artist.name) || '').toLowerCase();
+        const KEYS = { NAME: name, ARTIST: artist, ALBUM: (x) => String((x.item.album && x.item.album.title) || '').toLowerCase(), LENGTH: (x) => x.item.duration || 0, RELEASE_DATE: (x) => String(x.item.releaseDate || '') };
+        const KNOWN = { tracks: ['DATE', 'NAME', 'ARTIST', 'ALBUM', 'LENGTH'], albums: ['DATE', 'NAME', 'ARTIST', 'RELEASE_DATE'], artists: ['DATE', 'NAME'], videos: ['DATE', 'NAME', 'ARTIST'] };
+        const o = q.order || 'DATE';
+        if (KNOWN[kind].indexOf(o) < 0 || ['ASC', 'DESC'].indexOf(q.orderDirection || 'DESC') < 0) return null;
+        const down = (q.orderDirection || 'DESC') === 'DESC';
+        // (the lists of the catalogue are newest first)
+        if (o === 'DATE') return down ? wrapped : wrapped.slice().reverse();
+        const k = KEYS[o], out = wrapped.map((x, i) => ({ x: x, i: i })).sort((a, b) => { const p = k(a.x), r = k(b.x); return p < r ? -1 : p > r ? 1 : a.i - b.i; }).map((y) => y.x);
+        return down ? out.reverse() : out;
+    }
+    const etags = {};   // uuid -> how often it changed
+    fake.etagOf = (uuid) => '"' + uuid.slice(0, 8) + '-' + (etags[uuid] || 0) + '"';
+    fake.touchPlaylist = (uuid) => { etags[uuid] = (etags[uuid] || 0) + 1; };
+    /** api.tidal.com/v2 (user.py Favorites.mixes, playlists, playlist_folders; playlist.py Folder) */
+    function api2(req, res, p, q) {
+        if (!signedIn(req, res, q)) return undefined;
+        const d = fake.data;
+        if (p === 'favorites/mixes' && req.method === 'GET') return paged(res, q, (d.savedMixes || []).map((m) => Object.assign({ dateAdded: '2024-01-01T00:00:00.000+0000' }, m)));
+        if (p === 'my-collection/playlists/folders' && req.method === 'GET') {
+            const folders = d.folders || [], at = folders.filter((f) => f.id === q.folderId)[0];
+            if (!at && q.folderId !== 'root') return apiError(res, 404, 2001, 'Folder not found');
+            const inFolders = folders.reduce((a, f) => a.concat(f.playlists), []);
+            const pls = d.playlists.filter((pl) => (at ? at.playlists.indexOf(pl.uuid) >= 0 : inFolders.indexOf(pl.uuid) < 0));
+            const all = (q.includeOnly === 'PLAYLIST' || at ? [] : folders.map((f) => ({ trn: 'trn:folder:' + f.id, itemType: 'FOLDER', name: f.name, parent: null, addedAt: '2024-01-01T00:00:00.000Z',
+                data: { trn: 'trn:folder:' + f.id, id: f.id, name: f.name, createdAt: '2024-01-01T00:00:00.000Z', lastModifiedAt: '2024-01-01T00:00:00.000Z', totalNumberOfItems: f.playlists.length, itemType: 'FOLDER' } })))
+                .concat(q.includeOnly === 'FOLDER' ? [] : pls.map((pl) => ({ trn: 'trn:playlist:' + pl.uuid, itemType: 'PLAYLIST', name: pl.title, parent: null, addedAt: '2024-01-01T00:00:00.000Z', data: pl })));
+            const from = q.cursor ? Number(Buffer.from(q.cursor, 'base64').toString()) : 0, n = Math.min(50, fake.pageMax, Number(q.limit) || 50), next = from + n;
+            return send(res, 200, { lastModifiedAt: '2024-01-01T00:00:00.000Z', items: all.slice(from, next), totalNumberOfItems: all.length, cursor: next < all.length ? Buffer.from(String(next)).toString('base64') : null });
+        }
+        return apiError(res, 404, 2001, 'The resource could not be found');
+    }
     function page(rows) { return { id: 'fake', title: 'fake page', rows: rows.map((m) => ({ modules: [m] })) }; }
-    function api(req, res, p, q, form) {
+    /** the token and the country; false: answered */
+    function signedIn(req, res, q, any) {
         const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
-        if (!m || !access[m[1]]) return apiError(res, 401, 11002, 'Missing or invalid token');
-        if (access[m[1]] === 'expired') return apiError(res, 401, 11003, 'The token has expired. (Expired on time)');
+        if (!m || !access[m[1]]) { apiError(res, 401, 11002, 'Missing or invalid token'); return false; }
+        if (access[m[1]] === 'expired') { apiError(res, 401, 11003, 'The token has expired. (Expired on time)'); return false; }
+        if (!any && q.countryCode !== fake.data.countryCode) { apiError(res, 400, 1002, 'countryCode is missing or wrong'); return false; }
+        return true;
+    }
+    function api(req, res, p, q, form) {
+        if (!signedIn(req, res, q, p === 'sessions')) return undefined;
         if (p === 'sessions') {
             fake.counts.sessions++;
             return send(res, 200, { sessionId: 'fake-session', userId: fake.data.userId, countryCode: fake.data.countryCode, channelId: 1, partnerId: 1, client: { id: 1, name: 'fake' } });
         }
-        if (q.countryCode !== fake.data.countryCode) return apiError(res, 400, 1002, 'countryCode is missing or wrong');
         const d = fake.data;
         let mm;
         const tracks = (ids) => (ids || []).map(trackById).filter(Boolean);
+        const favList = (kind, wrapped) => { const l = ordered(kind, wrapped, q); return l ? paged(res, q, l) : apiError(res, 400, 1002, 'order is not valid'); };
         if ((mm = /^users\/(\d+)\/(.*)$/.exec(p))) {
             if (Number(mm[1]) !== d.userId) return apiError(res, 403, 4005, 'You can only access your own user');
             if (req.method === 'POST' || req.method === 'DELETE') return favoriteWrite(req, res, mm[2], form || {});
-            if (mm[2] === 'favorites/tracks') return paged(res, q, (d.favoriteTracksItems || tracks(d.favoriteTracks)).map((t, i) => ({ created: '2024-01-0' + ((i % 9) + 1) + 'T00:00:00.000+0000', item: t })));
-            if (mm[2] === 'favorites/videos') return paged(res, q, (d.favoriteVideos || []).map(videoById).filter(Boolean).map((v) => ({ created: '2024-01-01T00:00:00.000+0000', item: v })));
-            if (mm[2] === 'favorites/artists') return paged(res, q, (d.favoriteArtists || []).map(artistById).filter(Boolean).map((a) => ({ created: '2024-01-01T00:00:00.000+0000', item: a })));
-            if (mm[2] === 'favorites/albums') return paged(res, q, d.favoriteAlbums.map(albumById).filter(Boolean).map((a) => ({ created: '2024-01-01T00:00:00.000+0000', item: a })));
+            if (mm[2] === 'favorites/tracks') return favList('tracks', (d.favoriteTracksItems || tracks(d.favoriteTracks)).map((t, i) => ({ created: '2024-01-0' + ((i % 9) + 1) + 'T00:00:00.000+0000', item: t })));
+            if (mm[2] === 'favorites/videos') return favList('videos', (d.favoriteVideos || []).map(videoById).filter(Boolean).map((v) => ({ created: '2024-01-01T00:00:00.000+0000', item: v })));
+            if (mm[2] === 'favorites/artists') return favList('artists', (d.favoriteArtists || []).map(artistById).filter(Boolean).map((a) => ({ created: '2024-01-01T00:00:00.000+0000', item: a })));
+            if (mm[2] === 'favorites/albums') return favList('albums', d.favoriteAlbums.map(albumById).filter(Boolean).map((a) => ({ created: '2024-01-01T00:00:00.000+0000', item: a })));
             if (mm[2] === 'playlistsAndFavoritePlaylists') {
                 return paged(res, Object.assign({}, q, { limit: Math.min(50, Number(q.limit) || 0) }),
                     d.playlists.map((pl, i) => ({ type: i === 0 ? 'USER_CREATED' : 'USER_FAVORITE', created: '2024-01-01T00:00:00.000+0000', playlist: pl })));
             }
+            if (mm[2] === 'playlists') return paged(res, q, d.playlists.filter((pl) => pl.creator && pl.creator.id === d.userId));
             return apiError(res, 404, 2001, 'not found');
+        }
+        if ((mm = /^playlists\/([^/]+)$/.exec(p)) && req.method === 'GET') {
+            const pl = d.playlists.filter((x) => x.uuid === mm[1])[0];
+            return pl ? send(res, 200, pl, { ETag: fake.etagOf(pl.uuid) }) : apiError(res, 404, 2001, 'Playlist could not be found');
         }
         if ((mm = /^playlists\/([^/]+)\/tracks$/.exec(p))) {
             if (!d.playlistTracks[mm[1]]) return apiError(res, 404, 2001, 'Playlist could not be found');
@@ -271,6 +329,22 @@ function createFakeTidal(o) {
             if (!top) return apiError(res, 404, 2001, 'Artist not found');
             return paged(res, q, tracks(top));
         }
+        if ((mm = /^artists\/(\d+)\/radio$/.exec(p))) {
+            const ids = (d.artistRadio || {})[mm[1]];
+            if (ids && ids.status) return send(res, ids.status, ids.body || '', ids.headers);
+            return ids ? paged(res, q, tracks(ids)) : apiError(res, 404, 2001, 'Artist radio not found');
+        }
+        if ((mm = /^artists\/(\d+)\/mix$/.exec(p))) {
+            const id = (d.artistMix || {})[mm[1]];
+            return id ? send(res, 200, { id: id }) : apiError(res, 404, 2001, 'Artist mix not found');
+        }
+        if ((mm = /^artists\/(\d+)\/(albums|videos|similar)$/.exec(p)) || (mm = /^albums\/(\d+)\/(similar)$/.exec(p))) {
+            const album = /^albums/.test(p);
+            const ids = mm[2] === 'albums' ? ((d.artistAlbums || {})[mm[1]] || {})[q.filter || 'ALBUMS'] : ((mm[2] === 'videos' ? d.artistVideos : album ? d.similarAlbums : d.similarArtists) || {})[mm[1]];
+            if (!ids) return apiError(res, 404, 2001, 'not found');
+            return paged(res, q, ids.map(mm[2] === 'albums' || album ? albumById : mm[2] === 'videos' ? videoById : artistById).filter(Boolean));
+        }
+        if (/^pages\//.test(p) && (d.pages || {})[p.slice(6)]) return q.deviceType ? send(res, 200, d.pages[p.slice(6)]) : apiError(res, 400, 1002, 'deviceType is missing');
         if ((mm = /^tracks\/(\d+)$/.exec(p))) {
             // one track (tidalapi media.py Track._get): the same object as in the lists; 404 when TIDAL has none
             const t = trackById(mm[1]);
@@ -388,6 +462,7 @@ function createFakeTidal(o) {
         let m;
         if ((m = /^\/auth\/v1\/oauth2\/(.*)$/.exec(p))) return auth(req, res, m[1], form || {});
         if ((m = /^\/api\/v1\/(.*)$/.exec(p))) return api(req, res, m[1], q, form);
+        if ((m = /^\/api\/v2\/(.*)$/.exec(p))) return api2(req, res, m[1], q);
         if ((m = /^\/images\/(.*)$/.exec(p))) return images(req, res, m[1]);
         if ((m = /^\/files\/(.*)$/.exec(p))) return files(req, res, m[1]);
         send(res, 404, '');

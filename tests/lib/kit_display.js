@@ -8,7 +8,8 @@
  *
  *   const h = await kitApp({ socketPath, settings, video, kit });   // { app, disp, ui, ctx, comps, frame(), ccu(ev), close() }
  *     video: true    the renderer offers video (X_READY caps 16; the file sink has no X_READY), the app is handed the
- *                    kit's setVideo / videoOp as main.js hands them; kit: more for createApp's kit (now)
+ *                    kit's setVideo / videoOp as main.js hands them; kit: more for createApp's kit (now); files: { <name>: text } in the app's
+ *                    data folder (ctx.dataDir) before it starts
  *     h.stream       the file the kit writes the renderer's stream to (tests/lib/staged_gpu.js messages)
  *     h.frame()      the app draws one frame (as the kit's loop does): the display composes header and bar over it
  *     h.ccu(ev)      the controller as the renderer hands it over: { knob: +n | -n, press, hold (long press),
@@ -27,6 +28,7 @@ const TILT = { N: 1, E: 4, S: 7, W: 10 };
 
 function kitApp(o) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-kit-'));
+    Object.keys(o.files || {}).forEach((n) => fs.writeFileSync(path.join(tmp, n), o.files[n]));
     const prev = process.env.MGU_RENDERD_FILE;
     process.env.MGU_RENDERD_FILE = path.join(tmp, 'stream.bin');
     const themes = require(path.join(ROOT, 'kit', 'runtime', 'themes'));
