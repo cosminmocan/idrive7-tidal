@@ -216,6 +216,29 @@ t.test('the car\'s arrow puts the app away and its tile opens it again; the musi
     await shot('settings');
 }, slow);
 
+t.test('Save to... in a track\'s menu: the track is in the user\'s own playlist, the list it came from is back', async () => {
+    const data = d.desktop.fake.data, uuid = data.playlists[0].uuid, was = data.playlistTracks[uuid].slice();
+    const seen = async (ok, what) => { for (const end = Date.now() + 20000; !ok(); await sleep(100)) assert(Date.now() < end, what); };
+    const posts = () => d.desktop.fake.log.filter((r) => r.method === 'POST' && r.path === '/api/v1/playlists/' + uuid + '/items');
+    await tap(BAR.home);
+    await tap(row(1));
+    const list = await look();
+    await d.hold(row(3)[0], row(3)[1]);
+    await until(list, false, 'no menu opened');
+    await d.settle();
+    // the menu's last item, Save to...; there the favourites are the first row, the playlist the second
+    await tap([1500, 175 + 82 * 5]);
+    await seen(() => asked(/users\/\d+\/playlists$/), 'the own playlists were not asked for');
+    await d.settle();
+    await shot('save-to');
+    await tap(row(2));
+    await seen(() => data.playlistTracks[uuid].length > was.length, 'no track was added');
+    assert.deepStrictEqual(data.playlistTracks[uuid], was.concat(Number(posts()[0].form.trackIds)));
+    assert.strictEqual(posts().length, 1);
+    await d.settle();
+    await shot('saved');
+}, slow);
+
 t.test('the end: nothing is left running, no folder left, no error on the page', async () => {
     const errors = d.page.errors, pids = [d.desktop.emuPid, d.page.pid], sock = d.sock;
     await d.close();

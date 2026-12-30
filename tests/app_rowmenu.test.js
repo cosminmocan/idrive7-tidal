@@ -52,7 +52,7 @@ function menuOn(s, row) {
 }
 
 /* ---------- what a row offers ---------- */
-const ALL = ['next', 'last', 'radio', 'album', 'artist', 'favorite'], VID = ['next', 'last', 'favorite'];
+const ALL = ['next', 'last', 'radio', 'album', 'artist', 'save'], VID = ['next', 'last', 'favorite'];
 test('offer: what each kind of row can do; a track that cannot play: no menu', () => {
     const s = list(EIGHT);
     assert.deepStrictEqual(RM.offer(s, 0), ALL);
@@ -62,11 +62,11 @@ test('offer: what each kind of row can do; a track that cannot play: no menu', (
     assert.deepStrictEqual(RM.offer(list([ALBUM], 'albums'), 0), ['play', 'shuffle', 'artist', 'similar', 'favorite']);
     assert.deepStrictEqual(RM.offer(list([ARTIST], 'artists'), 0), ['play', 'shuffle', 'radio', 'albums', 'favorite']);
     assert.deepStrictEqual(RM.offer(list([PLAYLIST], 'playlists'), 0), ['play', 'shuffle']);
-    assert.deepStrictEqual(RM.offer(list([{ id: 'm1', title: 'My Mix 1' }], 'mixes'), 0), ['play', 'shuffle']);
+    assert.deepStrictEqual(RM.offer(list([{ id: 'm1', title: 'My Mix 1' }], 'mixes'), 0), ['play', 'shuffle', 'favorite']);
     assert.deepStrictEqual(RM.offer(list([Object.assign({}, PLAYLIST, { numberOfTracks: 0 })], 'playlists'), 0), [], 'an empty playlist');
     assert.deepStrictEqual(Object.keys(RM.ITEMS), M.ROW_MENU_ITEMS, 'the model takes each');
     const noIds = Object.assign({}, TRACK, { album: null, artistId: undefined });
-    assert.deepStrictEqual(RM.offer(list([noIds]), 0), ['next', 'last', 'radio', 'favorite'], 'an older service: no ids');
+    assert.deepStrictEqual(RM.offer(list([noIds]), 0), ['next', 'last', 'radio', 'save'], 'an older service: no ids');
 });
 
 test('Go to album and Go to artist: left out in that album\'s or artist\'s own list, there in another\'s', () => {
@@ -88,7 +88,7 @@ test('the favourites item: Add or Remove by what is known; the requests are the 
     const word = (s) => { const d = drawn(menuOn(s, 0)); return [d.cv.has('Add to favourites'), d.cv.has('Remove from favourites')]; };
     const req = (s) => { const a = L.favoriteActs(s, 0)[0]; assert.deepStrictEqual(P.validateRequest(Object.assign({ id: 1, cmd: a.cmd }, a.params)), []); return a.params; };
     const fav = list(EIGHT);
-    assert.deepStrictEqual([word(fav), req(fav)], [[false, true], { kind: 'track', itemId: TRACK.id, on: false }], 'in Favourite tracks');
+    assert.deepStrictEqual([word(fav), req(fav)], [[false, false], { kind: 'track', itemId: TRACK.id, on: false }], 'a track\'s are in "Save to..." (app_save.test.js)');
     let s = list([ALBUM], 'albums');
     assert.deepStrictEqual([L.isFavorite(s, 0), word(s), req(s)], [null, [true, false], { kind: 'album', itemId: ALBUM.id, on: true }], 'not known');
     s = ev(s, { type: 'favorite-known', kind: 'album', itemId: ALBUM.id, favorite: true });

@@ -19,6 +19,7 @@
  */
 const I = require('./i18n');
 const L = require('./listview');
+const M = require('./model');
 const P = require('./pages');
 
 const ROW_H = 62, VISIBLE = 4, TOP = 60, PAGE = 50;
@@ -65,6 +66,7 @@ function draw(c, box, h) {
     const note = (t) => h.txt(c, t, x, y0 + 40, 24, c.p.dim, { w: w });
     if (!list.length) {
         if (!q || q.loading) note(I.t('Loading...'));
+        else if (q.error === 'rate-limited') note(I.t(M.WAIT_TEXT));
         else if (q.error) note(I.t('Could not load the queue ({0}).', q.error));
         else note(I.t('The queue is empty.'));
         return;

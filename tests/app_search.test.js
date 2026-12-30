@@ -350,7 +350,7 @@ test('results as typed: a search TIDAL refuses (busy, an error) says so on the p
     let s = submit(typed(search(), 'da'));
     const f = M.reduce(s, { type: 'list-failed', key: M.top(s).key, code: 'rate-limited' });
     assert.deepStrictEqual([f.screen, M.top(f).error, M.top(f).loading], ['LIST', 'rate-limited', false]);
-    assert.ok(drawn(f).cv.has(/search failed/i), drawn(f).cv.all());
+    assert.ok(drawn(f).cv.has(/search failed/i) && drawn(f).cv.has(/TIDAL asked to wait/) && !drawn(f).cv.has(/rate-limited/), drawn(f).cv.all());
     assert.strictEqual(tapKey(f, 'f').search.query, 'daf', 'typing goes on');
     assert.strictEqual(M.reduce(s, { type: 'list-failed', key: M.top(s).key, code: 'offline' }).screen, 'OFFLINE');
 });

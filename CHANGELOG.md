@@ -13,6 +13,9 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
   has Similar albums.
 - Sort your favourites: the new Sort button over favourite tracks, albums, artists and videos. Each list remembers how you
   sorted it.
+- Save a track to one of your playlists: Save to... in a track's menu. Favourites are the first choice there.
+- Keep playlists of other people and of TIDAL, and mixes: hold one for Add to favourites or Remove from favourites. (Not yet
+  playlists made by an artist.) Saved mixes are under Mixes, after the daily ones. Your own playlists can never be removed from the car.
 - Nothing changes in the car: the app can also be tried on a computer, with sound and video,
   `make desktop` (docs/DESKTOP.md).
 
@@ -22,7 +25,10 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 - A long list whose next part failed while you were elsewhere loads on when you come back to it.
 - A row's menu closes when its list loads again and something else has come to that row: a choice is never made for another
   item than the one it was opened on.
-- After another TIDAL account logs in, the app starts at My music: the lists the account before had open are gone.
+- What was asked for one TIDAL account is never shown after another one logged in.
+- When TIDAL asks to wait, every list says so in words, and opens again after the wait. The app also asks TIDAL less often:
+  your favourites are read slowly in the background, and only the newest when nothing changed.
+- A short message about something that worked has a white tick, not the warning triangle.
 
 ## App 0.1.5, service 0.1.6 (2026-12-29)
 

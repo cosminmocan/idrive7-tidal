@@ -13,7 +13,7 @@
  * ({ items, index }: the play order) and status.player (playing the item, favorite from svc.favorites); `queue` pages
  * it; `favorite` keeps svc.favorites['<kind>:<id>'] (without `on`: only read); `mode` sets svc.mode and status.player's shuffle
  * and repeat (no reordering); `lyrics` answers svc.lyrics[trackId] (TRACK: timed, LYRICS_PLAIN_ID: plain, else none);
- * `prefs` keeps normalize. Items it does not know are made up as the contract says ("Track <id>").
+ * `playlistAdd` keeps svc.playlists[uuid] = [track ids]; `prefs` keeps normalize. Items it does not know are made up as the contract says ("Track <id>").
  */
 const net = require('net');
 const fs = require('fs');
@@ -24,7 +24,8 @@ const P = require('./protocol');
 const TRACK = { id: 17927864, title: 'One More Time', artists: ['Daft Punk'], album: { id: 17927863, title: 'Discovery' },
     coverId: '24f52ab0-e7d6-414d-a650-20a4c686aa57', duration: 320, streamReady: true, explicit: false, artistId: 8847 };
 const ALBUM = { id: 17927863, title: 'Discovery', artists: ['Daft Punk'], coverId: TRACK.coverId, numberOfTracks: 14, artistId: 8847 };
-const PLAYLIST = { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', title: 'Road trip', numberOfTracks: 42, coverId: null };
+const PLAYLIST = { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', title: 'Road trip', numberOfTracks: 42, coverId: null, own: true };
+const SAVED = { uuid: '4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e', title: 'Of a friend', numberOfTracks: 7, coverId: null, own: false };
 const VIDEO = { kind: 'video', id: 143792065, title: 'Around the World', artists: ['Daft Punk'], album: null,
     coverId: 'a1b2c3d4-0000-4000-8000-000000000001', duration: 175, streamReady: true, explicit: false };
 const ARTIST = { id: 8847, name: 'Daft Punk', coverId: '3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10' };
@@ -130,7 +131,12 @@ function cannedAnswer(svc, r) {
         case 'login-cancel': if (svc.state.login === 'login-pending') { svc.state.login = 'logged-out'; svc.state.loginPending = null; } return ok();
         case 'logout': svc.state.login = 'logged-out'; svc.state.loginPending = null; return ok();
         case 'favorites': return Object.assign(items([({ albums: ALBUM, artists: ARTIST, videos: VIDEO })[r.kind] || TRACK]), r.order ? { order: r.order } : {});
-        case 'playlists': return items([PLAYLIST]);
+        case 'playlists': return items(r.own ? [PLAYLIST] : [PLAYLIST, SAVED]);
+        case 'playlistAdd': {
+            const l = svc.playlists[r.uuid] = svc.playlists[r.uuid] || [], added = l.indexOf(r.trackId) < 0;
+            if (added) l.push(r.trackId);
+            return ok({ added: added });
+        }
         case 'mixes': return items([MIX]);
         case 'search': return items([({ albums: ALBUM, artists: ARTIST, playlists: PLAYLIST, videos: VIDEO })[r.kind] || TRACK]);
         case 'playlist': case 'album': case 'mix': case 'artist': return items([TRACK]);
@@ -154,7 +160,7 @@ function cannedAnswer(svc, r) {
 function createFakeService(opts) {
     const o = opts || {};
     const svc = { state: Object.assign(defaultState(), o.state || {}), requests: [], answer: null, conns: [],
-        queue: { items: [], index: -1 }, favorites: {}, mode: { shuffle: false, repeat: 'off' }, lyrics: defaultLyrics() };
+        queue: { items: [], index: -1 }, favorites: {}, playlists: {}, mode: { shuffle: false, repeat: 'off' }, lyrics: defaultLyrics() };
     try { fs.unlinkSync(o.socketPath); } catch (e) { /* none there */ }
 
     function handleLine(conn, line) {
@@ -201,4 +207,4 @@ function createFakeService(opts) {
     });
 }
 
-module.exports = { createFakeService: createFakeService, defaultState: defaultState, TRACK: TRACK, VIDEO: VIDEO, ALBUM: ALBUM, PLAYLIST: PLAYLIST, ARTIST: ARTIST, RADIO: RADIO, LYRICS_PLAIN_ID: LYRICS_PLAIN_ID };
+module.exports = { createFakeService: createFakeService, defaultState: defaultState, TRACK: TRACK, VIDEO: VIDEO, ALBUM: ALBUM, PLAYLIST: PLAYLIST, SAVED: SAVED, ARTIST: ARTIST, RADIO: RADIO, LYRICS_PLAIN_ID: LYRICS_PLAIN_ID };

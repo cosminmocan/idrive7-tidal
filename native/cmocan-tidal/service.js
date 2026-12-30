@@ -39,6 +39,7 @@ const { createPlayerProcess } = require('./player');
 const { createLog } = require('./log');
 const { startRadio } = require('./radio');
 const { createFavorite, validFavorite } = require('./favorite');
+const { UUID } = require('./lib/tidal/playlist');
 const gain = require('./gain');
 
 const VERSION = '0.1.6';
@@ -60,7 +61,7 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     'queue', 'jump', 'playNext', 'playLast', 'radio',
     'favorite', 'lyrics',
     // contract 7
-    'artistAlbums', 'artistVideos', 'similar'];
+    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -86,7 +87,7 @@ function paging(r) {
 function queueItem(r) { return isInt(r.itemId) && r.itemId >= 1 && (r.kind === undefined || KINDS.indexOf(r.kind) >= 0); }
 const PARAMS = {
     favorites: (r) => FAVORITE_KINDS.indexOf(r.kind) >= 0 && (r.order === undefined || FAVORITE_ORDERS[r.kind].indexOf(r.order) >= 0) && paging(r),
-    playlists: paging,
+    playlists: (r) => (r.own === undefined || typeof r.own === 'boolean') && paging(r),
     playlist: (r) => typeof r.uuid === 'string' && ID_TEXT.test(r.uuid) && paging(r),
     album: (r) => isInt(r.albumId) && r.albumId >= 1 && paging(r),
     mixes: paging,
@@ -113,6 +114,7 @@ const PARAMS = {
     // contract 7
     artistAlbums: (r) => isInt(r.artistId) && r.artistId >= 1 && (r.filter === undefined || r.filter === 'EPSANDSINGLES') && paging(r),
     artistVideos: (r) => isInt(r.artistId) && r.artistId >= 1 && paging(r),
+    playlistAdd: (r) => typeof r.uuid === 'string' && UUID.test(r.uuid) && isInt(r.trackId) && r.trackId >= 1,
     similar: (r) => ['album', 'artist'].indexOf(r.kind) >= 0 && isInt(r.itemId) && r.itemId >= 1 && paging(r),
 };
 /** the request's id (or null), and whether it is a valid request */
@@ -202,9 +204,11 @@ function createService(opts) {
             if (login !== l) return;
             if (now() >= l.until) { log('login: the code expired'); return endLogin('login-expired', true); }
             Promise.resolve().then(() => tidal.loginPoll()).then((r) => {
+                // (also when it was cancelled a moment ago: another account may be in)
+                if (r && r.state === 'authorized') cache.clear();
                 if (login !== l) return;
                 const state = r && r.state;
-                if (state === 'authorized') { log('login: done'); endLogin(null); cache.clear(); return; }
+                if (state === 'authorized') { log('login: done'); endLogin(null); return; }
                 if (state === 'expired') { log('login: the code expired'); return endLogin('login-expired'); }
                 if (state === 'denied') { log('login: refused'); return endLogin('login-denied'); }
                 l.timer = setTimeout(poll, l.ms);
@@ -298,7 +302,7 @@ function createService(opts) {
     pb.restore(st.load('queue', { tracks: [], index: -1, position: 0 }));
 
     /* ---------- the heart (F1, favorite.js): the command, status.player.favorite; a change: that list asked again ---------- */
-    const fav = createFavorite({ tidal: tidal, log: log, now: mono, forget: (kind) => forgetLists('favorites', kind) });
+    const fav = createFavorite({ tidal: tidal, log: log, now: mono, forget: (kind) => (kind === 'playlists' || kind === 'mixes' ? forgetLists(kind) : forgetLists('favorites', kind)) });
 
     /* ---------- status ---------- */
     function player() { return fav.player(pb.status()); }
@@ -320,7 +324,7 @@ function createService(opts) {
     function needLogin() { if (!tidal.loggedIn()) throw codeError('not-logged-in'); }
     const lists = {
         favorites: (r) => tidal.favorites(r.kind, r.offset || 0, r.limit || 50, r.order),
-        playlists: (r) => tidal.playlists(r.offset || 0, r.limit || 50),
+        playlists: (r) => tidal.playlists(r.offset || 0, r.limit || 50, r.own === true),
         playlist: (r) => tidal.playlist(r.uuid, r.offset || 0, r.limit || 50),
         album: (r) => tidal.album(r.albumId, r.offset || 0, r.limit || 50),
         mixes: (r) => tidal.mixes(r.offset || 0, r.limit || 50),
@@ -332,7 +336,7 @@ function createService(opts) {
         similar: (r) => tidal.similar(r.kind, r.itemId, r.offset || 0, r.limit || 50),
     };
     // what a list is asked with, besides its command and kind: each is part of the cache's key (cmd and kind first: forgetLists)
-    const LIST_PARAMS = ['uuid', 'albumId', 'mixId', 'artistId', 'query', 'order', 'filter', 'itemId'];
+    const LIST_PARAMS = ['uuid', 'albumId', 'mixId', 'artistId', 'query', 'order', 'filter', 'itemId', 'own'];
     /**
      * A list: from the cache inside cacheMs; else from TIDAL (one request for calls at once). With no lease, or TIDAL
      * unreachable, the last one fetched comes back marked stale; with none, offline.
@@ -354,7 +358,11 @@ function createService(opts) {
             if (v && isInt(v.total)) a.total = v.total;
             if (r.order) a.order = r.order;   // (a service from before contract 7 ignores it: the app sees that here)
             a.items.forEach(remember);
-            entry.pending = null; entry.value = a; entry.at = mono();
+            entry.pending = null;
+            if (v && v.partial) a.partial = true;
+            // a part (some saved mixes did not come): asked again the next time, and a whole one from before stays for no internet
+            if (v && v.partial) { if (!entry.value) entry.value = a; entry.at = -Infinity; return a; }
+            entry.value = a; entry.at = mono();
             return a;
         }, (e) => {
             entry.pending = null;
@@ -419,6 +427,21 @@ function createService(opts) {
         stop: () => { pb.stop(); return {}; },
         // contract 5 (F6), 7: TIDAL's radio of a track or an artist as the queue (radio.js)
         radio: (r) => { needLogin(); return startRadio({ tidal: tidal, pb: pb, remember: remember, log: log }, r); },
+        // contract 7: a track into one of the account's own playlists; the lists that count it are asked again (also after an
+        // error: TIDAL may have taken it)
+        playlistAdd: (r) => {
+            needLogin();
+            const forget = () => { forgetLists('playlists'); forgetLists('playlist'); };
+            return tidal.playlistAdd(r.uuid, r.trackId).then((added) => {
+                if (added) forget();
+                log('playlist: track ' + r.trackId + (added ? ' added' : ' was in it'));
+                return { added: added };
+            }, (e) => {
+                forget();
+                log('playlist: track ' + r.trackId + ' not added (' + ((e && e.code) || 'error') + ': ' + (e && e.message) + ')');
+                throw e;
+            });
+        },
         // with nothing playing (idle, stopped, an error) there is nothing to move: bad-request
         seek: (r) => { if (!pb.seek(r.position)) throw codeError('bad-request'); return {}; },
         // a new videoHeight applies from the next video, normalize (even volume) from the next track; quality is HIGH

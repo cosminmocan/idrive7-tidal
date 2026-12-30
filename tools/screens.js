@@ -111,6 +111,12 @@ function list(kind, items, extra) {
     return [status(), { type: 'open-list', key: listKey(extra && extra.title), title: extra && extra.title || 'Favourite tracks', kind: kind, source: { cmd: extra && extra.cmd || 'favorites', params: { kind: extra && extra.of || 'tracks' } } },
         { type: 'list-loaded', key: listKey(extra && extra.title), offset: 0, total: extra && extra.total != null ? extra.total : items.length, items: items, order: extra && extra.order, stale: !!(extra && extra.stale) }];
 }
+const OWN = PLAYLISTS.map((p) => Object.assign({}, p, { own: true }));
+/** "Save to..." opened on the third track of a list */
+function save() {
+    const l = list('tracks', TRACKS, { total: 120 }).concat([{ type: 'cursor', sel: 2, top: 0 }]);
+    return l.concat(L.saveActs(from(l), 2), [{ type: 'favorite-known', kind: 'track', itemId: TRACKS[2].id, favorite: false }]);
+}
 /** search: the text typed key by key (the controller left on key `at`), and its results of a kind loaded */
 const keys = (text, at) => text.split('').map((ch) => ({ type: 'key', key: ch })).concat([{ type: 'focus', key: at }]);
 function found(text, at, kind, items, total) {
@@ -157,10 +163,15 @@ function cases() {
         ['list-tracks-shuffle-focus', list('tracks', TRACKS, { total: 120 }).concat(knob(2), [{ type: 'focus', area: 'caption' }]), { thumb: true }],
         // a row's menu (a finger held on the row, or the knob's long press): a track's six items, an album's
         ['list-tracks-row-menu', list('tracks', TRACKS, { total: 120 }).concat([status({ player: player('playing') }), played(TRACKS)], knob(2),
-            [{ type: 'row-menu', row: 2, items: ['next', 'last', 'radio', 'album', 'artist', 'favorite'] }]), { thumb: true }],
+            [{ type: 'row-menu', row: 2, items: ['next', 'last', 'radio', 'album', 'artist', 'save'] }]), { thumb: true }],
         ['list-albums-row-menu', list('albums', ALBUMS, { title: 'Favourite albums', of: 'albums' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'artist', 'similar', 'favorite'] }, { type: 'row-menu-cursor', sel: 1 }]), { thumb: true }],
         // contract 7: an artist's tracks, More beside Shuffle and its menu; an artist's row menu
         ['list-artist-more', artistTracks.concat([{ type: 'caption-menu', btn: 'more', items: M.CAPTION_MENUS.more }]), { thumb: true }],
+        // "Save to..." of a track: the favourites, the account's own playlists; none yet; back in the list, saved; a playlist kept
+        ['list-save-to', save().concat([{ type: 'list-loaded', key: 'save:' + TRACKS[2].id, offset: 0, total: OWN.length, items: OWN }], knob(1)), { thumb: true }],
+        ['list-save-none', save().concat([{ type: 'list-loaded', key: 'save:' + TRACKS[2].id, offset: 0, total: 0, items: [] }]), { thumb: true }],
+        ['list-save-done', save().concat([{ type: 'back' }, { type: 'playlist-added', uuid: OWN[1].uuid, title: OWN[1].title, answer: { ok: true, added: true } }]), { thumb: true }],
+        ['list-playlists-row-menu', list('playlists', PLAYLISTS.map((p) => Object.assign({}, p, { own: false })), { title: 'Playlists', cmd: 'playlists' }).concat(knob(1), [{ type: 'row-menu', row: 1, items: ['play', 'shuffle', 'favorite'] }]), {}],
         // lists they open: albums of an artist, nothing like it, a service from before contract 7
         ['list-artist-singles', [status(), L.openSinglesOf(8847, 'Daft Punk'), { type: 'list-loaded', key: 'singles:8847', offset: 0, total: 3, items: ALBUMS }], { thumb: true }],
         ['list-old-service', [status(), L.openSimilar('artist', 8847, 'Daft Punk'), { type: 'list-failed', key: 'similar:artist:8847', code: 'bad-request' }], {}],
@@ -189,6 +200,9 @@ function cases() {
         ['now-playing', [status({ player: player('playing') }), { type: 'open-now-playing' }], { cover: true, position: 98.4 }],
         ['now-playing-from-list', list('tracks', TRACKS, { total: 8 }).concat([status({ player: player('playing', { queueIndex: 0, queueLength: 8 }) }), played(TRACKS), { type: 'open-now-playing' }]), { cover: true, position: 98.4 }],
         ['now-playing-no-cover', [status({ player: player('playing', { track: TRACKS[1], duration: 241, position: 12 }) }), { type: 'open-now-playing' }], { position: 12 }],
+        // a note that something is done: the tick; now playing, and by the text typed
+        ['now-playing-note-done', [status({ player: player('playing') }), { type: 'open-now-playing' }, { type: 'notice', text: I.t('Plays next: {0}', TRACKS[1].title), done: true }], { cover: true }],
+        ['search-note-done', found('daft', 14, 'albums', ALBUMS).concat([{ type: 'favorite-done', say: true, params: { kind: 'album', itemId: 1, on: false }, answer: { ok: true, favorite: false } }]), {}],
         ['now-playing-paused', [status({ player: player('paused') }), { type: 'open-now-playing' }, { type: 'focus', area: 'bar', bar: 2 }], { cover: true }],
         ['now-playing-buffering', [status({ player: player('buffering', { position: 3 }) }), { type: 'open-now-playing' }], { cover: true }],
         ['now-playing-loading', [status({ player: player('loading', { position: 0, duration: null }) }), { type: 'open-now-playing' }], {}],

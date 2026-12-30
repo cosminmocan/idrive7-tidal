@@ -15,7 +15,7 @@
  *   error {code, cmd, trackId} an error answer (contract codes) or the client's own (no-service, timeout, ...)
  *   login-requested           a login-start was sent;  login-started {url, userCode, expiresIn, now}: its answer
  *   tick {now}                the clock: a login code's expiry
- *   open-library, open-list {key, title, kind, source: {cmd, params}}, list-loaded {key, offset, total, items, stale, order},
+ *   open-library, open-list {key, title, kind, source: {cmd, params}}, list-loaded {key, offset, total, items, stale, order, partial},
  *   list-failed {key, code}   (both may carry params, the ones asked with: an answer for others than the list has now, a page
  *                             that does not follow its rows, changes nothing; a failure of a list not on the screen is
  *                             kept with it and leads nowhere: the list, or its next page, is asked for again when the user comes
@@ -48,6 +48,11 @@
  *                             the item after the playing one), right after them it adds a page; else ignored
  *   queue-failed {code}       queue-cursor {sel, top}   (the knob, a finger)
  *   favorite-known {kind, itemId, favorite}   whether an item is a favourite (asked when its row's menu opens): favKnown
+ *   (contract 7) "Save to...": a list of kind 'picker' (open-list with track: { id, title, favorite }) over the list the track is in:
+ *   the account's own playlists, under a first row for the favourites that needs no list (listview.js); it stays on the screen
+ *   when they do not load
+ *   picker-done {key}         something was chosen in it: that list closes, if it is still the one on the screen
+ *   playlist-added {uuid, title, answer}   the answer to playlistAdd: a note, on whatever screen is on; the playlists load again
  *   A status naming another item playing, another length or shuffle while the view is open asks for it again (the
  *   rows on the screen stay until the answer)
  *   notice {text}             a short line in the caption (Play next: what plays next)
@@ -68,6 +73,7 @@
  *                             list of that kind in the stack is loaded again when shown; an error puts the heart back
  *                             with a short note (FAV_NOTE; offline, busy, no answer: their own words; an old service's
  *                             bad-request: nothing), the screen staying (no-service and the login still lead away)
+ *                             title: the playlist's, for the note when no answer came
  *                             say (a row's menu): a note says what was done, or that an old service cannot
  * open-list on now playing (a tap on the artist or the album): back from that list goes to now playing again.
  * A new screen or another list puts the controller on the page (now playing: on PLAY / PAUSE in the bar).
@@ -96,7 +102,7 @@ const NP_BUTTONS = 6;       // npbuttons.js IDS
 const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
 // a caption button's menu (captionbar.js): the ids of its items
 const CAPTION_MENUS = { sort: Object.keys(SO.LABELS), more: ['radio', 'albums', 'singles', 'similar', 'videos'] };
-const ROW_MENU_ITEMS = ['play', 'shuffle', 'next', 'last', 'radio', 'album', 'artist', 'albums', 'similar', 'favorite'];   // rowmenu.js ITEMS
+const ROW_MENU_ITEMS = ['play', 'shuffle', 'next', 'last', 'radio', 'album', 'artist', 'albums', 'similar', 'save', 'favorite'];   // rowmenu.js ITEMS
 const BAR_BUTTONS = 3;
 
 const NO_SORT_TEXT = 'TIDAL could not sort this list';
@@ -124,12 +130,17 @@ const UNKNOWN_ERROR = { screen: null, message: 'Something went wrong' };
 // F1: the heart's change failed (TIDAL refused it: the QR login may not be allowed to write)
 const FAV_NOTE = 'Can\'t change favourites';
 const OLD_SERVICE_TEXT = 'The TIDAL service needs an update';
+const WAIT_TEXT = 'TIDAL asked to wait a moment. Try again shortly.';   // rate-limited: a list, the queue, the error page
 const FAV_OWN_WORDS = ['offline', 'rate-limited', 'busy', 'timeout', 'disconnected'];
+/** goes with a message that reports something done; a new one each time, so that reduce() knows it from the last note's */
+const DONE = () => ({});
+const NO_ANSWER = ['timeout', 'disconnected', 'bad-answer', 'closed'];
 const FAV_LEAVE = ['no-service', 'not-logged-in', 'login-expired'];
 
 function initial() {
     return {
         screen: 'NO_SERVICE', starting: true, message: null, back: null,
+        noteDone: null,   // message says that something is done (DONE()): a tick; null: a warning
         service: { login: null, online: null, version: null, prefs: null },
         player: null, statusId: 0,
         login: null,
@@ -165,6 +176,7 @@ const isNum = (v) => typeof v === 'number' && isFinite(v);
 const isIndex = (v) => typeof v === 'number' && isFinite(v) && v >= 0 && Math.floor(v) === v;
 function assign(a, b) { const o = {}; Object.keys(a).forEach((k) => { o[k] = a[k]; }); Object.keys(b).forEach((k) => { o[k] = b[k]; }); return o; }
 function top(s) { return s.stack.length ? s.stack[s.stack.length - 1] : null; }
+function withFrame(s, i, f) { const st = s.stack.slice(); st[i] = f; return assign(s, { stack: st }); }
 function withTop(s, f) { const st = s.stack.slice(); st[st.length - 1] = f; return assign(s, { stack: st }); }
 
 /** a track (or a video: kind 'video') from the service, or null when it is not one (rule R1: what comes may be anything) */
@@ -367,15 +379,33 @@ function onFavoriteSet(s, ev) {
     if ((ev.kind !== 'track' && ev.kind !== 'video') || typeof ev.on !== 'boolean' || !playingIs(s, ev.kind, ev.itemId)) return s;
     return assign(s, { player: assign(s.player, { favorite: ev.on }), favPending: { kind: ev.kind, itemId: ev.itemId, on: ev.on, was: s.player.favorite } });
 }
-/** the favourites list of `kind` ('tracks', 'videos', 'albums', 'artists') in the stack: loaded again when shown, its rows kept meanwhile */
-function reloadFavorites(s, kind) {
+/** the lists in the stack that stale(source) says yes to: loaded again when shown, their rows kept meanwhile. Not "Save to...":
+ *  a choice that is open must not move under the cursor (the next press would save to another playlist) */
+function reloadLists(s, stale) {
     let changed = false;
     const st = s.stack.map((f) => {
-        if (!f.source || f.source.cmd !== 'favorites' || !isObj(f.source.params) || f.source.params.kind !== kind) return f;
+        if (!f.source || f.kind === 'picker' || !stale(f.source)) return f;
         changed = true;
-        return assign(f, { loading: true, total: null, error: null, reload: true });
+        return assign(f, { loading: true, total: null, error: null, reload: true, asked: (f.asked || 0) + 1 });
     });
     return changed ? assign(s, { stack: st }) : s;
+}
+/** the list a kind of favourite is in: 'tracks', 'videos', 'albums', 'artists' of the favourites, the playlists, the mixes */
+const reloadFavorites = (s, kind) => reloadLists(s, (q) => (kind === 'playlist' ? q.cmd === 'playlists' : kind === 'mix' ? q.cmd === 'mixes' : q.cmd === 'favorites' && isObj(q.params) && q.params.kind === kind + 's'));
+/** a change TIDAL has not confirmed: it may have been made all the same */
+const noAnswer = (title) => I.t('No answer from TIDAL yet. Check {0}.', title || I.t('Playlists'));
+function onPlaylistAdded(s, ev) {
+    const a = isObj(ev.answer) ? ev.answer : { ok: false, error: 'bad-answer' }, title = typeof ev.title === 'string' ? ev.title : '';
+    const say = (n, text) => assign(n, { message: text });
+    const done = (n, text) => assign(n, { message: text, noteDone: DONE() });
+    if (a.ok && a.added === false) return done(s, I.t('Already in {0}', title));
+    if (!a.ok && FAV_LEAVE.indexOf(a.error) >= 0) return onError(s, a.error, {});
+    if (!a.ok && a.error === 'bad-request') return say(s, OLD_SERVICE_TEXT);
+    // (without an answer it may be there all the same)
+    const n = reloadLists(s, (q) => q.cmd === 'playlists' || (q.cmd === 'playlist' && isObj(q.params) && q.params.uuid === ev.uuid));
+    if (a.ok) return done(n, I.t('Added to {0}', title));
+    if (NO_ANSWER.indexOf(a.error) >= 0) return say(n, noAnswer(title));
+    return say(n, FAV_OWN_WORDS.indexOf(a.error) >= 0 ? ERRORS[a.error].message : I.t('Can\'t add to {0}', title));
 }
 function onFavoriteDone(s, ev) {
     const q = isObj(ev.params) ? ev.params : {};
@@ -389,18 +419,20 @@ function onFavoriteDone(s, ev) {
         // (from a row's menu: the item playing's heart follows, unless a press on the heart itself is on its way)
         if (here || (ev.say && !n.favPending && playingIs(n, q.kind, q.itemId))) n = assign(n, { player: assign(n.player, { favorite: v }) });
         n = onFavoriteKnown(n, { kind: q.kind, itemId: q.itemId, favorite: v });
-        if (ev.say) n = assign(n, { message: v ? 'Added to favourites' : 'Removed from favourites' });
-        return reloadFavorites(n, q.kind + 's');
+        if (ev.say) n = assign(n, { message: v ? 'Added to favourites' : 'Removed from favourites', noteDone: DONE() });
+        return reloadFavorites(n, q.kind);
     }
     if (here) n = assign(n, { player: assign(n.player, { favorite: fp.was }) });
     const code = typeof a.error === 'string' ? a.error : 'bad-answer';
     if (FAV_LEAVE.indexOf(code) >= 0) return onError(n, code, {});
     if (code === 'bad-request') return ev.say ? assign(n, { message: OLD_SERVICE_TEXT }) : n;   // an older service
+    // (a playlist: the service goes on, it may still come true)
+    if (q.kind === 'playlist' && ev.say && NO_ANSWER.indexOf(code) >= 0) return assign(reloadFavorites(n, q.kind), { message: noAnswer(ev.title) });
     return assign(n, { message: FAV_OWN_WORDS.indexOf(code) >= 0 ? ERRORS[code].message : FAV_NOTE });
 }
 
 function onFavoriteKnown(s, ev) {
-    if (typeof ev.kind !== 'string' || !isNum(ev.itemId) || typeof ev.favorite !== 'boolean') return s;
+    if (typeof ev.kind !== 'string' || !(isNum(ev.itemId) || (typeof ev.itemId === 'string' && ev.itemId)) || typeof ev.favorite !== 'boolean') return s;
     const o = {};
     o[ev.kind + ':' + ev.itemId] = ev.favorite;
     return assign(s, { favKnown: assign(s.favKnown, o) });
@@ -456,12 +488,12 @@ function reloaded(f, params) {
 }
 
 function newFrame(ev, s) {
-    const params = isObj(ev.source.params) ? ev.source.params : {};
-    return {
+    const params = isObj(ev.source.params) ? ev.source.params : {}, t = ev.kind === 'picker' && isObj(ev.track) ? ev.track : null;
+    return assign(t ? { track: { id: t.id, title: t.title, favorite: t.favorite === true } } : {}, {
         key: ev.key, title: typeof ev.title === 'string' ? ev.title : '', kind: ev.kind || 'tracks',
         source: { cmd: ev.source.cmd, params: ev.source.cmd === 'favorites' ? sorted(params, s.sort) : params },
         items: [], total: null, loading: true, error: null, stale: false, sel: 0, top: 0,
-    };
+    });
 }
 /**
  * the search page's list: the results of `query` for `kind` (kind 'search', of: the kind its items are). It loads from
@@ -500,6 +532,8 @@ function itemKey(it) { return isObj(it) ? JSON.stringify([it.kind, it.uuid || it
 function reduce(s, ev) {
     let n = step(s, ev);
     if (n === s) return n;
+    // the note went, or another took its place: its kind goes with it
+    if (n.noteDone && (!n.message || (n.noteDone === s.noteDone && n.message !== s.message))) n = assign(n, { noteDone: null });
     // now playing's view (lyrics, queue) ends with the screen, or when nothing is on any more
     if (n.npView && (n.screen !== 'NOW_PLAYING' || !trackOn(n))) n = assign(n, { npView: null });
     // the queue view closed: its rows go, the controller on its rows goes to the Queue button
@@ -604,11 +638,13 @@ function step(s, ev) {
             if (i < 0 || !Array.isArray(ev.items)) return s;
             const f = s.stack[i], more = isNum(ev.offset) && ev.offset > 0;
             if (!sameParams(f, ev) || (more && (f.loading || ev.offset !== f.items.length))) return s;
+            // the own playlists were asked for: a service from before gives them all, and says of none whose it is
+            if (f.kind === 'picker' && ev.items.some((p) => !isObj(p) || p.own !== true)) return withFrame(s, i, assign(f, { loading: false, error: 'bad-request' }));
             const items = more ? f.items.concat(ev.items) : ev.items.slice();
             const st = s.stack.slice();
             // asked for in an order, and the answer names none: a service from before, its list is in TIDAL's own
             const unsorted = !!f.source.params.order && ev.order !== f.source.params.order;
-            st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, reload: false, prev: null, sorting: null });
+            st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, partial: ev.partial === true, reload: false, prev: null, sorting: null });
             if (unsorted) st[i].source = { cmd: f.source.cmd, params: sorted(f.source.params, {}) };
             // loaded again after a change (F1): the cursor kept, on the list
             if (f.reload && !more) {
@@ -637,9 +673,9 @@ function step(s, ev) {
             const n = assign(s, { stack: st });
             // not the list on the screen: the user went on, the screen stays (the login and a missing service concern every screen)
             if ((s.screen !== 'LIST' || i !== s.stack.length - 1) && FAV_LEAVE.indexOf(st[i].error) < 0) return n;
-            // a search that failed while typing says so on its page (the keyboard stays); what leads elsewhere
+            // a search that failed while typing says so on its page (the keyboard stays), "Save to..." too (the favourites do); what leads elsewhere
             // everywhere (no internet, the login) still does
-            if (st[i].kind === 'search' && (ERRORS[st[i].error] || UNKNOWN_ERROR).screen === 'ERROR') return n;
+            if ((st[i].kind === 'search' || st[i].kind === 'picker') && (ERRORS[st[i].error] || UNKNOWN_ERROR).screen === 'ERROR') return n;
             return onError(n, st[i].error, ev);
         }
         case 'open-now-playing':
@@ -674,7 +710,7 @@ function step(s, ev) {
             if (!q || !isIndex(ev.sel) || !isIndex(ev.top) || (ev.sel === q.sel && ev.top === q.top)) return s;
             return assign(s, { npQueue: assign(q, { sel: ev.sel, top: ev.top }) });
         }
-        case 'notice': return typeof ev.text === 'string' && ev.text ? assign(s, { message: ev.text }) : s;
+        case 'notice': return typeof ev.text === 'string' && ev.text ? assign(s, { message: ev.text, noteDone: ev.done === true ? DONE() : null }) : s;
         case 'back': return s.rowMenu ? assign(s, { rowMenu: null }) : onBack(s);
         case 'row-menu': {
             const f = top(s);
@@ -746,6 +782,11 @@ function step(s, ev) {
         case 'favorite-set': return onFavoriteSet(s, ev);
         case 'favorite-done': return onFavoriteDone(s, ev);
         case 'favorite-known': return onFavoriteKnown(s, ev);
+        case 'picker-done': {
+            const f = top(s);
+            return s.screen === 'LIST' && f && f.kind === 'picker' && f.key === ev.key ? assign(s, { stack: s.stack.slice(0, -1), screen: s.stack.length > 1 ? 'LIST' : 'LIBRARY' }) : s;
+        }
+        case 'playlist-added': return onPlaylistAdded(s, ev);
         case 'cursor': {
             if (!isNum(ev.sel) || !isNum(ev.top)) return s;
             if (s.screen === 'LIST' && s.stack.length) {
@@ -806,5 +847,5 @@ function area(s) {
     return a === 'progress' || a === 'scale' || a === 'buttons' || a === 'queue' ? 'bar' : a;
 }
 
-module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, CAPTION_MENUS: CAPTION_MENUS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
+module.exports = { noAnswer: noAnswer, SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
+    area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, WAIT_TEXT: WAIT_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, CAPTION_MENUS: CAPTION_MENUS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

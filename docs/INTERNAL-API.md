@@ -98,6 +98,13 @@ tidal.artist(artistId, offset, limit)     // the artist's top tracks -> Promise<
 tidal.artistAlbums(artistId, offset, limit, filter)   // filter absent or 'EPSANDSINGLES' -> { items: albums, total }; not-found
 tidal.artistVideos(artistId, offset, limit)           // -> { items: videos, total }; not-found
 tidal.similar(kind, id, offset, limit)    // kind 'album' | 'artist': the ones like it; TIDAL's 404 is an empty list
+tidal.playlists(offset, limit, true)      // only the account's own (users/<uid>/playlists); every playlist has own: true | false, or none
+tidal.playlistAdd(uuid, trackId)          // -> Promise<true (added) | false (it was in it)>; not-available: not an own one, refused, not added
+                                          //    (lib/tidal/playlist.js; ETag, one retry on a 412, a lost answer looked into)
+tidal.setFavorite / isFavorite            // kinds 'playlist' (uuid) and 'mix' (id) too; a playlist is taken out only when it and the
+                                          //    account's whole listing both say it is somebody else's (else not-available, nothing sent)
+tidal.mixes(offset, limit)                // the saved ones after the daily ones; partial: true when not all of those came in 8 s; read anew each time
+// an answer for an account whose login is gone, or was followed by another one, never comes: login-expired or not-logged-in (lib/tidal.js forAccount)
 tidal.artistRadio(artistId)               // as radio(trackId): artists/<id>/radio, else the artist's mix; not-available
 
 tidal.streamUrl(trackId, quality)         // quality 'HIGH' -> Promise<{ url, codec: 'aac', quality: 'HIGH',
@@ -127,9 +134,10 @@ tidal.setFavorite(kind, id, on)           // F1. kind 'track' | 'video' | 'album
                                           //    POST users/<uid>/favorites/<kind>s (form trackIds / videoIds / albumId / artistId) or DELETE
                                           //    users/<uid>/favorites/<kind>s/<id>; 401 / 403: not-available
                                           //    (built: lib/tidal/favorite.js; a DELETE's 404 resolves false)
-tidal.isFavorite(kind, id)                // F1. -> Promise<boolean>: from the favourites' ids the module keeps (one
-                                          //    paged read of the ids, every 5 min; setFavorite puts its change into
-                                          //    them at once instead of reading them again)
+tidal.isFavorite(kind, id, background)    // F1. -> Promise<boolean>: from the favourites' ids the module keeps (setFavorite puts
+                                          //    its change into them at once). Read page by page, 200 ms apart, for the heart of what
+                                          //    plays (background true) 1 s apart and after whatever else is asked for; again after
+                                          //    5 min: the newest page, and the rest only when something changed
 tidal.lyrics(trackId)                     // F5. -> Promise<{ lines: [{ms, text}] | null, plain: string | null,
                                           //    provider: string | null }>: tracks/<id>/lyrics, LRC subtitles parsed;
                                           //    a 404 resolves { lines: null, plain: null, provider: null }
