@@ -426,9 +426,9 @@ function createApp(ctx, kit) {
             // `then` (F1's heart): the answer goes back to the model as that event, errors and all
             case 'command': {
                 // a playlist taken out: the service reads all of the account's playlists first
-                const long = a.cmd === 'favorite' && a.params.kind === 'playlist';
+                const long = a.cmd === 'favorite' && a.params.kind === 'playlist', who = s.account;
                 const sent = command(a.cmd, a.params, !!a.then, long ? SAVE_MS : undefined);
-                const word = long ? setTimeout(() => { if (!stopped) dispatch({ type: 'notice', text: M.noAnswer(a.title) }); }, kit.slowMs || FIRST_WORD_MS) : null;
+                const word = long ? setTimeout(() => { if (!stopped && who === s.account) dispatch({ type: 'notice', text: M.noAnswer(a.title) }); }, kit.slowMs || FIRST_WORD_MS) : null;
                 if (a.then) sent.then((r) => { clearTimeout(word); dispatch({ type: a.then, cmd: a.cmd, params: a.params, answer: r, say: a.say === true, title: a.title }); });
                 return;
             }
