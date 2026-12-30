@@ -37,6 +37,8 @@ const createCovers = require('./tidal/covers').createCovers;
 const createRadio = require('./tidal/radio').createRadio;
 const createFavorite = require('./tidal/favorite').createFavorite;
 const createPlaylist = require('./tidal/playlist').createPlaylist;
+const createBrowse = require('./tidal/browse').createBrowse;
+const createFolders = require('./tidal/folders').createFolders;
 const createLyrics = require('./tidal/lyrics').createLyrics;
 
 function createTidal(o) {
@@ -62,7 +64,7 @@ function createTidal(o) {
     };
     // who is logged in: another object after every login and its end, the same after a token refresh
     ctx.account = {};
-    const another = () => { ctx.account = {}; favorite.clear(); };
+    const another = () => { ctx.account = {}; favorite.clear(); browse.clear(); };
     ctx.newSession = (s) => { another(); ctx.setSession(s); };
     /** refused: TIDAL took the login back (else the user logged out) */
     ctx.dropSession = (refused) => { ctx.account.refused = refused === true; ctx.session = null; another(); store.remove(); };
@@ -84,7 +86,9 @@ function createTidal(o) {
     const covers = createCovers(ctx, { dir: coverDir, cacheBytes: opts.coverCacheBytes });
     const radio = createRadio(ctx, api, library, { pageSize: opts.pageSize });
     const playlist = createPlaylist(ctx, api);
-    const favorite = createFavorite(ctx, api, playlist);
+    const folders = createFolders(ctx, api);
+    const favorite = createFavorite(ctx, api, playlist, folders);
+    const browse = createBrowse(ctx, api);
     const lyrics = createLyrics(ctx, api);
 
     function logout() {
@@ -114,6 +118,9 @@ function createTidal(o) {
         artistAlbums: forAccount(library.artistAlbums),
         artistVideos: forAccount(library.artistVideos),
         similar: forAccount(library.similar),
+        browse: forAccount(browse.browse),
+        folders: forAccount(folders.folders),
+        folder: forAccount(folders.folder),
         radio: forAccount(radio.track),
         artistRadio: forAccount(radio.artist),
         streamUrl: forAccount(stream.streamUrl),

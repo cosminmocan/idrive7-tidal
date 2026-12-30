@@ -141,6 +141,8 @@ function fakeState(tmp, o, log) {
         longList(fake);
         browseData(fake);
         ownPlaylist(fake);
+        F.browsePages(fake.data);           // moods and genres
+        fake.data.folders = [{ id: 'dddddddd-0000-4000-8000-000000000001', name: 'Car', playlists: fake.data.playlists.map((p) => p.uuid) }];
         if (media) require('./desktop_media').give(fake, media);
         else fake.data.tracks.forEach((t) => { if (t && t.id) fake.files[t.id + '.m4a'] = Buffer.alloc(4096, 1); });
         const stateDir = path.join(tmp, 'state'), leasePath = path.join(tmp, 'lease.json');

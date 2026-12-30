@@ -98,11 +98,16 @@ tidal.artist(artistId, offset, limit)     // the artist's top tracks -> Promise<
 tidal.artistAlbums(artistId, offset, limit, filter)   // filter absent or 'EPSANDSINGLES' -> { items: albums, total }; not-found
 tidal.artistVideos(artistId, offset, limit)           // -> { items: videos, total }; not-found
 tidal.similar(kind, id, offset, limit)    // kind 'album' | 'artist': the ones like it; TIDAL's 404 is an empty list
+tidal.browse(page, offset, limit)         // moods and genres (lib/tidal/browse.js): { kind, items, total, partial | short }; page: an id from an answer,
+                                          //    undefined: the top; not-found. partial: something did not come (in 8 s): ask again; short: TIDAL gives no more
 tidal.playlists(offset, limit, true)      // only the account's own (users/<uid>/playlists); every playlist has own: true | false, or none
 tidal.playlistAdd(uuid, trackId)          // -> Promise<true (added) | false (it was in it)>; not-available: not an own one, refused, not added
                                           //    (lib/tidal/playlist.js; ETag, one retry on a 412, a lost answer looked into)
 tidal.setFavorite / isFavorite            // kinds 'playlist' (uuid) and 'mix' (id) too; a playlist is taken out only when it and the
-                                          //    account's whole listing both say it is somebody else's (else not-available, nothing sent)
+                                          //    account's whole listing both say it is somebody else's, and put in only when it is in none of the
+                                          //    folders (read each time: 2 questions + 2 for each folder, 3 at a time); else not-available, nothing sent
+tidal.folders(offset, limit)              // the account's playlist folders (lib/tidal/folders.js), read only: { id, title, numberOfPlaylists }
+tidal.folder(folderId, offset, limit)     // the playlists in one
 tidal.mixes(offset, limit)                // the saved ones after the daily ones; partial: true when not all of those came in 8 s; read anew each time
 // an answer for an account whose login is gone, or was followed by another one, never comes: login-expired or not-logged-in (lib/tidal.js forAccount)
 tidal.artistRadio(artistId)               // as radio(trackId): artists/<id>/radio, else the artist's mix; not-available
