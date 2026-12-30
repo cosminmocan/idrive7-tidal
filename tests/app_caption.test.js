@@ -116,7 +116,7 @@ test('sort: the button says how it is; its menu starts on that and marks it; ano
     assert.ok(drawn(s).cv.has('Sort: Artist'));
     // the rows of the order before, late: not these
     assert.strictEqual(M.reduce(s, { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks' }, offset: 0, total: 20, items: rows(20) }), s);
-    s = M.reduce(s, { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks', order: 'ARTIST' }, offset: 0, total: 20, items: rows(20) });
+    s = M.reduce(s, { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks', order: 'ARTIST' }, order: 'ARTIST', offset: 0, total: 20, items: rows(20) });
     s = step(step(step(s, { tilt: 'N' }), { knob: -1 }), { press: true });
     assert.strictEqual(at(s), 'menu:2', 'the one it has');
     const same = step(s, { press: true });
@@ -124,7 +124,7 @@ test('sort: the button says how it is; its menu starts on that and marks it; ano
 });
 
 test('sort: each favourites list has its own orders and keeps its own choice; other lists have no such button', () => {
-    let s = M.reduce(favs(3), { type: 'sort', order: 'LENGTH' });
+    let s = evs(favs(3), [{ type: 'sort', order: 'LENGTH' }, { type: 'list-loaded', key: 'fav-tracks', order: 'LENGTH', offset: 0, total: 3, items: rows(3) }]);
     s = evs(s, [{ type: 'back' }, FAV('albums')]);
     assert.deepStrictEqual([paramsOf(s), CB.press(s, 'sort')[0].items], [{ kind: 'albums' }, ['DATE', 'NAME', 'ARTIST', 'RELEASE_DATE']]);
     assert.strictEqual(M.reduce(s, { type: 'sort', order: 'LENGTH' }), s, 'albums have no length');
@@ -136,14 +136,59 @@ test('sort: each favourites list has its own orders and keeps its own choice; ot
     assert.strictEqual(M.reduce(artist(3), { type: 'sort', order: 'NAME' }).stack[0].loading, false);
 });
 
-test('sort: an order TIDAL refuses: the list as TIDAL has it and a note, not an error page', () => {
-    let s = M.reduce(favs(3), { type: 'sort', order: 'ALBUM' });
+test('sort: an order TIDAL refuses for a list opened so: the list as TIDAL has it and a note, not an error page', () => {
+    let s = evs(M.initial(), START.concat([{ type: 'sort-known', orders: { tracks: 'ALBUM' } }, FAV('tracks')]));
     s = M.reduce(s, { type: 'list-failed', key: 'fav-tracks', params: { kind: 'tracks', order: 'ALBUM' }, code: 'tidal-error' });
     assert.deepStrictEqual([s.screen, s.message, paramsOf(s), M.top(s).loading], ['LIST', 'TIDAL could not sort this list', { kind: 'tracks' }, true]);
     assert.strictEqual(M.reduce(s, { type: 'list-failed', key: 'fav-tracks', params: { kind: 'tracks' }, code: 'tidal-error' }).screen, 'ERROR', 'then as any list');
     // a later page that fails: the list stays sorted
-    const some = evs(favs(3), [{ type: 'sort', order: 'ALBUM' }, { type: 'list-loaded', key: 'fav-tracks', offset: 0, total: 90, items: rows(50) }, { type: 'list-failed', key: 'fav-tracks', code: 'tidal-error' }]);
+    const some = evs(favs(3), [{ type: 'sort', order: 'ALBUM' }, { type: 'list-loaded', key: 'fav-tracks', order: 'ALBUM', offset: 0, total: 90, items: rows(50) }, { type: 'list-failed', key: 'fav-tracks', code: 'tidal-error' }]);
     assert.deepStrictEqual([paramsOf(some).order, M.top(some).items.length], ['ALBUM', 50]);
+});
+
+test('sort: an order that cannot be had (no internet, TIDAL refuses, no answer): the list that was there comes back with its row, a note says why, the choice is not kept', () => {
+    const before = favs(20);
+    [['offline', 'No internet'], ['tidal-error', 'TIDAL could not sort this list'], ['timeout', 'The service did not answer']].forEach((x) => {
+        const fail = { type: 'list-failed', key: 'fav-tracks', params: { kind: 'tracks', order: 'LENGTH' }, code: x[0] };
+        // (NAME, then LENGTH before NAME came)
+        const asked = evs(before, [{ type: 'sort', order: 'NAME' }, { type: 'sort', order: 'LENGTH' }]), s = M.reduce(asked, fail);
+        const f = M.top(s);
+        assert.deepStrictEqual([s.screen, s.message, f.items.length, f.total, f.sel, f.top, f.loading, f.error, f.source.params, s.sort], ['LIST', x[1], 20, 20, 7, 2, false, null, { kind: 'tracks' }, {}], x[0]);
+        // the user went on meanwhile: the same, without a word
+        const away = M.reduce(M.reduce(asked, { type: 'open-now-playing' }), fail);
+        assert.deepStrictEqual([away.screen, away.message, away.stack[0].items.length], ['NOW_PLAYING', null, 20], x[0]);
+    });
+    const out = M.reduce(M.reduce(before, { type: 'sort', order: 'NAME' }), { type: 'list-failed', key: 'fav-tracks', code: 'login-expired' });
+    assert.strictEqual(out.screen, 'LOGIN');
+});
+
+test('sort: a list opened in the order kept, no internet, that order never fetched: the list in date order is asked for (the service may have it); none: the offline page', () => {
+    let s = evs(M.initial(), START.concat([{ type: 'sort-known', orders: { tracks: 'NAME' } }, FAV('tracks')]));
+    s = M.reduce(s, { type: 'list-failed', key: 'fav-tracks', params: { kind: 'tracks', order: 'NAME' }, code: 'offline' });
+    assert.deepStrictEqual([s.screen, paramsOf(s), M.top(s).loading, s.sort], ['LIST', { kind: 'tracks' }, true, { tracks: 'NAME' }]);
+    const kept = M.reduce(s, { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks' }, offset: 0, total: 3, items: rows(3), stale: true });
+    assert.deepStrictEqual([kept.screen, M.top(kept).items.length], ['LIST', 3]);
+    assert.strictEqual(M.reduce(s, { type: 'list-failed', key: 'fav-tracks', params: { kind: 'tracks' }, code: 'offline' }).screen, 'OFFLINE');
+});
+
+test('sort: a service from before contract 7 answers in date order and names none: the list says Date added, the note that the service needs an update; nothing is kept', () => {
+    const s = evs(favs(3), [{ type: 'sort', order: 'NAME' }, { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks', order: 'NAME' }, offset: 0, total: 90, items: rows(50) }]);
+    assert.deepStrictEqual([s.message, paramsOf(s), M.top(s).items.length, M.top(s).loading, s.sort], [M.OLD_SERVICE_TEXT, { kind: 'tracks' }, 50, false, {}]);
+    assert.ok(drawn(s).cv.has('Sort: Date added'));
+    assert.strictEqual(M.top(M.reduce(s, { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks' }, offset: 50, total: 90, items: rows(40) })).items.length, 90, 'and its next pages follow');
+});
+
+test('sorted anew while it plays: push right on now playing no longer opens it as the list that plays; in the order it plays in, it does', () => {
+    const playing = { type: 'status', state: Object.assign(defaultState(), { login: 'logged-in', player: Object.assign({}, defaultState().player, { state: 'playing', track: rows(3)[2], queueIndex: 2, queueLength: 20, duration: 320 }) }) };
+    const play = require('../apps/cmocan_tidal/listview').rowActs(favs(20), 2)[0];
+    const on = evs(favs(20), [playing, { type: 'played', queue: play.queue }]);
+    const right = (s) => step(M.reduce(s, { type: 'open-now-playing' }), { tilt: 'E' });
+    const back = right(on);
+    assert.deepStrictEqual([back.screen, M.top(back).sel], ['LIST', 2]);
+    const sorted = evs(on, [{ type: 'sort', order: 'NAME' }, { type: 'list-loaded', key: 'fav-tracks', order: 'NAME', offset: 0, total: 20, items: rows(20).reverse() }]);
+    assert.strictEqual(right(sorted).screen, 'NOW_PLAYING');
+    const again = evs(sorted, [{ type: 'sort', order: 'DATE' }, { type: 'list-loaded', key: 'fav-tracks', offset: 0, total: 20, items: rows(20) }]);
+    assert.strictEqual(right(again).screen, 'LIST');
 });
 
 /* ---------- the artist's radio ---------- */

@@ -129,7 +129,7 @@ function cannedAnswer(svc, r) {
             return ok({ url: svc.state.loginPending.url, userCode: 'ABCDE', expiresIn: 300 });
         case 'login-cancel': if (svc.state.login === 'login-pending') { svc.state.login = 'logged-out'; svc.state.loginPending = null; } return ok();
         case 'logout': svc.state.login = 'logged-out'; svc.state.loginPending = null; return ok();
-        case 'favorites': return items([({ albums: ALBUM, artists: ARTIST, videos: VIDEO })[r.kind] || TRACK]);
+        case 'favorites': return Object.assign(items([({ albums: ALBUM, artists: ARTIST, videos: VIDEO })[r.kind] || TRACK]), r.order ? { order: r.order } : {});
         case 'playlists': return items([PLAYLIST]);
         case 'mixes': return items([MIX]);
         case 'search': return items([({ albums: ALBUM, artists: ARTIST, playlists: PLAYLIST, videos: VIDEO })[r.kind] || TRACK]);

@@ -669,8 +669,9 @@ in the made order too. The answer, the empty queue, the full one and an unknown 
 
 ### Contract 7 (2026-12-30): more to browse
 
-Additive. A service from before answers a command or a value it does not know with `bad-request`; the app then says that
-the service needs an update.
+Additive. A service from before answers a command it does not know, or a known field with a value it does not know, with
+`bad-request`; the app then says that the service needs an update. A field it does not know it ignores, and answers as
+if it were not there: so `favorites` says in its answer which `order` it is in (below).
 
 #### `radio`, contract 7
 
@@ -692,9 +693,16 @@ TIDAL has no radio for this artist (the queue is left as it was).
 `order`, optional, sorts the list: `tracks` by `DATE`, `NAME`, `ARTIST`, `ALBUM` or `LENGTH`; `albums` by `DATE`, `NAME`,
 `ARTIST` or `RELEASE_DATE`; `artists` by `DATE` or `NAME`; `videos` by `DATE`, `NAME` or `ARTIST`. `DATE` (when it was added;
 the default) and `RELEASE_DATE` give the newest first, the others go up. TIDAL sorts, so pages follow each other in any order.
+The answer has the same `order` when the request had one. Without it (a service from before contract 7) the list is in
+`DATE` order whatever was asked for: the app shows it as that and says that the service needs an update.
 
 ```json request
 {"id": 58, "cmd": "favorites", "kind": "albums", "order": "RELEASE_DATE", "offset": 0, "limit": 50}
+```
+
+```json answer favorites
+{"id": 58, "ok": true, "total": 1, "order": "RELEASE_DATE", "items": [
+  {"id": 17927863, "title": "Discovery", "artists": ["Daft Punk"], "coverId": "24f52ab0-e7d6-414d-a650-20a4c686aa57", "numberOfTracks": 14, "artistId": 8847}]}
 ```
 
 #### `artistAlbums`, `artistVideos`

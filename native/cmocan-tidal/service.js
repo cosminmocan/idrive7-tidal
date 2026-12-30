@@ -352,6 +352,7 @@ function createService(opts) {
         entry.pending = Promise.resolve().then(() => lists[r.cmd](r)).then((v) => {
             const a = { items: (v && Array.isArray(v.items)) ? v.items : [] };
             if (v && isInt(v.total)) a.total = v.total;
+            if (r.order) a.order = r.order;   // (a service from before contract 7 ignores it: the app sees that here)
             a.items.forEach(remember);
             entry.pending = null; entry.value = a; entry.at = mono();
             return a;
