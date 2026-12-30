@@ -1,7 +1,7 @@
 'use strict';
 /**
  * errors.js - every rejection of the TIDAL client is an Error with a control-socket code (docs/PROTOCOL.md),
- * optionally retryAfter (seconds, with rate-limited) and status (the HTTP status, for the log).
+ * optionally retryAfter (seconds, with rate-limited; said: TIDAL named it, else it is a default) and status (the HTTP status, for the log).
  */
 const DEFAULT_RATE_WAIT_S = 60;       // tidalapi request.py RATE_LIMIT_BACKOFF
 const DEFAULT_ABUSE_WAIT_S = 30 * 60; // tidalapi request.py ABUSE_BACKOFF
@@ -23,6 +23,12 @@ function retryAfter(headers, fallback) {
     return isFinite(v) && v > 0 ? Math.ceil(v) : fallback;
 }
 
+/** a rate limit as a line for the log: what was asked, without any id in it */
+function limitLine(e, what, wait) {
+    const path = String(what).split('/').map((p) => (/\d/.test(p) ? '<id>' : p)).join('/');
+    return 'tidal: rate limit: ' + e.status + ' for ' + path + '; ' + wait + ' ' + e.retryAfter + ' s (' + (e.said ? 'as TIDAL says' : 'TIDAL does not say how long') + ')';
+}
+
 /** TIDAL's anti-abuse answer: a 403 whose body speaks of abuse or a suspension (tidalapi exceptions.py) */
 function isAbuse(status, body) {
     if (status !== 403) return false;
@@ -42,11 +48,12 @@ function fromAnswer(res, where) {
     const text = res.body ? res.body.toString('utf8').slice(0, 200) : '';
     const msg = res.status + ' from ' + where + (json && (json.userMessage || json.error_description || json.error) ? ': ' + (json.userMessage || json.error_description || json.error) : '');
     const extra = { status: res.status };
-    if (res.status === 429) return tidalError('rate-limited', msg, Object.assign(extra, { retryAfter: retryAfter(res.headers, DEFAULT_RATE_WAIT_S) }));
-    if (isAbuse(res.status, text)) return tidalError('rate-limited', msg, Object.assign(extra, { retryAfter: retryAfter(res.headers, DEFAULT_ABUSE_WAIT_S) }));
+    const limited = (s) => tidalError('rate-limited', msg, Object.assign(extra, { retryAfter: retryAfter(res.headers, s), said: retryAfter(res.headers, null) !== null }));
+    if (res.status === 429) return limited(DEFAULT_RATE_WAIT_S);
+    if (isAbuse(res.status, text)) return limited(DEFAULT_ABUSE_WAIT_S);
     if (res.status === 404) return tidalError('not-found', msg, extra);
     if (isAssetRefusal(res.status, json)) return tidalError('not-available', msg, extra);
     return tidalError('tidal-error', msg, extra);
 }
 
-module.exports = { tidalError: tidalError, parseJson: parseJson, fromAnswer: fromAnswer, isAbuse: isAbuse, isAssetRefusal: isAssetRefusal, retryAfter: retryAfter };
+module.exports = { tidalError: tidalError, parseJson: parseJson, fromAnswer: fromAnswer, isAbuse: isAbuse, isAssetRefusal: isAssetRefusal, retryAfter: retryAfter, limitLine: limitLine };

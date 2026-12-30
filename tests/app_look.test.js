@@ -139,6 +139,30 @@ test('messages: in the caption line, in the warning colour, for a few seconds; n
     assert.ok(on.rects.every((r) => r.c !== theme.warn || r.y < 92), 'nothing in the warning colour over the rows');
 });
 
+test('a note that says something is done: a tick and white text, wherever notes are; it goes with its note, and what replaces it warns unless it says so too', () => {
+    const done = (s) => M.reduce(s, { type: 'favorite-done', say: true, params: { kind: 'album', itemId: 9, on: true }, answer: { ok: true, favorite: true } });
+    const colour = (s, ui) => {
+        const cv = drawn(s, Object.assign({ now: 1000, toastUntil: 5000 }, ui)).cv, m = cv.texts.filter((x) => x.s === s.message)[0];
+        assert.ok(m, s.message + '\n' + cv.all());
+        return [m.color, cv.texts.some((x) => x.s === '✓' && x.color === theme.text), cv.colors.some((x) => x.c === theme.warn)];
+    };
+    const TICK = [theme.text, true, false], WARN = [theme.warn, false, true];
+    const base = list(loggedIn({ track: TRACK, queueIndex: 0, queueLength: 1 }), SIX), np = M.reduce(base, { type: 'open-now-playing' });
+    const video = { video: { w: 1280, h: 720, draw: () => {} } }, search = M.reduce(base, { type: 'open-search' });
+    [[base], [M.reduce(base, { type: 'open-library' })], [np], [np, video], [search]].forEach((x) => {
+        const s = done(x[0]);
+        assert.deepStrictEqual(colour(s, x[1]), TICK, s.screen);
+        const failed = M.reduce(s, { type: 'error', code: 'not-available', trackId: 1003 });
+        assert.deepStrictEqual(colour(failed, x[1]), WARN, s.screen);
+        // gone, then a note without a kind, also in the very same words
+        const gone = M.reduce(s, { type: 'dismiss' });
+        assert.deepStrictEqual([gone.message, colour(M.reduce(gone, { type: 'notice', text: 'x y' }), x[1])], [null, WARN]);
+        assert.deepStrictEqual(colour(M.reduce(s, { type: 'notice', text: s.message }), x[1]), WARN);
+        assert.deepStrictEqual(colour(done(failed), x[1]), TICK);
+        assert.deepStrictEqual(colour(M.reduce(failed, { type: 'notice', text: 'Plays next: T', done: true }), x[1]), TICK);
+    });
+});
+
 test('My music: icons, six rows at once, Videos under them; "Now playing" the last row, with the track, only while a track is loaded', () => {
     const none = drawn(loggedIn()).cv;
     ['My music', 'Favourite tracks', 'Favourite albums', 'Favourite artists', 'Playlists', 'Mixes', 'Search'].forEach((x) => assert.ok(textAt(none, x), x));

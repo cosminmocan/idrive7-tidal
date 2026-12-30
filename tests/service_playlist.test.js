@@ -48,6 +48,14 @@ test('playlistAdd: added, and "in it already"; the playlists\' counts and the pl
     assert.strictEqual((await ask({ cmd: 'playlistAdd', uuid: THEIRS, trackId: 17927865 })).error, 'not-available');
 }));
 
+test('TIDAL asks to wait when the own playlists are asked for: said with the wait, not kept: asked again after it they come', () => withService(async (ask, env) => {
+    env.fake.fault({ path: /playlists$/, status: 429, headers: { 'Retry-After': '9' }, body: '' });
+    const own = () => ask({ cmd: 'playlists', own: true }), a = await own();
+    assert.deepStrictEqual([a.error, a.retryAfter], ['rate-limited', 9]);
+    env.clock.t += 10000;
+    assert.deepStrictEqual(titles(await own()), ['Mine']);
+}));
+
 test('favorite off NEVER removes the user\'s own playlist, a folder or a playlist of an unknown owner', () => withService(async (ask, env, d) => {
     // a type nobody told us about; the user's own as an artist (its creator's id is the artist's)
     d.playlists.filter((p) => p.uuid === UNKNOWN)[0].type = 'NEW_KIND';
