@@ -89,6 +89,35 @@ test('the login lost and another account\'s, while a list of the first one is on
     assert.deepStrictEqual([titles(await ask({ cmd: 'playlists' }))[0], titles(await ask({ cmd: 'mixes' })).length], ['Road trip', 3]);
 }), { timeout: 20000 });
 
+test('a playlist that lies in a folder is never added again (TIDAL would put it at the top): it counts as a favourite, also when the account\'s listing leaves it out', () => withService(async (ask, env, d) => {
+    const NESTED = 'dddddddd-7777-4888-9999-bbbbbbbbbbbb', FREE = 'dddddddd-7777-4888-9999-cccccccccccc', fav = (id, on) => ask(Object.assign({ cmd: 'favorite', kind: 'playlist', itemId: id }, on === undefined ? {} : { on: on }));
+    const theirs = d.playlists.filter((p) => p.uuid === THEIRS)[0];
+    d.playlists = d.playlists.filter((p) => p !== theirs);
+    d.folderPlaylists = [theirs, pl(NESTED, 'Deep', 777, 1)];
+    d.otherPlaylists = [pl(FREE, 'New', 777, 1)];
+    d.folders = [{ id: FOLDER, name: 'Car', playlists: [THEIRS] }, { id: 'inner', name: 'In it', parent: FOLDER, playlists: [NESTED] }, { id: 'empty', name: 'Empty', playlists: [] }];
+    const writes = () => env.fake.log.filter((e) => e.method !== 'GET');
+    for (const id of [THEIRS, NESTED]) {
+        assert.strictEqual((await fav(id)).favorite, true, id);
+        assert.strictEqual((await fav(id, true)).error, 'not-available', id);
+    }
+    // the folders cannot be read: not known, not sent
+    env.fake.fault({ path: /playlists\/folders$/, status: 403 });
+    assert.strictEqual((await fav(FREE, true)).error, 'not-available');
+    env.fake.fault({ path: /playlists\/folders$/, skip: 1, status: 500, times: 9 });
+    assert.strictEqual((await fav(FREE, true)).error, 'tidal-error');
+    env.fake.faults.length = 0;
+    assert.deepStrictEqual(writes(), []);
+    assert.deepStrictEqual([(await fav(FREE)).favorite, (await fav(FREE, true)).favorite], [false, true]);
+    assert.deepStrictEqual(writes().map((e) => [e.path, e.query.uuids]), [['/api/v2/my-collection/playlists/folders/add-favorites', FREE]]);
+    // an account without folders: one question more, not one for each
+    d.folders = [];
+    d.otherPlaylists = [theirs];
+    const n = env.fake.log.length;
+    assert.strictEqual((await fav(THEIRS, true)).favorite, true);
+    assert.strictEqual(env.fake.log.length - n, 2);
+}));
+
 test('a login cancelled when TIDAL had already let it in: the last account\'s lists are not used', () => withService(async (ask, env, d) => {
     assert.strictEqual(titles(await ask({ cmd: 'mixes' })).length, 2);
     env.fake.fault({ path: /albums/, status: 401, body: { status: 401, subStatus: 11003 } });

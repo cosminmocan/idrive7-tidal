@@ -86,9 +86,9 @@ function createTidal(o) {
     const covers = createCovers(ctx, { dir: coverDir, cacheBytes: opts.coverCacheBytes });
     const radio = createRadio(ctx, api, library, { pageSize: opts.pageSize });
     const playlist = createPlaylist(ctx, api);
-    const favorite = createFavorite(ctx, api, playlist);
-    const browse = createBrowse(ctx, api);
     const folders = createFolders(ctx, api);
+    const favorite = createFavorite(ctx, api, playlist, folders);
+    const browse = createBrowse(ctx, api);
     const lyrics = createLyrics(ctx, api);
 
     function logout() {
