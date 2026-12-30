@@ -4,14 +4,14 @@
  * (native/cmocan-tidal/service.js, with its client.js child), the app in the kit's emulator (kit/tools/emu.js) and a
  * browser window with the car's screen. No Docker, no npm packages; Node 16 or newer and Python 3.
  *
- *   node tools/desktop.js [--real] [--login] [--players fake|auto] [--audio alsa:default] [--port 8077] [--no-open]
+ *   node tools/desktop.js [--real] [--login] [--players auto|fake] [--audio alsa:default] [--port 8077] [--no-open]
  *   node tools/desktop.js --logout        deletes the real account's session on this computer (reference/desktop)
  *
  * TIDAL: the fake one (tests/fakes/fake_tidal.js, logged in; --login: logged out, Enter in the terminal approves the
  * code), or with --real the real one, logged in from the app's own login screen. The real session, the queue and the
  * covers are in reference/desktop (git ignores reference/; only this user can read it).
- * The players: tests/fakes/fake_player.js, which plays no sound and shows no picture. --players auto (being worked on):
- * native/tidal-player and native/tidal-video, where built for this computer, playing to --audio.
+ * The players: native/tidal-player and native/tidal-video as `make desktop-players` builds them, playing to --audio;
+ * where they are not built (or --players fake) tests/fakes/fake_player.js, which plays no sound and shows no picture.
  *
  * startDesktop(config) is the same for a script: tools/desktop-drive.js.
  */
@@ -32,7 +32,7 @@ const MIN_NODE = 16;
 /* ---------- what is asked for, and what is here ---------- */
 
 function parseArgs(argv) {
-    const o = { real: false, login: false, logout: false, players: 'fake', audio: 'alsa:default', port: 8077, open: true };
+    const o = { real: false, login: false, logout: false, players: 'auto', audio: 'alsa:default', port: 8077, open: true };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i], value = () => { if (++i >= argv.length) throw new Error(a + ' needs a value'); return argv[i]; };
         if (a === '--real') o.real = true;
@@ -52,12 +52,18 @@ function parseArgs(argv) {
 
 /** the players that start on this computer: { player, video } (paths, or null) */
 function findPlayers() {
-    const cpu = { x64: '', arm64: 'arm64' }[process.arch];
     const runs = (bin) => { try { return fs.existsSync(bin) && cp.spawnSync(bin, ['--version'], { timeout: 5000 }).status === 0; } catch (e) { return false; } };
-    const find = (name) => [path.join(BUILD, 'players', 'out', name)]                          // a native build
-        .concat(cpu === undefined ? [] : path.join(ROOT, 'native', name, 'build', cpu, 'out', name))      // Docker (make player, test-target)
-        .filter(runs)[0] || null;
+    const find = (name) => [path.join(BUILD, 'players', 'out', name)].filter(runs)[0] || null;       // tools/desktop-players.sh
     return { player: find('tidal-player'), video: find('tidal-video') };
+}
+
+/** a player's source changed after it was built here (a `git pull`): in words, or null */
+function oldPlayers(found) {
+    const newest = (dir) => fs.readdirSync(dir).reduce((t, f) => { const st = fs.statSync(path.join(dir, f)); return st.isFile() ? Math.max(t, st.mtimeMs) : t; }, 0);
+    const common = newest(path.join(ROOT, 'native', 'common'));
+    const old = [['tidal-player', found.player], ['tidal-video', found.video]]
+        .filter((x) => x[1] && Math.max(common, newest(path.join(ROOT, 'native', x[0], 'src'))) > fs.statSync(x[1]).mtimeMs).map((x) => x[0]);
+    return old.length ? 'the source of ' + old.join(' and ') + ' is newer than what is built: make desktop-players' : null;
 }
 
 function portFree(port) {
@@ -159,7 +165,7 @@ function fakeState(tmp, o, log) {
  * -> Promise<{ url, port, sock, service, fake, players, notes, stop() }>
  */
 async function startDesktop(config) {
-    const o = Object.assign({ players: 'fake', audio: 'alsa:default', port: 0, print: () => {}, onExit: () => {} }, config);
+    const o = Object.assign({ players: 'auto', audio: 'alsa:default', port: 0, print: () => {}, onExit: () => {} }, config);
     const why = missing();
     if (why) throw new Error(why);
     const port = o.port || await freePort();
@@ -201,8 +207,11 @@ async function startDesktop(config) {
         // the fake TIDAL without its sound has nothing a real player could decode
         if (!o.real && !st.media && (found.player || found.video)) { h.notes.push('ffmpeg is missing or failed: the fake TIDAL has no sound to play'); found.player = found.video = null; }
         h.players = found;
-        if (o.players !== 'fake' && !found.player) h.notes.push('no sound: the music player is not built');
-        if (o.players !== 'fake' && !found.video) h.notes.push('no video: the video player is not built');
+        if (o.players !== 'fake' && !found.player) h.notes.push('no sound: the music player is not built (make desktop-players)');
+        if (o.players !== 'fake' && !found.video) h.notes.push('no video: the video player is not built (make desktop-players)');
+
+        const old = oldPlayers(found);
+        if (old) h.notes.push(old);
 
         const seconds = (id, kind) => {
             const list = h.fake ? h.fake.data[kind === 'video' ? 'videos' : 'tracks'] : [];

@@ -89,6 +89,23 @@ test('the login lost and another account\'s, while a list of the first one is on
     assert.deepStrictEqual([titles(await ask({ cmd: 'playlists' }))[0], titles(await ask({ cmd: 'mixes' })).length], ['Road trip', 3]);
 }), { timeout: 20000 });
 
+test('a login cancelled when TIDAL had already let it in: the last account\'s lists are not used', () => withService(async (ask, env, d) => {
+    assert.strictEqual(titles(await ask({ cmd: 'mixes' })).length, 2);
+    env.fake.fault({ path: /albums/, status: 401, body: { status: 401, subStatus: 11003 } });
+    env.fake.fault({ path: '/auth/v1/oauth2/token', status: 400, body: { error: 'invalid_grant' } });
+    await ask({ cmd: 'album', albumId: 17927863 });
+    Object.assign(d, { userId: 555, savedMixes: d.otherMixes });
+    await ask({ cmd: 'login-start' });
+    env.fake.approve();
+    env.clock.t += 5000;
+    env.fake.fault({ path: /\/sessions$/, delayMs: 600, status: 200, body: { userId: 555, countryCode: d.countryCode } });
+    const n = env.fake.requests('/api/v1/sessions').length, until = async (ok, what) => { for (const end = Date.now() + 8000; !(await ok()); await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end, what); };
+    await until(() => env.fake.requests('/api/v1/sessions').length > n, 'the last poll');
+    await ask({ cmd: 'login-cancel' });
+    await until(async () => (await ask({ cmd: 'status' })).state.login === 'logged-in', 'logged in all the same');
+    assert.strictEqual(titles(await ask({ cmd: 'mixes' })).length, 3);
+}), { timeout: 20000 });
+
 test('mixes: the saved ones did not come in time: the daily ones, and the next question asks TIDAL again; without internet the last whole list', () => withService(async (ask, env, d, h) => {
     d.savedMixes = d.otherMixes;
     const mixes = () => ask({ cmd: 'mixes' }), slow = () => env.fake.fault({ path: '/api/v2/favorites/mixes', status: 500 });

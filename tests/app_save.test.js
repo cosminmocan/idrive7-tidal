@@ -178,6 +178,14 @@ test('app: a playlist taken out, TIDAL slow: said so, not as a failure; the late
         // no answer at all: the same words, never "did not answer"
         const none = M.reduce(s(), { type: 'favorite-done', say: true, title: 'X', params: { kind: 'playlist', itemId: SAVED.uuid, on: false }, answer: { ok: false, error: 'timeout' } });
         assert.deepStrictEqual([none.message, M.top(none).loading], ['No answer from TIDAL yet. Check X.', true]);
+        // the login ends while one is waited for: its note is not for whoever logs in next
+        held = null;
+        h.app.act({ type: 'command', cmd: 'favorite', params: { kind: 'playlist', itemId: SAVED.uuid, on: false }, then: 'favorite-done', say: true, title: 'Gone' });
+        await waitFor(() => held, 'the request');
+        svc.state.login = 'logged-out';
+        await waitFor(() => s().screen === 'LOGIN', 'the login');
+        await sleep(400);
+        assert.ok(!/Gone/.test(String(s().message)), s().message);
     } finally { h.close(); await svc.close(); }
 });
 
