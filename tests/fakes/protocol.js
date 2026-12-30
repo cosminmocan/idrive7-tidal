@@ -16,6 +16,8 @@ const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', '
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
 const ITEM_KINDS = ['track', 'video'];
 const FAVORITE_KINDS = ['track', 'video', 'album', 'artist'];   // contract 6: albums and artists too
+// contract 7: how `favorites` can be sorted (absent: DATE)
+const FAVORITE_ORDERS = { tracks: ['DATE', 'NAME', 'ARTIST', 'ALBUM', 'LENGTH'], albums: ['DATE', 'NAME', 'ARTIST', 'RELEASE_DATE'], artists: ['DATE', 'NAME'], videos: ['DATE', 'NAME', 'ARTIST'] };
 const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const DEFAULT_VIDEO_HEIGHT = 720;
@@ -92,7 +94,7 @@ function mix(errs, m) { nestr(errs, m, 'id'); nestr(errs, m, 'title'); str(errs,
 
 /* ---------- control socket: requests ---------- */
 const REQUEST_PARAMS = {
-    favorites: (e, r) => { oneOf(e, r, 'kind', ['tracks', 'albums', 'artists', 'videos']); paging(e, r); },
+    favorites: (e, r) => { if (oneOf(e, r, 'kind', ['tracks', 'albums', 'artists', 'videos'])) oneOf(e, r, 'order', FAVORITE_ORDERS[r.kind], true); paging(e, r); },
     playlists: (e, r) => paging(e, r),
     playlist: (e, r) => { nestr(e, r, 'uuid'); paging(e, r); },
     album: (e, r) => { int(e, r, 'albumId', 1); paging(e, r); },
@@ -315,7 +317,7 @@ function sampleParams(cmd) {
 module.exports = {
     COMMANDS: COMMANDS, ERROR_CODES: ERROR_CODES, PLAYER_EVENTS: PLAYER_EVENTS, PLAYER_ERROR_CODES: PLAYER_ERROR_CODES,
     STATE_FILES: STATE_FILES, PLAYER_STATES: PLAYER_STATES, QUALITIES: QUALITIES, MAX_LIMIT: MAX_LIMIT,
-    ITEM_KINDS: ITEM_KINDS, FAVORITE_KINDS: FAVORITE_KINDS, SEARCH_KINDS: SEARCH_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES, MAX_LOG_START: MAX_LOG_START,
+    ITEM_KINDS: ITEM_KINDS, FAVORITE_KINDS: FAVORITE_KINDS, FAVORITE_ORDERS: FAVORITE_ORDERS, SEARCH_KINDS: SEARCH_KINDS, VIDEO_HEIGHTS: VIDEO_HEIGHTS, DEFAULT_VIDEO_HEIGHT: DEFAULT_VIDEO_HEIGHT, LOGIN_ERRORS: LOGIN_ERRORS, DEFAULT_QUALITY: DEFAULT_QUALITY, MAX_LOG_LINES: MAX_LOG_LINES, MAX_LOG_START: MAX_LOG_START,
     REPEAT_MODES: REPEAT_MODES, MAX_QUEUE: MAX_QUEUE, MAX_LYRICS_LINES: MAX_LYRICS_LINES, MAX_LYRICS_TEXT: MAX_LYRICS_TEXT, MAX_LYRICS_PLAIN: MAX_LYRICS_PLAIN,
     validateRequest: validateRequest, validateAnswer: validateAnswer, validatePlayerEvent: validatePlayerEvent,
     validateState: validateState, parsePlayerLine: parsePlayerLine, sampleParams: sampleParams,

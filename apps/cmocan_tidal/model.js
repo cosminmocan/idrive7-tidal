@@ -2,7 +2,7 @@
 /**
  * model.js - the app's state machine: reduce(state, event) -> state. Pure: no drawing, no I/O; the
  * state it is given is never changed (a new one is returned; the same object when nothing changes). Messages with a
- * title or a number in them are made in the language in use (i18n.js, all it requires).
+ * title or a number in them are made in the language in use (i18n.js; sort.js is the other it requires).
  *
  * Screens: NO_SERVICE (the tool is missing or not answering), OFFLINE (no internet), LOGIN (the QR code), LIBRARY
  * (favourites, playlists, mixes, search), LIST (a stack of lists: tracks, albums, playlists, mixes, results),
@@ -55,6 +55,9 @@
  *   row-menu {row, items}     opens it on row `row` of the list shown (items: ROW_MENU_ITEMS, the ones that row offers)
  *   caption-menu {btn, items, sel}   the same slot for the menu of a button in the caption (captionbar.js): rowMenu { key, btn,
  *                             top, items, sel }, sel: the item the controller starts on
+ *   sort {order}              the favourites list shown sorted so (sort.js): asked for again from its first row, its key stays;
+ *                             sort { <kind>: order } keeps it for the next time the list is opened
+ *   sort-known {orders}       the choices kept from before (sort.js load)
  *   row-menu-cursor {sel}     row-menu-close    (back closes it too, and so does anything that moves the list or
  *                             leaves it: another row, a scroll, another list or screen)
  *   favorite-set {kind, itemId, on}   the heart pressed (F1): the item playing's heart is `on` at once (optimistic)
@@ -72,6 +75,7 @@
  * Node 8.9.4 syntax.
  */
 const I = require('./i18n');
+const SO = require('./sort');
 
 const SCREENS = ['NO_SERVICE', 'OFFLINE', 'LOGIN', 'LIBRARY', 'LIST', 'NOW_PLAYING', 'ERROR'];
 const LOGINS = ['logged-out', 'login-pending', 'logged-in'];
@@ -89,10 +93,11 @@ const NP_VIEWS = ['lyrics', 'queue'];
 const NP_BUTTONS = 6;       // npbuttons.js IDS
 const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
 // a caption button's menu (captionbar.js): the ids of its items
-const CAPTION_MENUS = { more: ['radio'] };
+const CAPTION_MENUS = { sort: Object.keys(SO.LABELS), more: ['radio'] };
 const ROW_MENU_ITEMS = ['play', 'shuffle', 'next', 'last', 'radio', 'album', 'artist', 'favorite'];   // rowmenu.js ITEMS
 const BAR_BUTTONS = 3;
 
+const NO_SORT_TEXT = 'TIDAL could not sort this list';
 const NO_RADIO_TEXT = 'No radio for this track', NO_ARTIST_RADIO_TEXT = 'No radio for this artist';
 /** what each error code does: the screen it leads to (null: the screen stays) and the message shown */
 const ERRORS = {
@@ -139,6 +144,7 @@ function initial() {
         favPending: null,
         favKnown: {},
         queue: null,
+        sort: {},
         errorCode: null,
     };
 }
@@ -409,10 +415,29 @@ function onBack(s) {
     }
 }
 
-function newFrame(ev) {
+/** a favourites list's parameters, in the order chosen for it (TIDAL's own order goes without) */
+function sorted(params, orders) {
+    const o = orders[params.kind];
+    return SO.has(params.kind, o) && o !== SO.ORDERS[params.kind][0] ? { kind: params.kind, order: o } : { kind: params.kind };
+}
+function onSort(s, ev) {
+    const f = top(s), was = s.screen === 'LIST' ? SO.orderOf(f) : null;
+    if (!was || !SO.has(f.source.params.kind, ev.order)) return s;
+    const o = {};
+    o[f.source.params.kind] = ev.order;
+    const n = assign(s, { sort: assign(s.sort, o), focus: assign(s.focus, { area: 'page', cap: null }) });
+    return ev.order === was ? n : withTop(n, reloaded(f, sorted(f.source.params, n.sort)));
+}
+/** list f asked for again from its first row, with other parameters */
+function reloaded(f, params) {
+    return assign(f, { source: { cmd: f.source.cmd, params: params }, items: [], total: null, loading: true, error: null, stale: false, reload: false, sel: 0, top: 0 });
+}
+
+function newFrame(ev, s) {
+    const params = isObj(ev.source.params) ? ev.source.params : {};
     return {
         key: ev.key, title: typeof ev.title === 'string' ? ev.title : '', kind: ev.kind || 'tracks',
-        source: { cmd: ev.source.cmd, params: isObj(ev.source.params) ? ev.source.params : {} },
+        source: { cmd: ev.source.cmd, params: ev.source.cmd === 'favorites' ? sorted(params, s.sort) : params },
         items: [], total: null, loading: true, error: null, stale: false, sel: 0, top: 0,
     };
 }
@@ -540,9 +565,9 @@ function step(s, ev) {
             if (s.screen === 'NOW_PLAYING') {
                 // (the list left there already is this one: shown again, not twice in the stack)
                 const f = top(s), here = f && f.key === ev.key;
-                return assign(s, { screen: 'LIST', stack: (here ? s.stack.slice(0, -1) : s.stack).concat([assign(here ? f : newFrame(ev), { fromPlaying: true })]), message: null, back: null });
+                return assign(s, { screen: 'LIST', stack: (here ? s.stack.slice(0, -1) : s.stack).concat([assign(here ? f : newFrame(ev, s), { fromPlaying: true })]), message: null, back: null });
             }
-            return assign(s, { screen: 'LIST', stack: s.stack.concat([newFrame(ev)]), message: null });
+            return assign(s, { screen: 'LIST', stack: s.stack.concat([newFrame(ev, s)]), message: null });
         case 'list-loaded': {
             const i = frameIndex(s, ev.key);
             if (i < 0 || !Array.isArray(ev.items)) return s;
@@ -568,6 +593,11 @@ function step(s, ev) {
             const st = s.stack.slice();
             st[i] = assign(s.stack[i], { loading: false, error: typeof ev.code === 'string' ? ev.code : 'error' });
             const n = assign(s, { stack: st });
+            // an order TIDAL does not take: the list as TIDAL has it, and a note (the choice is kept: it may work next time)
+            if (st[i].error === 'tidal-error' && s.stack[i].source.params.order) {
+                st[i] = reloaded(s.stack[i], sorted(s.stack[i].source.params, {}));
+                return s.screen === 'LIST' && i === s.stack.length - 1 ? assign(n, { message: NO_SORT_TEXT }) : n;
+            }
             // not the list on the screen: the user went on, the screen stays (the login and a missing service concern every screen)
             if ((s.screen !== 'LIST' || i !== s.stack.length - 1) && FAV_LEAVE.indexOf(st[i].error) < 0) return n;
             // a search that failed while typing says so on its page (the keyboard stays); what leads elsewhere
@@ -614,6 +644,8 @@ function step(s, ev) {
             if (s.screen !== 'LIST' || !f || !isIndex(ev.row) || ev.row >= f.items.length || !someOf(ev.items, ROW_MENU_ITEMS)) return s;
             return assign(s, { rowMenu: { key: f.key, row: ev.row, top: f.top, items: ev.items.slice(), sel: 0 } });
         }
+        case 'sort': return onSort(s, ev);
+        case 'sort-known': return assign(s, { sort: SO.clean(ev.orders) });
         case 'caption-menu': {
             const f = top(s);
             if (captionButtons(s).indexOf(ev.btn) < 0 || !someOf(ev.items, CAPTION_MENUS[ev.btn])) return s;
@@ -708,11 +740,11 @@ function canShuffle(s) {
     return !!(s.screen === 'LIST' && f && f.kind === 'tracks' && f.items.some((t, i) => isObj(t) && playable(s, f, i)));
 }
 /** the buttons in the caption of the list shown, left to right (captionbar.js; search's results have no caption):
- *  'more' on an artist's tracks, 'shuffle' on any track list with something to play */
+ *  'sort' on the favourites, 'more' on an artist's tracks, 'shuffle' on any track list with something to play */
 function captionButtons(s) {
     const f = top(s);
     if (s.screen !== 'LIST' || !f || f.kind === 'search') return [];
-    return (f.source.cmd === 'artist' ? ['more'] : []).concat(canShuffle(s) ? ['shuffle'] : []);
+    return (SO.orderOf(f) ? ['sort'] : f.source.cmd === 'artist' ? ['more'] : []).concat(canShuffle(s) ? ['shuffle'] : []);
 }
 /** the caption's button the controller is on (the last one, unless it was turned to another), or null */
 function captionOn(s) { const b = captionButtons(s); return b.length ? (b.indexOf(s.focus.cap) >= 0 ? s.focus.cap : b[b.length - 1]) : null; }

@@ -118,7 +118,7 @@ function createFakeTidal(cfg) {
                 try { fs.unlinkSync(opts.sessionFile); } catch (e) { /* none */ }
                 rmrf(opts.coverDir);
             }),
-            favorites: (kind, offset, limit) => call('favorites', [kind, offset, limit], () => {
+            favorites: (kind, offset, limit, order) => call('favorites', [kind, offset, limit].concat(order ? [order] : []), () => {
                 needLogin(); needNet(); return page((lib().favorites || {})[kind], offset, limit);
             }),
             // F1: the account's favourites, as the real module changes and reads them

@@ -9,6 +9,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 ### What's new
 
 - An artist's radio: in an artist's menu, and under the new More button over an artist's tracks.
+- Sort your favourites: the new Sort button over favourite tracks, albums, artists and videos. Each list remembers how you
+  sorted it.
 
 ### Bug fixes
 

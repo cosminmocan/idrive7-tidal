@@ -89,6 +89,19 @@ test('an item with missing fields does not break the list', () => withEnv({}, (e
     });
 }));
 
+test('favorites sorted (contract 7): the order TIDAL is asked for, dates newest first and the rest up; one it has not: bad-request, nothing sent', () => withEnv({}, (env) => {
+    const asked = (kind) => calls(env, 'users/' + UID + '/favorites/' + kind).map((c) => [c.query.order, c.query.orderDirection]);
+    return env.tidal.favorites('tracks', 0, 50, 'NAME').then((r) => {
+        // (a track without a title is first at TIDAL)
+        const names = r.items.map((t) => t.title.toLowerCase()).filter((t) => t !== 'untitled');
+        assert.deepStrictEqual([r.total, names.length, names], [7, 6, names.slice().sort()]);
+        return Promise.all([env.tidal.favorites('tracks', 0, 2, 'LENGTH'), env.tidal.favorites('albums', 0, 50, 'RELEASE_DATE'), env.tidal.favorites('artists', 0, 50, 'NAME'), env.tidal.favorites('videos', 0, 50, 'ARTIST')]);
+    }).then(() => {
+        assert.deepStrictEqual([asked('tracks'), asked('albums'), asked('artists'), asked('videos')], [[['NAME', 'ASC'], ['LENGTH', 'ASC']], [['RELEASE_DATE', 'DESC']], [['NAME', 'ASC']], [['ARTIST', 'ASC']]]);
+        return Promise.all([['artists', 'LENGTH'], ['tracks', 'RELEASE_DATE'], ['tracks', 'name'], ['tracks', null]].map((x) => rejects(env.tidal.favorites(x[0], 0, 50, x[1]), 'bad-request')));
+    }).then(() => assert.strictEqual(asked('tracks').length, 2));
+}));
+
 test('favorites albums: address and the contract\'s album objects', () => withEnv({}, (env) =>
     env.tidal.favorites('albums', 0, 20).then((r) => {
         valid('favorites', r);

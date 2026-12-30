@@ -84,6 +84,20 @@ test('search by kind (S3): each kind reaches TIDAL as asked and comes back as it
     } finally { await h.close(); }
 });
 
+test('favorites sorted (contract 7): each order is its own list in the cache; a changed favourite makes every order fresh', async () => {
+    const h = await startService(loggedIn());
+    try {
+        const ask = (order) => h.req(Object.assign({ cmd: 'favorites', kind: 'tracks' }, order ? { order: order } : {}));
+        const asked = () => h.cfg.calls.filter((c) => c.method === 'favorites').map((c) => c.args[3]);
+        await ask('NAME'); await ask('ARTIST'); await ask(); await ask('NAME');
+        assert.deepStrictEqual(asked(), ['NAME', 'ARTIST', undefined], 'three lists, the fourth from the cache');
+        await h.req({ cmd: 'favorite', kind: 'track', itemId: 9000, on: true });
+        const a = await ask('NAME');
+        assert.deepStrictEqual([asked().length, a.items[0].id], [4, 9000], 'the list fetched with an order too');
+        for (const bad of [{ kind: 'tracks', order: 'RELEASE_DATE' }, { kind: 'artists', order: 'ALBUM' }, { kind: 'tracks', order: 1 }]) assert.strictEqual((await h.req(Object.assign({ cmd: 'favorites' }, bad))).error, 'bad-request', JSON.stringify(bad));
+    } finally { await h.close(); }
+});
+
 test('artist (S3): the artist\'s tracks, paged; an unknown artist is not-found; a bad id is bad-request', async () => {
     const h = await startService(loggedIn({ tidal: { library: S3_LIB() } }));
     try {

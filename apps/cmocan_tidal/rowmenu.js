@@ -71,7 +71,7 @@ function placeUnder(btn, m) {
     return { x: Math.max(LEFT, btn.x + btn.w - W), y: btn.y + btn.h + GAP, w: W, h: m.items.length * ROW_H + 2 * PAD, rowY: 0, rowH: btn.y + btn.h };
 }
 function itemOf(s, m, id) {
-    if (m.btn) return CB.MENUS[m.btn][id];
+    if (m.btn) return CB.menuItem(s, m.btn, id);
     return id === 'favorite' && L.isFavorite(s, m.row) === true ? REMOVE : ITEMS[id];
 }
 

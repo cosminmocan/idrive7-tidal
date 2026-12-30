@@ -6,7 +6,7 @@
  *
  *   const tidal = createTidal({ netx, sessionFile, coverDir });   // log; tests: baseUrls, now, mono, pageSize, coverCacheBytes
  *   tidal.loggedIn() / loginStart() / loginPoll() / loginCancel() / logout()
- *   tidal.favorites(kind, offset, limit) / playlists / playlist / album / mixes / mix / search -> { items, total }
+ *   tidal.favorites(kind, offset, limit, order) / playlists / playlist / album / mixes / mix / search -> { items, total }
  *   tidal.track(trackId) -> track (GET tracks/<id>; not-found when TIDAL has none)
  *   tidal.video(videoId) -> video (GET videos/<id>; a `kind: 'video'` item)
  *   tidal.radio(trackId) -> { items, total } (the track's radio, up to 100 tracks, itself first; lib/tidal/radio.js)
