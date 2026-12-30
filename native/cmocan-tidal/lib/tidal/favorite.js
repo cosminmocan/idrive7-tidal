@@ -2,16 +2,22 @@
 /**
  * favorite.js - F1 (phase 5, docs/INTERNAL-API.md "Contract 5" and "Contract 6"): a track, a video, an album or an
  * artist added to the account's favourites or taken out, and whether one is (tidalapi 0.9.0 user.py Favorites add_* and
- * remove_*).
+ * remove_*); contract 7: a playlist (its uuid) and a mix (its id) saved or taken out.
  *
- *   setFavorite(kind, id, on) -> Promise<boolean>   kind 'track' | 'video' | 'album' | 'artist'; what it is now.
+ *   setFavorite(kind, id, on) -> Promise<boolean>   kind 'track' | 'video' | 'album' | 'artist' | 'playlist' | 'mix'; what it is now.
  *       on:  POST users/<uid>/favorites/tracks (form trackIds=<id>, onArtifactNotFound=FAIL; videos: videoIds; albums
  *            albumId and artists artistId alone, as tidalapi sends them)
  *       off: DELETE users/<uid>/favorites/tracks/<id> (<kind>s/<id>); a 404 there: it was not one (false, fine)
+ *       playlist: PUT v2 my-collection/playlists/folders/add-favorites?folderId=root&uuids=<uuid>, and out:
+ *            .../folders/remove?trns=trn:playlist:<uuid>. THAT CALL ALSO DELETES THE USER'S OWN PLAYLISTS AND FOLDERS: the
+ *            playlist is read first, and nothing is sent unless TIDAL names somebody else as its creator (playlist.js
+ *            ownOf false); own, not known, no such playlist (a folder's id): not-available
+ *       mix: PUT v2 favorites/mixes/add | remove?mixIds=<id>&onArtifactNotFound=FAIL; a 404 on remove: it was not one
  *       TIDAL refusing the write (401 after the one refresh and retry, 403 that is not the abuse one): not-available
  *       (the device login may not be allowed to write; checked in the car). A POST 404: not-found (no such item).
  *   isFavorite(kind, id) -> Promise<boolean>
- *       from the favourites' ids, read once (GET users/<uid>/favorites/<kind>s, pages of 100, at most MAX_IDS)
+ *       from the favourites' ids, read once (GET users/<uid>/favorites/<kind>s, pages of 100, at most MAX_IDS;
+ *       playlists: playlistsAndFavoritePlaylists without the user's own; mixes: v2 favorites/mixes)
  *       and kept for KEEP_MS; a change made by setFavorite is put into them at once. With more favourites than read
  *       and the id not among them: not-available (not known). A failed read rejects with its code; the next
  *       question reads again.
@@ -19,46 +25,62 @@
  * Node 8.9.4.
  */
 const E = require('./errors');
+const PL = require('./playlist');
 
 const KEEP_MS = 5 * 60000;
 const PAGE = 100;
 const MAX_IDS = 2000;
+const MIX_ID = /^[0-9A-Za-z_-]{1,64}$/;
 const KINDS = {
     track: { path: 'tracks', field: 'trackIds', extra: { onArtifactNotFound: 'FAIL' } },
     video: { path: 'videos', field: 'videoIds', extra: { onArtifactNotFound: 'FAIL' } },
     album: { path: 'albums', field: 'albumId' },
     artist: { path: 'artists', field: 'artistId' },
+    playlist: { valid: (id) => typeof id === 'string' && PL.UUID.test(id) },
+    mix: { valid: (id) => typeof id === 'string' && MIX_ID.test(id) },
 };
-const BAD_KIND = 'kind must be track, video, album or artist';
+const BAD_KIND = 'kind must be track, video, album, artist, playlist or mix';
 
 const posInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 1;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const bad = (msg) => Promise.reject(E.tidalError('bad-request', msg));
 
-function createFavorite(ctx, api) {
+function createFavorite(ctx, api, playlists) {
     const kept = {};   // kind -> { ids: { <id>: true }, complete, at } | pending: Promise
     const me = () => 'users/' + ctx.session.userId + '/favorites/';
     const needLogin = () => (ctx.session ? null : Promise.reject(E.tidalError('not-logged-in', 'not logged in')));
 
+    const FOLDERS = 'my-collection/playlists/folders/';
+    const put = (path, params) => api.write('PUT', path, null, { v2: true, params: params });
+    /** a saved playlist taken out, only when it is certainly somebody else's (see above) */
+    function removePlaylist(uuid) {
+        const no = (why) => E.tidalError('not-available', 'not taken out: ' + why);
+        return playlists.fetchPlaylist(uuid).then((p) => {
+            if (p.own !== false) throw no(p.own ? 'the account\'s own playlist' : 'TIDAL does not say whose playlist it is');
+        }, (e) => { throw e.status === 404 ? no('no such playlist') : e; }).then(() => put(FOLDERS + 'remove', { trns: 'trn:playlist:' + uuid }));
+    }
+    const WRITE = {
+        playlist: (id, on) => (on ? put(FOLDERS + 'add-favorites', { folderId: 'root', uuids: id }) : removePlaylist(id)),
+        mix: (id, on) => put('favorites/mixes/' + (on ? 'add' : 'remove'), { mixIds: id, onArtifactNotFound: 'FAIL' }),
+    };
+    const validId = (kind, id) => (KINDS[kind].valid || posInt)(id);
+
     function setFavorite(kind, id, on) {
         const k = KINDS[kind];
         if (!KINDS.hasOwnProperty(kind)) return bad(BAD_KIND);
-        if (!posInt(id)) return bad('bad id');
+        if (!validId(kind, id)) return bad('bad id');
         if (typeof on !== 'boolean') return bad('on must be true or false');
         const no = needLogin();
         if (no) return no;
         const path = me() + k.path;
         const form = Object.assign({}, k.extra);
-        form[k.field] = String(id);
-        const sent = on ? api.write('POST', path, form) : api.write('DELETE', path + '/' + id);
+        if (k.field) form[k.field] = String(id);
+        const sent = WRITE[kind] ? WRITE[kind](id, on) : on ? api.write('POST', path, form) : api.write('DELETE', path + '/' + id);
         return sent.then(() => on, (e) => {
             if (!on && e.status === 404) return false;
             // the message reaches the app and the QR log: the account's id is not in it
             if (e && typeof e.message === 'string') e.message = e.message.replace(/users\/\d+\//g, 'users/<id>/');
-            if ((e.status === 401 || e.status === 403) && e.code !== 'rate-limited') {
-                throw E.tidalError('not-available', e.message, { status: e.status });
-            }
-            throw e;
+            throw PL.refused(e);
         }).then((v) => {
             const c = kept[kind];
             if (c && c.ids) { if (v) c.ids[id] = true; else delete c.ids[id]; }
@@ -66,15 +88,21 @@ function createFavorite(ctx, api) {
         });
     }
 
+    // (the user's own playlists are in that list too: not saved ones)
+    const READ = {
+        playlist: { path: () => 'users/' + ctx.session.userId + '/playlistsAndFavoritePlaylists', page: 50, idOf: (w) => (isObj(w.playlist) && w.type !== 'USER_CREATED' && PL.ownOf(w.playlist, ctx.session && ctx.session.userId, w.type) !== true ? w.playlist.uuid : null) },
+        mix: { path: () => 'favorites/mixes', v2: true, page: 50, idOf: (w) => w.id },
+    };
     /** every favourite's id of a kind, read page by page */
     function readIds(kind) {
-        const path = me() + KINDS[kind].path;
+        const r = READ[kind] || { path: () => me() + KINDS[kind].path, idOf: (w) => (isObj(w.item) && posInt(w.item.id) ? w.item.id : null) };
+        const path = r.path(), page = r.page || PAGE;
         const ids = {};
         let n = 0;
         function step(offset) {
-            return api.get(path, { offset: offset, limit: PAGE }).then((json) => {
+            return api.get(path, { offset: offset, limit: page }, { v2: r.v2 }).then((json) => {
                 const items = isObj(json) && Array.isArray(json.items) ? json.items : [];
-                items.forEach((w) => { const it = isObj(w) && isObj(w.item) ? w.item : null; if (it && posInt(it.id)) { ids[it.id] = true; } });
+                items.forEach((w) => { const i = isObj(w) ? r.idOf(w) : null; if (i) ids[i] = true; });
                 n += items.length;
                 const total = isObj(json) && typeof json.totalNumberOfItems === 'number' ? json.totalNumberOfItems : null;
                 const end = !items.length || (total !== null ? offset + items.length >= total : false);
@@ -88,7 +116,7 @@ function createFavorite(ctx, api) {
 
     function isFavorite(kind, id) {
         if (!KINDS.hasOwnProperty(kind)) return bad(BAD_KIND);
-        if (!posInt(id)) return bad('bad id');
+        if (!validId(kind, id)) return bad('bad id');
         const no = needLogin();
         if (no) return no;
         const answer = (c) => {

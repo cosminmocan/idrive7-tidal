@@ -17,6 +17,8 @@
  *   tidal.videoUrl(videoId, height) -> { url (the HLS master playlist), quality }
  *   tidal.cover(coverId) -> Buffer (JPEG 320x320, cached)
  *   tidal.setFavorite(kind, id, on) -> boolean / tidal.isFavorite(kind, id) -> boolean   (F1: lib/tidal/favorite.js)
+ *       (contract 7: kinds 'playlist', a uuid, and 'mix', a mix id, too; the user's own playlists and folders are never removed)
+ *   tidal.playlists(offset, limit, true) -> only the account's own / tidal.playlistAdd(uuid, trackId) -> true (added) | false (it was in it)
  *   tidal.lyrics(trackId) -> { lines, plain, provider } (GET tracks/<id>/lyrics, task F5; TIDAL's 404: both null)
  *   tidal._get(path, params)   // the raw API GET (diagnostics, tests)
  *   tidal._answer(path, params, { v2 }) -> { json, headers }
@@ -32,6 +34,7 @@ const createStream = require('./tidal/stream').createStream;
 const createCovers = require('./tidal/covers').createCovers;
 const createRadio = require('./tidal/radio').createRadio;
 const createFavorite = require('./tidal/favorite').createFavorite;
+const createPlaylist = require('./tidal/playlist').createPlaylist;
 const createLyrics = require('./tidal/lyrics').createLyrics;
 
 function createTidal(o) {
@@ -63,7 +66,8 @@ function createTidal(o) {
     const stream = createStream(ctx, api);
     const covers = createCovers(ctx, { dir: coverDir, cacheBytes: opts.coverCacheBytes });
     const radio = createRadio(ctx, api, library, { pageSize: opts.pageSize });
-    const favorite = createFavorite(ctx, api);
+    const playlist = createPlaylist(ctx, api);
+    const favorite = createFavorite(ctx, api, playlist);
     const lyrics = createLyrics(ctx, api);
 
     function logout() {
@@ -99,6 +103,7 @@ function createTidal(o) {
         streamUrl: stream.streamUrl,
         videoUrl: stream.videoUrl,
         cover: covers.cover,
+        playlistAdd: playlist.playlistAdd,
         setFavorite: favorite.setFavorite,
         isFavorite: favorite.isFavorite,
         lyrics: lyrics.lyrics,

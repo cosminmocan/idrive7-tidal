@@ -11,8 +11,8 @@
  *
  *   get(path, params, { v2 }) -> Promise<JSON>       v2: at api.tidal.com/v2 (contract 7: playlist folders, saved mixes)
  *   answer(path, params, { v2 }) -> Promise<{ json, headers }>   a GET with the answer's headers (a playlist's ETag)
- *   write(method, path, form) -> Promise<JSON | null>   F1: a POST (form) or DELETE with the same rules; a 2xx answer
- *                               need not be JSON (TIDAL's favourite writes answer with an empty body)
+ *   write(method, path, form, { v2, params, headers }) -> Promise<JSON | null>   F1: a POST (form), PUT or DELETE with the same
+ *                               rules; a 2xx answer need not be JSON (TIDAL's favourite writes answer with an empty body)
  */
 const C = require('./config');
 const E = require('./errors');
@@ -62,7 +62,7 @@ function createApi(ctx) {
         return err;
     }
 
-    /** o: { v2 (the v2 API), w (a write: { method, form }) } -> { json, headers } */
+    /** o: { v2 (the v2 API), w (a write: { method, form, headers }) } -> { json, headers } */
     function send(path, params, retried, o) {
         const w = o.w;
         const s = ctx.session;
@@ -70,7 +70,7 @@ function createApi(ctx) {
         const token = { tokenType: s.tokenType || 'Bearer', accessToken: s.accessToken };
         const q = { countryCode: s.countryCode };
         Object.keys(params || {}).forEach((k) => { if (params[k] !== undefined && params[k] !== null) q[k] = params[k]; });
-        return H.apiRequest(ctx, w ? w.method : 'GET', path, q, token, w ? w.form : null, { v2: o.v2 }).then((res) => {
+        return H.apiRequest(ctx, w ? w.method : 'GET', path, q, token, w ? w.form : null, { v2: o.v2, headers: w ? w.headers : undefined }).then((res) => {
             if (res.status >= 200 && res.status < 300) {
                 if (!w && res.json === null) throw E.tidalError('tidal-error', 'not JSON from ' + path, { status: res.status });
                 return { json: res.json, headers: res.headers || {} };
@@ -85,7 +85,10 @@ function createApi(ctx) {
     const json = (r) => r.json;
     function answer(path, params, o) { return call(path, params, { v2: !!(o && o.v2) }); }
     function get(path, params, o) { return answer(path, params, o).then(json); }
-    function write(method, path, form) { return call(path, {}, { w: { method: method, form: form || null } }).then(json); }
+    function write(method, path, form, o) {
+        const x = o || {};
+        return call(path, x.params || {}, { v2: !!x.v2, w: { method: method, form: form || null, headers: x.headers } }).then(json);
+    }
     function call(path, params, o) {
         const s = ctx.session;
         if (!s) return Promise.reject(E.tidalError('not-logged-in', 'not logged in'));
