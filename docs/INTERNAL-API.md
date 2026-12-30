@@ -74,9 +74,10 @@ tidal.loginCancel()                       // stops a pending login: the next log
 tidal.logout()                            // -> Promise: session file and cover cache deleted; stops a pending login
 
 // lists: items are the objects of docs/PROTOCOL.md ("Objects"); total when TIDAL says
-tidal.favorites(kind, offset, limit)      // kind 'tracks' | 'albums' | 'artists' | 'videos' -> Promise<{ items, total }>
+tidal.favorites(kind, offset, limit, order) // kind 'tracks' | 'albums' | 'artists' | 'videos' -> Promise<{ items, total }>
                                           //    (users/<id>/favorites/<kind>, newest first); 'videos': video items
-                                          //    (kind: 'video'); another kind rejects with bad-request
+                                          //    (kind: 'video'); another kind rejects with bad-request. order (contract 7):
+                                          //    see PROTOCOL.md; absent DATE; one the kind has not: bad-request
 tidal.playlists(offset, limit)
 tidal.playlist(uuid, offset, limit)       // read from playlists/<uuid>/items (not /tracks): its tracks and its
                                           //    videos (kind: 'video') in the playlist's order; an item of
@@ -93,6 +94,11 @@ tidal.video(videoId)                      // -> Promise<video>: one video by id 
 tidal.search(query, offset, limit, kind)  // kind 'tracks' (also when absent) | 'albums' | 'artists' | 'playlists' | 'videos':
                                           //    that kind's objects; any other kind rejects with bad-request
 tidal.artist(artistId, offset, limit)     // the artist's top tracks -> Promise<{ items: tracks, total }>; not-found
+// contract 7
+tidal.artistAlbums(artistId, offset, limit, filter)   // filter absent or 'EPSANDSINGLES' -> { items: albums, total }; not-found
+tidal.artistVideos(artistId, offset, limit)           // -> { items: videos, total }; not-found
+tidal.similar(kind, id, offset, limit)    // kind 'album' | 'artist': the ones like it; TIDAL's 404 is an empty list
+tidal.artistRadio(artistId)               // as radio(trackId): artists/<id>/radio, else the artist's mix; not-available
 
 tidal.streamUrl(trackId, quality)         // quality 'HIGH' -> Promise<{ url, codec: 'aac', quality: 'HIGH',
                                           //    gain: { trackReplayGain, trackPeakAmplitude } | null }>

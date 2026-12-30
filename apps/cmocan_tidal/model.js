@@ -93,8 +93,8 @@ const NP_VIEWS = ['lyrics', 'queue'];
 const NP_BUTTONS = 6;       // npbuttons.js IDS
 const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
 // a caption button's menu (captionbar.js): the ids of its items
-const CAPTION_MENUS = { sort: Object.keys(SO.LABELS), more: ['radio'] };
-const ROW_MENU_ITEMS = ['play', 'shuffle', 'next', 'last', 'radio', 'album', 'artist', 'favorite'];   // rowmenu.js ITEMS
+const CAPTION_MENUS = { sort: Object.keys(SO.LABELS), more: ['radio', 'albums', 'singles', 'similar', 'videos'] };
+const ROW_MENU_ITEMS = ['play', 'shuffle', 'next', 'last', 'radio', 'album', 'artist', 'albums', 'similar', 'favorite'];   // rowmenu.js ITEMS
 const BAR_BUTTONS = 3;
 
 const NO_SORT_TEXT = 'TIDAL could not sort this list';

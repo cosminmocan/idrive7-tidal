@@ -26,6 +26,7 @@ const fonts = require(path.join(ROOT, 'kit', 'runtime', 'fonts'));
 const M = require(path.join(APP, 'model'));
 const S = require(path.join(APP, 'screens'));
 const P = require(path.join(APP, 'pages'));
+const L = require(path.join(APP, 'listview'));
 const MOCK = require(path.join(ROOT, 'tools', 'ui-mock'));
 
 require(path.join(APP, 'text')).useGlyphs((cp) => fonts.covers('cjk', cp));   // as main.js
@@ -157,13 +158,16 @@ function cases() {
         // a row's menu (a finger held on the row, or the knob's long press): a track's six items, an album's
         ['list-tracks-row-menu', list('tracks', TRACKS, { total: 120 }).concat([status({ player: player('playing') }), played(TRACKS)], knob(2),
             [{ type: 'row-menu', row: 2, items: ['next', 'last', 'radio', 'album', 'artist', 'favorite'] }]), { thumb: true }],
-        ['list-albums-row-menu', list('albums', ALBUMS, { title: 'Favourite albums', of: 'albums' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'artist', 'favorite'] }, { type: 'row-menu-cursor', sel: 1 }]), { thumb: true }],
+        ['list-albums-row-menu', list('albums', ALBUMS, { title: 'Favourite albums', of: 'albums' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'artist', 'similar', 'favorite'] }, { type: 'row-menu-cursor', sel: 1 }]), { thumb: true }],
         // contract 7: an artist's tracks, More beside Shuffle and its menu; an artist's row menu
         ['list-artist-more', artistTracks.concat([{ type: 'caption-menu', btn: 'more', items: M.CAPTION_MENUS.more }]), { thumb: true }],
+        // lists they open: albums of an artist, nothing like it, a service from before contract 7
+        ['list-artist-singles', [status(), L.openSinglesOf(8847, 'Daft Punk'), { type: 'list-loaded', key: 'singles:8847', offset: 0, total: 3, items: ALBUMS }], { thumb: true }],
+        ['list-old-service', [status(), L.openSimilar('artist', 8847, 'Daft Punk'), { type: 'list-failed', key: 'similar:artist:8847', code: 'bad-request' }], {}],
         // the favourites' Sort: its menu, the order in use marked; albums by release date (the longest words), the controller on it
         ['list-tracks-sort-menu', list('tracks', TRACKS, { total: 120 }).concat([{ type: 'caption-menu', btn: 'sort', items: ['DATE', 'NAME', 'ARTIST', 'ALBUM', 'LENGTH'], sel: 0 }, { type: 'row-menu-cursor', sel: 1 }]), { thumb: true }],
         ['list-albums-sorted', [status(), { type: 'sort-known', orders: { albums: 'RELEASE_DATE' } }].concat(list('albums', ALBUMS, { title: 'Favourite albums', of: 'albums' }).slice(1), [{ type: 'focus', area: 'caption', cap: 'sort' }]), { thumb: true }],
-        ['list-artists-row-menu', list('artists', ARTISTS, { title: 'Favourite artists', of: 'artists' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'radio', 'favorite'] }]), { thumb: true }],
+        ['list-artists-row-menu', list('artists', ARTISTS, { title: 'Favourite artists', of: 'artists' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'radio', 'albums', 'favorite'] }]), { thumb: true }],
         ['list-artists', list('artists', ARTISTS, { title: 'Favourite artists', of: 'artists' }).concat(knob(1)), { thumb: true }],
         ['list-albums', list('albums', ALBUMS, { title: 'Favourite albums' }).concat(knob(1)), { thumb: true }],
         ['list-playlists', list('playlists', PLAYLISTS, { title: 'Playlists', cmd: 'playlists' }).concat(knob(1)), {}],

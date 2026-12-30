@@ -4,7 +4,8 @@
  * ones a list has is model.js captionButtons (the controller's place 'caption' goes along them, nav.js).
  *
  *   sort      the four favourites lists: "Sort: <how it is>", a menu of the other ways (sort.js), the one it has marked
- *   more      an artist's tracks: a menu with what else TIDAL has of the artist (its radio)
+ *   more      an artist's tracks: a menu with what else TIDAL has of the artist: its radio, albums, singles and
+ *             EPs, similar artists, videos
  *   shuffle   a track list with something to play: all of it, shuffled
  *
  * A button's menu is rowmenu.js's, under the button; its items are here.
@@ -31,7 +32,10 @@ const BUTTONS = {
 };
 const MENUS = {
     sort: SO.LABELS,
-    more: { radio: { label: 'Radio', icon: 'radio' } },
+    more: {
+        radio: { label: 'Radio', icon: 'radio' }, albums: { label: 'Albums', icon: 'disc' }, singles: { label: 'Singles and EPs', icon: 'disc' },
+        similar: { label: 'Similar artists', icon: 'person' }, videos: { label: 'Videos', icon: 'film' },
+    },
 };
 const orderOn = (s) => SO.orderOf(M.top(s));
 const PRESS = {
@@ -39,7 +43,10 @@ const PRESS = {
     more: (s) => [{ type: 'caption-menu', btn: 'more', items: M.CAPTION_MENUS.more.slice() }],
     shuffle: L.shuffleActs,
 };
-const MORE = { radio: L.artistRadio };
+const MORE = {
+    radio: L.artistRadio, albums: (a) => L.openAlbumsOf(a.id, a.name), singles: (a) => L.openSinglesOf(a.id, a.name),
+    similar: (a) => L.openSimilar('artist', a.id, a.name), videos: (a) => L.openVideosOf(a.id, a.name),
+};
 const Y = 41, H = 42, TOP = 38, GAP = 12, REACH = 24;
 
 function press(s, id) { return PRESS[id] ? PRESS[id](s) : []; }

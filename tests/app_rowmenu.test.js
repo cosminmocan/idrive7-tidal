@@ -59,8 +59,8 @@ test('offer: what each kind of row can do; a track that cannot play: no menu', (
     assert.deepStrictEqual(RM.offer(s, 1), VID);
     assert.deepStrictEqual(RM.offer(s, 2), []);
     assert.deepStrictEqual(RM.open(s, 2), []);
-    assert.deepStrictEqual(RM.offer(list([ALBUM], 'albums'), 0), ['play', 'shuffle', 'artist', 'favorite']);
-    assert.deepStrictEqual(RM.offer(list([ARTIST], 'artists'), 0), ['play', 'shuffle', 'radio', 'favorite']);
+    assert.deepStrictEqual(RM.offer(list([ALBUM], 'albums'), 0), ['play', 'shuffle', 'artist', 'similar', 'favorite']);
+    assert.deepStrictEqual(RM.offer(list([ARTIST], 'artists'), 0), ['play', 'shuffle', 'radio', 'albums', 'favorite']);
     assert.deepStrictEqual(RM.offer(list([PLAYLIST], 'playlists'), 0), ['play', 'shuffle']);
     assert.deepStrictEqual(RM.offer(list([{ id: 'm1', title: 'My Mix 1' }], 'mixes'), 0), ['play', 'shuffle']);
     assert.deepStrictEqual(RM.offer(list([Object.assign({}, PLAYLIST, { numberOfTracks: 0 })], 'playlists'), 0), [], 'an empty playlist');
