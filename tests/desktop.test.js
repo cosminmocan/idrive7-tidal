@@ -366,8 +366,8 @@ else {
     t.test('real players: a music video\'s picture is on the screen, and moves', async () => {
         await tap(TAB.library);
         await tap(BAR.home);
-        await d.turn(9);                 // (the last row is Now playing, Videos is over it)
-        await d.turn(-1);
+        await d.turn(9);                 // (the last row is Now playing; over it Moods & genres, and Videos)
+        await d.turn(-2);
         await d.settle();
         await shot('library-end');
         await open(null, /favorites\/videos/);
