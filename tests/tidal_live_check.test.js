@@ -291,6 +291,7 @@ test('contract 7: the read-only questions (orders, artist lists, own playlists, 
         d.pages.more_party = { title: 'All', rows: [{ modules: [{ type: 'PLAYLIST_LIST', title: 'All', pagedList: { totalNumberOfItems: 5, items: [d.playlists[1], other, other, other] } }] }] };
         d.folderPlaylists = [other];
         d.folders[0].playlists.push(other.uuid);
+        d.folders.push({ id: 'aaaaaaaa-0000-4000-8000-000000000002', name: 'Trips inside', parent: d.folders[0].id, playlists: [] });
         fake.files['17927864.m4a'] = Buffer.concat([box('ftyp', Buffer.from('M4A isom')), box('moov', box('trak')), bigBoxHead('mdat', 400 * 1024), Buffer.alloc(300 * 1024)]);
         const out = [], approveSoon = setTimeout(() => fake.approve(), 300);
         return L.main({ state: dir, record: true, baseUrls: fake.baseUrls, dns: ['192.0.2.53'], quiet: true, print: (s) => out.push(String(s)), qrcode: null, pollMs: 100 }).then((report) => {
@@ -303,9 +304,10 @@ test('contract 7: the read-only questions (orders, artist lists, own playlists, 
             assert.strictEqual(c.etag, true);
             assert.strictEqual(c.folders, 1);
             assert.deepStrictEqual(c.showMore, { outcome: 'ok', here: 1, hereTotal: 5, there: 4, thereTotal: 5 });
-            assert.deepStrictEqual(c.inFolders, { folders: 1, nested: 0, playlists: 2, listed: 1, missing: 1 });
+            assert.deepStrictEqual(c.inFolders, { folders: 1, nested: 1, playlists: 2, listed: 1, missing: 1, each: [{ count: 2, playlists: 2, playlistsTotal: 2, folders: 1, foldersTotal: 1 }, { count: 0, playlists: 0, playlistsTotal: 0, folders: 0, foldersTotal: 0 }] });
             assert.deepStrictEqual(c.listing, { count: d.playlists.length, total: d.playlists.length, words: { USER_CREATED: 1, USER_FAVORITE: 1 }, types: { USER: 1, EDITORIAL: 1 } });
             assert.ok(out.indexOf('  of the 2 playlists in folders the account\'s listing has 1, and leaves out 1') >= 0, out.join('\n'));
+            assert.ok(out.indexOf('  folder 1: its own count 2; playlists 2 of 2, folders 1 of 1') >= 0, out.join('\n'));
             assert.ok(!/Secret title|more_party|Trips|dddddddd/.test(out.join('\n')), 'counts only');
             assert.deepStrictEqual(by('page_moods').modules, ['PAGE_LINKS "Moods": 1']);
             assert.deepStrictEqual(fake.log.filter((e) => /^\/api\//.test(e.path) && e.method !== 'GET'), [], 'nothing written');

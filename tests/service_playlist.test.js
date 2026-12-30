@@ -107,6 +107,13 @@ test('a playlist that lies in a folder is never added again (TIDAL would put it 
     env.fake.fault({ path: /playlists\/folders$/, skip: 1, status: 500, times: 9 });
     assert.strictEqual((await fav(FREE, true)).error, 'tidal-error');
     env.fake.faults.length = 0;
+    // fewer came than TIDAL counts, and no word of where it goes on: of the folders, of what is in one
+    const some = (n, of) => ({ items: Array.from({ length: n }, (_, i) => ({ data: { uuid: OWN, id: 'f' + i, totalNumberOfItems: 0 } })), totalNumberOfItems: of, cursor: null });
+    for (const skip of [0, 1]) {
+        env.fake.fault({ path: /playlists\/folders$/, skip: skip, status: 200, body: some(2, 3) });
+        assert.strictEqual((await fav(FREE, true)).error, 'not-available', 'cut short: ' + skip);
+        env.fake.faults.length = 0;
+    }
     assert.deepStrictEqual(writes(), []);
     assert.deepStrictEqual([(await fav(FREE)).favorite, (await fav(FREE, true)).favorite], [false, true]);
     assert.deepStrictEqual(writes().map((e) => [e.path, e.query.uuids]), [['/api/v2/my-collection/playlists/folders/add-favorites', FREE]]);
@@ -116,6 +123,19 @@ test('a playlist that lies in a folder is never added again (TIDAL would put it 
     const n = env.fake.log.length;
     assert.strictEqual((await fav(THEIRS, true)).favorite, true);
     assert.strictEqual(env.fake.log.length - n, 2);
+}));
+
+test('many folders are read a few at a time, for the menu and the adding together: the rest of TIDAL does not wait behind them', () => withService(async (ask, env, d) => {
+    d.folders = Array.from({ length: 12 }, (_, i) => ({ id: 'f' + i, name: 'F' + i, playlists: [] }));
+    const inside = () => env.fake.log.filter((e) => /playlists\/folders$/.test(e.path) && e.query.folderId !== 'root').length;
+    env.fake.fault({ path: /playlists\/folders$/, skip: 2, stall: true, times: 99 });
+    const fav = (o) => ask(Object.assign({ cmd: 'favorite', kind: 'playlist', itemId: THEIRS }, o)).catch(() => null);
+    fav({});
+    fav({ on: true });
+    for (const end = Date.now() + 3000; !inside() && Date.now() < end;) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 400));
+    assert.strictEqual(inside(), 3);
+    assert.strictEqual((await ask({ cmd: 'album', albumId: 17927863 })).ok, true);
 }));
 
 test('a login cancelled when TIDAL had already let it in: the last account\'s lists are not used', () => withService(async (ask, env, d) => {
