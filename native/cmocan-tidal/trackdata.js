@@ -13,6 +13,7 @@
  *   d.bytes, d.total (null: not known), d.complete, d.error ({ code, message }: it will not go on), d.brokeAt (now() of
  *   the first break since the last byte, else null), d.brokeWhy
  *   d.whole()                  every byte from the first on is held (a seek and the kept songs need that)
+ *   d.size()                   the memory it takes once it is loaded, as far as known
  *   d.adopt()                  its turn has come (ahead no more)
  *   d.pin(), d.unpin()         its bytes are being used (a write, a copy to the storage): they stay, also after close(), until
  *                              the last unpin
@@ -60,6 +61,8 @@ function createTrackData(o) {
     d.pin = () => { pins++; };
     d.unpin = () => { pins--; release(closed && !pins ? blocks.splice(0) : []); };
     function release(list) { left = left.concat(list); if (!pins) { free(left); left = []; } }
+    /** the memory it takes, or will */
+    d.size = () => (d.error ? 0 : windowed ? WINDOW : d.total || d.bytes);
     d.close = () => { if (closed) return; closed = true; clearTimeout(timer); if (!pins) release(blocks.splice(0)); listeners.length = 0; const s = stream; stream = null; if (s) destroy(s); };
 
     /* ---------- the bytes held ---------- */
@@ -83,7 +86,7 @@ function createTrackData(o) {
     d.consumed = (pos) => {
         player = Math.max(player, pos);
         if (!windowed) return;
-        while (blocks.length > 1 && base + BLOCK <= player) { release([blocks.shift()]); base += BLOCK; }
+        while (blocks.length > 1 && base + BLOCK <= player) { blocks.shift(); base += BLOCK; }   // (left to the garbage collection: a write may still use it)
         if (!held || d.bytes - player > WINDOW / 2) return;
         held = false;
         if (stream) stream.resume();

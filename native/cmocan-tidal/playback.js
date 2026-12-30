@@ -177,7 +177,11 @@ function createPlayback(opts) {
         if (c.kind === 'video') return startVideo(c, f);
         const quality = f.quality || (o.quality ? o.quality() : 'HIGH');
         // a seek plays the address the track has, and its gain (F4); one that expired meanwhile is asked for again by the download
-        Promise.all([obtain(c, f, quality), killChain]).then((r) => {
+        // an address that does not come: as with no internet
+        const stuck = () => { if (live(c) && !c.over && (c.paused || !goLocal(c, 'no internet'))) c.timer = setTimeout(stuck, skipMs); };
+        if (byItself(c)) c.timer = setTimeout(stuck, skipMs);
+        const data = obtain(c, f, quality).then((d) => { if (live(c)) clearTimeout(c.timer); return d; }, (e) => { if (live(c)) clearTimeout(c.timer); throw e; });
+        Promise.all([data, killChain]).then((r) => {
             if (!live(c)) return;
             const d = r[0];
             c.quality = d.quality || quality;
@@ -198,7 +202,7 @@ function createPlayback(opts) {
             return advance(c, null, 'skip');
         }
         // chosen by the user: said; come to by itself: the next one that is here
-        if (e && e.code === 'offline' && ['queue', 'next', 'repeat'].indexOf(c.why) >= 0 && goLocal(c, 'no internet')) return;
+        if (e && e.code === 'offline' && byItself(c) && goLocal(c, 'no internet')) return;
         fail(c, (e && e.code) || 'tidal-error', e && e.message);
     }
     function spawn(c) {
@@ -304,9 +308,10 @@ function createPlayback(opts) {
     function feed(c, d) {
         let pos = 0, full = false, ended = false, dry = null;   // dry: since when there is nothing to give
         c.data = d;
-        const stop = () => d.off(go);
+        const stop = () => { d.off(go); clearTimeout(c.timer); };
         function go() {
             if (!live(c) || c.over) return stop();
+            clearTimeout(c.timer);
             if (d.error) { stop(); return fail(c, d.error.code, d.error.message); }
             while (!full) {
                 const b = d.read(pos);
@@ -322,11 +327,14 @@ function createPlayback(opts) {
                 if (!ended) { ended = true; stop(); try { c.player.stdin.end(); } catch (e) { /* gone */ } }
                 return;
             }
+            // the player has all there is, and no more comes (a connection can hang without breaking, so it is looked at again):
+            // another track that is here, or in the end an error. Paused, it waits; so does a track chosen by the user
+            // that has not begun
             if (dry === null) dry = now();
+            c.timer = setTimeout(go, Math.min(1000, skipMs));
+            if (now() - dry > skipMs && !c.paused && (pos > 0 || byItself(c)) && goLocal(c, 'no internet')) return stop();
             if (d.brokeAt === null) return;
-            // the player has all there is, and no more comes: another track that is here, or in the end an error
             const broken = now() - Math.max(dry, d.brokeAt);
-            if (broken > skipMs && goLocal(c, 'no internet')) return stop();
             if (broken > outageMs) { stop(); fail(c, 'offline', 'the download broke ' + Math.round(broken / 1000) + ' s ago: ' + d.brokeWhy); }
         }
         d.on(go);
@@ -355,13 +363,15 @@ function createPlayback(opts) {
             if (d ? d.complete || d.error : saved && saved.has(ids[i])) continue;
             if (d) return;
             let used = 0;
-            held.forEach((x) => { used += x.error ? 0 : x.total || x.bytes; });
+            held.forEach((x) => { used += x.size(); });
             const room = Math.min(maxTrack, budget - used);
             if (room <= 0) return;
             hold(ids[i], { quality: c.quality || 'HIGH', ahead: true, maxBytes: room });
             return;
         }
     }
+    /** come to by the queue, not chosen by the user */
+    const byItself = (c) => ['queue', 'next', 'repeat'].indexOf(c.why) >= 0;
     /** no internet: the next track of the queue that is here (in memory or kept in the car). -> false: there is none */
     function goLocal(c, why) {
         for (let n = 1; n < tracks.length; n++) {
@@ -371,7 +381,7 @@ function createPlayback(opts) {
             if (kindAt(j) !== 'track' || id === c.id || !((d && d.complete && d.whole()) || (saved && saved.has(id)))) continue;
             log(what(c) + ': ' + why + ', on to track ' + id + ', which is here');
             played(c.index);
-            startTrack(j, 'queue');
+            startTrack(j, 'queue', { paused: c.paused });
             return true;
         }
         return false;
