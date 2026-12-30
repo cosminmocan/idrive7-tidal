@@ -16,7 +16,9 @@
  *   login-requested           a login-start was sent;  login-started {url, userCode, expiresIn, now}: its answer
  *   tick {now}                the clock: a login code's expiry
  *   open-library, open-list {key, title, kind, source: {cmd, params}}, list-loaded {key, offset, total, items, stale},
- *   list-failed {key, code}, open-now-playing, played {queue}, back, dismiss, cursor {sel, top}
+ *   list-failed {key, code}   (both may carry params, the ones asked with: an answer for others than the list has now, a page
+ *                             that does not follow its rows, changes nothing; a failure of a list not on the screen is
+ *                             kept with it and leads nowhere: asked for again when the user comes back to it), open-now-playing, played {queue}, back, dismiss, cursor {sel, top}
  *   open-search               the search page (task S3): what was typed, a keyboard, the kinds, the results
  *   key {key, at}             a key of its keyboard: a character, 'DEL' or 'CLEAR' (at: the key's index, where the
  *                             controller then is)
@@ -427,6 +429,8 @@ function submitSearch(s) {
     // the controller was on results that are gone: back to the keys
     return s.search.zone === 'results' && !top(n).items.length ? assign(n, { search: assign(n.search, { zone: 'keys' }) }) : n;
 }
+/** a list answer (its params, when it carries them) is for what list f asks for now */
+function sameParams(f, ev) { return ev.params === undefined || JSON.stringify(ev.params) === JSON.stringify(f.source.params); }
 function frameIndex(s, key) { for (let i = s.stack.length - 1; i >= 0; i--) if (s.stack[i].key === key) return i; return -1; }
 
 /** where the controller goes on a screen it comes to: the page (now playing with a track: PLAY / PAUSE in the bar) */
@@ -449,7 +453,11 @@ function reduce(s, ev) {
     const a = top(s), b = top(n);
     // (the search page's list changes with the text typed: the same page, the controller stays where it is)
     const typed = a && b && a.kind === 'search' && b.kind === 'search';
-    if (n.screen !== s.screen || n.stack.length !== s.stack.length || (a && b && a.key !== b.key && !typed)) return assign(n, { focus: arrive(n, s) });
+    if (n.screen !== s.screen || n.stack.length !== s.stack.length || (a && b && a.key !== b.key && !typed)) {
+        // come back to a list that failed while another screen was on: asked for again (not from its own error page)
+        if (n.screen === 'LIST' && s.screen !== 'ERROR' && b.error && !b.items.length && b.kind !== 'search') n = withTop(n, assign(b, { loading: true, error: null }));
+        return assign(n, { focus: arrive(n, s) });
+    }
     return n;
 }
 
@@ -523,27 +531,30 @@ function step(s, ev) {
         case 'list-loaded': {
             const i = frameIndex(s, ev.key);
             if (i < 0 || !Array.isArray(ev.items)) return s;
-            const f = s.stack[i];
-            const items = isNum(ev.offset) && ev.offset > 0 ? f.items.concat(ev.items) : ev.items.slice();
+            const f = s.stack[i], more = isNum(ev.offset) && ev.offset > 0;
+            if (!sameParams(f, ev) || (more && (f.loading || ev.offset !== f.items.length))) return s;
+            const items = more ? f.items.concat(ev.items) : ev.items.slice();
             const st = s.stack.slice();
             st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, reload: false });
             // loaded again after a change (F1): the cursor kept, on the list
-            if (f.reload && !(isNum(ev.offset) && ev.offset > 0)) {
+            if (f.reload && !more) {
                 const sel = Math.max(0, Math.min(f.sel, items.length - 1));
                 st[i] = assign(st[i], { sel: sel, top: Math.min(f.top, sel) });
             }
             // the knob starts on the first row that can be played
-            if (!(isNum(ev.offset) && ev.offset > 0) && f.sel === 0 && !playable(s, st[i], 0)) {
+            if (!more && f.sel === 0 && !playable(s, st[i], 0)) {
                 for (let j = 1; j < items.length; j++) if (playable(s, st[i], j)) { st[i] = assign(st[i], { sel: j, top: 0 }); break; }
             }
             return assign(s, { stack: st });
         }
         case 'list-failed': {
             const i = frameIndex(s, ev.key);
-            if (i < 0) return s;
+            if (i < 0 || !sameParams(s.stack[i], ev)) return s;
             const st = s.stack.slice();
             st[i] = assign(s.stack[i], { loading: false, error: typeof ev.code === 'string' ? ev.code : 'error' });
             const n = assign(s, { stack: st });
+            // not the list on the screen: the user went on, the screen stays (the login and a missing service concern every screen)
+            if ((s.screen !== 'LIST' || i !== s.stack.length - 1) && FAV_LEAVE.indexOf(st[i].error) < 0) return n;
             // a search that failed while typing says so on its page (the keyboard stays); what leads elsewhere
             // everywhere (no internet, the login) still does
             if (st[i].kind === 'search' && (ERRORS[st[i].error] || UNKNOWN_ERROR).screen === 'ERROR') return n;

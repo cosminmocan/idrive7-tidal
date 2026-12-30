@@ -329,4 +329,38 @@ test('an unknown event, or a malformed one, leaves the state unchanged (the same
         .forEach((ev) => { const r = M.reduce(s, ev); assert.ok(M.SCREENS.indexOf(r.screen) >= 0, JSON.stringify(ev)); });
 });
 
+/* ---------- late answers (contract 7) ---------- */
+const FAV = { type: 'open-list', key: 'fav-tracks', title: 'Favourite tracks', kind: 'tracks', source: { cmd: 'favorites', params: { kind: 'tracks' } } };
+const row = (id) => Object.assign({}, TRACK, { id: id });
+const ids = (s) => M.top(s).items.map((t) => t.id);
+
+test('a list answer for other parameters than the list now has, or a page that does not follow its rows, is ignored', () => {
+    let s = go(libraryState(), FAV);
+    assert.strictEqual(M.reduce(s, { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks', order: 'NAME' }, offset: 0, total: 1, items: [TRACK] }), s, 'another order\'s rows');
+    assert.strictEqual(M.reduce(s, { type: 'list-failed', key: 'fav-tracks', params: { kind: 'tracks', order: 'NAME' }, code: 'timeout' }), s);
+    assert.strictEqual(M.reduce(s, { type: 'list-loaded', key: 'fav-tracks', offset: 50, total: 60, items: [TRACK] }), s, 'a page before the first rows');
+    s = go(s, { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks' }, offset: 0, total: 4, items: [row(1), row(2)] });
+    const page = { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks' }, offset: 2, total: 4, items: [row(3), row(4)] };
+    s = go(s, page);
+    assert.deepStrictEqual(ids(s), [1, 2, 3, 4]);
+    assert.deepStrictEqual(ids(go(s, page)), [1, 2, 3, 4], 'the same page twice');
+});
+
+test('a list that failed after the user went on: the screen stays, and the list is asked for again when it is shown', () => {
+    const opened = go(libraryState(), FAV);
+    const np = go(opened, status({ login: 'logged-in', player: { state: 'playing', track: TRACK, position: 0, duration: 10, queueIndex: 0, queueLength: 1, quality: null, error: null, skipped: [] } }), { type: 'open-now-playing' });
+    ['tidal-error', 'offline', 'timeout'].forEach((code) => {
+        const s = go(np, { type: 'list-failed', key: 'fav-tracks', code: code });
+        assert.deepStrictEqual([s.screen, s.message, M.top(s).error, M.top(s).loading], ['NOW_PLAYING', null, code, false], code);
+    });
+    assert.strictEqual(go(np, { type: 'list-failed', key: 'fav-tracks', code: 'login-expired' }).screen, 'LOGIN', 'the login is for every screen');
+    const seen = go(np, { type: 'list-failed', key: 'fav-tracks', code: 'timeout' }, { type: 'back' });
+    assert.deepStrictEqual([seen.screen, M.top(seen).loading, M.top(seen).error], ['LIST', true, null], 'come back to it: asked for again');
+    const shown = go(opened, { type: 'list-failed', key: 'fav-tracks', code: 'tidal-error' }, { type: 'back' });
+    assert.deepStrictEqual([shown.screen, M.top(shown).loading, M.top(shown).error], ['LIST', false, 'tidal-error'], 'back from its own error page: not a circle');
+    const under = go(opened, { type: 'open-list', key: 'album:1', title: 'B', kind: 'tracks', source: { cmd: 'album', params: { albumId: 1 } } });
+    assert.strictEqual(go(under, { type: 'list-failed', key: 'fav-tracks', code: 'tidal-error' }).screen, 'LIST', 'a list under the one shown');
+    assert.strictEqual(go(opened, { type: 'list-failed', key: 'fav-tracks', code: 'tidal-error' }).screen, 'ERROR', 'the list shown: as before');
+});
+
 run();
