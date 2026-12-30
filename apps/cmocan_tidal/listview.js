@@ -17,6 +17,9 @@
  *   lastActs(state, i)     "Add to queue": the same with type 'play-last'
  *   albumActs, artistActs(state, i)   "Go to album" / "Go to artist" of a track, video or album row: [{ type: 'open-list',
  *                          ... }], [] when TIDAL gave no id or the list shown is that album or artist
+ *   albumsActs, similarActs(state, i)   contract 7: the albums of an artist row, the albums like an album row, else []
+ *   openAlbumsOf, openSinglesOf, openVideosOf(id, name), openSimilar(kind, id, title)   the 'open-list' acts of an artist's
+ *                          albums, singles and EPs, videos; of the albums like an album, the artists like an artist
  *   favoriteActs(state, i) add row i (a track, video, album or artist) to the favourites or take it out: [{ type: 'command',
  *                          cmd: 'favorite', params: { kind, itemId, on }, then: 'favorite-done', say: true }], else []
  *   collectionActs(state, i, shuffle)   play all of row i (an album, playlist, mix or artist): [{ type: 'play-list', key,
@@ -30,7 +33,7 @@
  *   artistRadio({ id, name })   that artist's radio act
  *   needMore(frame)        the next page to ask for ({ key, cmd, params }) when the selection, or the last row shown,
  *                          nears the end of what is loaded (every list command is paged: favorites, playlists, playlist,
- *                          album, mixes, mix, search, artist), else null
+ *                          album, mixes, mix, search, artist, artistAlbums, artistVideos, similar), else null
  * Rows are 70 high from y 92 (docs/ui-redesign.md, section 3: six on a screen); search's results: 78 high from y 114
  * (its keyboard's rows, keyboard.js).
  * Node 8.9.4 syntax.
@@ -40,7 +43,8 @@ const M = require('./model');
 
 const Y0 = 92, ROW_H = 70, VISIBLE = 6;
 const SEARCH_Y0 = 114, SEARCH_ROW_H = 78, SEARCH_VISIBLE = 5;
-const PAGED = { favorites: true, playlists: true, playlist: true, album: true, mixes: true, mix: true, search: true, artist: true };
+const PAGED = { favorites: true, playlists: true, playlist: true, album: true, mixes: true, mix: true, search: true, artist: true,
+    artistAlbums: true, artistVideos: true, similar: true };
 const PAGE = 50, MAX_PLAY = 1000;
 const ON = ['playing', 'paused', 'buffering', 'loading'];
 
@@ -99,6 +103,11 @@ function playAll(s, f, items, shuffle, random) {
 /** the list acts: an album's, an artist's tracks */
 const openAlbum = (id, title) => ({ type: 'open-list', key: 'album:' + id, title: String(title || ''), kind: 'tracks', source: { cmd: 'album', params: { albumId: id } } });
 const openArtist = (id, name) => ({ type: 'open-list', key: 'artist:' + id, title: String(name || ''), kind: 'tracks', source: { cmd: 'artist', params: { artistId: id } } });
+const byArtist = (cmd, key, title, kind, id, filter) => ({ type: 'open-list', key: key + ':' + id, title: title, kind: kind, source: { cmd: cmd, params: filter ? { artistId: id, filter: filter } : { artistId: id } } });
+const openAlbumsOf = (id, name) => byArtist('artistAlbums', 'albums', I.t('Albums: {0}', name || ''), 'albums', id);
+const openSinglesOf = (id, name) => byArtist('artistAlbums', 'singles', I.t('Singles and EPs: {0}', name || ''), 'albums', id, 'EPSANDSINGLES');
+const openVideosOf = (id, name) => byArtist('artistVideos', 'videos', I.t('Videos: {0}', name || ''), 'tracks', id);
+const openSimilar = (kind, id, title) => ({ type: 'open-list', key: 'similar:' + kind + ':' + id, title: I.t('Similar to {0}', title || ''), kind: kind + 's', source: { cmd: 'similar', params: { kind: kind, itemId: id } } });
 function albumOf(t) { return isObj(t) && hasId(t.album) ? openAlbum(t.album.id, t.album.title) : null; }
 function artistOf(t) { return isObj(t) && typeof t.artistId === 'number' && Array.isArray(t.artists) && t.artists.length ? openArtist(t.artistId, t.artists[0]) : null; }
 
@@ -146,6 +155,9 @@ function elsewhere(f, a) {
 }
 function albumActs(s, i) { const r = rowOf(s, i); return r && r.kind === 'tracks' ? elsewhere(r.f, albumOf(r.it)) : []; }
 function artistActs(s, i) { const r = rowOf(s, i); return r && (r.kind === 'tracks' || r.kind === 'albums') ? elsewhere(r.f, artistOf(r.it)) : []; }
+
+function albumsActs(s, i) { const r = rowOf(s, i); return r && r.kind === 'artists' && hasId(r.it) ? [openAlbumsOf(r.it.id, r.it.name)] : []; }
+function similarActs(s, i) { const r = rowOf(s, i); return r && r.kind === 'albums' && hasId(r.it) ? [openSimilar('album', r.it.id, r.it.title)] : []; }
 
 /** row i as the `favorite` command names it, { kind, itemId }, or null (playlists and mixes have none) */
 function favItem(s, i) {
@@ -285,7 +297,7 @@ function needMore(f) {
     return { key: f.key, cmd: f.source.cmd, params: params };
 }
 
-module.exports = { titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, lastActs: lastActs, albumActs: albumActs, artistActs: artistActs, favItem: favItem, isFavorite: isFavorite,
+module.exports = { titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, lastActs: lastActs, albumActs: albumActs, artistActs: artistActs, albumsActs: albumsActs, similarActs: similarActs, openAlbumsOf: openAlbumsOf, openSinglesOf: openSinglesOf, openVideosOf: openVideosOf, openSimilar: openSimilar, favItem: favItem, isFavorite: isFavorite,
     favoriteActs: favoriteActs, collectionActs: collectionActs, shuffleActs: shuffleActs, playAll: playAll, albumOf: albumOf, artistOf: artistOf, radioActs: radioActs, artistRadio: artistRadio, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
     playingId: playingId, joinArtists: joinArtists, kindOf: kindOf, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_ROW_H: SEARCH_ROW_H,
     SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, MAX_PLAY: MAX_PLAY, PAGED: PAGED };

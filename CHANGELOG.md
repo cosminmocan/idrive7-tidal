@@ -9,6 +9,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 ### What's new
 
 - An artist's radio: in an artist's menu, and under the new More button over an artist's tracks.
+- More also opens an artist's albums, singles and EPs, videos, and similar artists. An artist's menu has Albums, an album's
+  has Similar albums.
 - Sort your favourites: the new Sort button over favourite tracks, albums, artists and videos. Each list remembers how you
   sorted it.
 

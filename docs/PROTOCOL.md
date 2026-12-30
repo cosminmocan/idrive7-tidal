@@ -27,7 +27,7 @@ A change to the contract changes this document, the validator and the test toget
 ### Requests
 
 `{"id": <integer ≥ 1>, "cmd": "<command>", ...parameters}`. Paged commands take `offset` (≥ 0, default 0) and
-`limit` (1 to 100, default 50): `favorites`, `playlists`, `playlist`, `album`, `mixes`, `mix`, `search`, `artist`, `queue`. Their answers
+`limit` (1 to 100, default 50): `favorites`, `playlists`, `playlist`, `album`, `mixes`, `mix`, `search`, `artist`, `queue`, and contract 7's lists. Their answers
 carry `total` when it is known.
 
 ### Answers
@@ -695,6 +695,52 @@ the default) and `RELEASE_DATE` give the newest first, the others go up. TIDAL s
 
 ```json request
 {"id": 58, "cmd": "favorites", "kind": "albums", "order": "RELEASE_DATE", "offset": 0, "limit": 50}
+```
+
+#### `artistAlbums`, `artistVideos`
+
+An artist's albums, in TIDAL's order (`artists/<id>/albums`), or with `filter` `EPSANDSINGLES` its singles
+and EPs; an artist's music videos (`artists/<id>/videos`). Album and video objects, paged; `not-found` when TIDAL has no
+such artist.
+
+```json request
+{"id": 59, "cmd": "artistAlbums", "artistId": 8847, "offset": 0, "limit": 50}
+```
+
+```json request
+{"id": 60, "cmd": "artistAlbums", "artistId": 8847, "filter": "EPSANDSINGLES"}
+```
+
+```json answer artistAlbums
+{"id": 59, "ok": true, "total": 1, "items": [
+  {"id": 17927863, "title": "Discovery", "artists": ["Daft Punk"], "coverId": "24f52ab0-e7d6-414d-a650-20a4c686aa57", "numberOfTracks": 14, "artistId": 8847}]}
+```
+
+```json request
+{"id": 61, "cmd": "artistVideos", "artistId": 8847}
+```
+
+```json answer artistVideos
+{"id": 61, "ok": true, "total": 1, "items": [
+  {"kind": "video", "id": 143792065, "title": "Around the World", "artists": ["Daft Punk"], "album": null,
+   "coverId": "a1b2c3d4-0000-4000-8000-000000000001", "duration": 175, "streamReady": true, "explicit": false}]}
+```
+
+#### `similar`
+
+Albums like an album, or artists like an artist (`kind` says which `itemId` is): `albums/<id>/similar`,
+`artists/<id>/similar`. That kind's objects, paged. When TIDAL has none (its 404), the list is empty, not an error.
+
+```json request
+{"id": 62, "cmd": "similar", "kind": "artist", "itemId": 8847}
+```
+
+```json answer similar
+{"id": 62, "ok": true, "total": 1, "items": [{"id": 4050, "name": "Justice", "coverId": null}]}
+```
+
+```json answer similar
+{"id": 63, "ok": true, "total": 0, "items": []}
 ```
 
 #### `exit`

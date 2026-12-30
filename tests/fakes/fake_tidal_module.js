@@ -87,6 +87,7 @@ function createFakeTidal(cfg) {
             return { items: l.slice(offset || 0, (offset || 0) + (limit || 50)), total: l.length };
         }
         const lib = () => cfg.library || {};
+        function some(lists, id, offset, limit) { needLogin(); needNet(); if (!lists[id]) throw err('not-found'); return page(lists[id], offset, limit); }
         function radioOf(l) {
             needLogin(); needNet();
             if (!l) throw err('not-available');
@@ -188,6 +189,10 @@ function createFakeTidal(cfg) {
                 const l = (lib().artist || {})[id]; if (!l) throw err('not-found');
                 return page(l, offset, limit);
             }),
+            // contract 7: library.artistAlbums / .artistSingles / .artistVideos: { <artistId>: [] }; library.similar: { 'album:<id>' | 'artist:<id>': [] }
+            artistAlbums: (id, offset, limit, filter) => call('artistAlbums', [id, offset, limit].concat(filter ? [filter] : []), () => some((filter ? lib().artistSingles : lib().artistAlbums) || {}, id, offset, limit)),
+            artistVideos: (id, offset, limit) => call('artistVideos', [id, offset, limit], () => some(lib().artistVideos || {}, id, offset, limit)),
+            similar: (kind, id, offset, limit) => call('similar', [kind, id, offset, limit], () => { needLogin(); needNet(); return page((lib().similar || {})[kind + ':' + id], offset, limit); }),
             streamUrl: (id, quality) => call('streamUrl', [id, quality], () => {
                 needLogin(); needNet();
                 streamCalls[id] = (streamCalls[id] || 0) + 1;

@@ -114,6 +114,22 @@ test('artist (S3): the artist\'s tracks, paged; an unknown artist is not-found; 
     } finally { await h.close(); }
 });
 
+test('contract 7: an artist\'s albums, singles, videos and what is like one: each its own list, also in the cache; bad ones refused', async () => {
+    const VID = Object.assign(track(9, 'A video'), { kind: 'video', album: null });
+    const h = await startService(loggedIn({ tidal: { library: Object.assign(library(), { artistAlbums: { 8847: [ALBUM] }, artistSingles: { 8847: [Object.assign({}, ALBUM, { id: 2, title: 'Single' })] },
+        artistVideos: { 8847: [VID] }, similar: { 'album:5': [ALBUM], 'artist:5': [{ id: 7, name: 'Air', coverId: null }] } }) } }));
+    try {
+        const reqs = [{ cmd: 'artistAlbums', artistId: 8847 }, { cmd: 'artistAlbums', artistId: 8847, filter: 'EPSANDSINGLES' }, { cmd: 'artistVideos', artistId: 8847 }, { cmd: 'similar', kind: 'album', itemId: 5 }, { cmd: 'similar', kind: 'artist', itemId: 5 }, { cmd: 'similar', kind: 'artist', itemId: 6 }];
+        for (let round = 0; round < 2; round++) {
+            const got = [];
+            for (const r of reqs) { const a = await h.req(r); assert.deepStrictEqual(P.validateAnswer(r.cmd, a), [], JSON.stringify(a)); got.push(a.items.map((x) => x.title || x.name)); }
+            assert.deepStrictEqual(got, [[ALBUM.title], ['Single'], ['A video'], [ALBUM.title], ['Air'], []]);
+        }
+        assert.deepStrictEqual(['artistAlbums', 'artistVideos', 'similar'].map((m) => count(h.cfg, m)), [2, 1, 3], 'the second round from the cache');
+        for (const bad of [{ cmd: 'artistAlbums' }, { cmd: 'artistAlbums', artistId: 1, filter: 'x' }, { cmd: 'artistVideos', artistId: -1 }, { cmd: 'similar', kind: 'track', itemId: 1 }, { cmd: 'similar', kind: 'album' }]) assert.strictEqual((await h.req(bad)).error, 'bad-request', JSON.stringify(bad));
+    } finally { await h.close(); }
+});
+
 test('album, mixes and mix are paged as the other lists: offset and limit reach TIDAL (defaults 0 and 50), total given', async () => {
     const h = await startService(loggedIn());
     try {

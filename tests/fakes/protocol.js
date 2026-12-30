@@ -10,7 +10,9 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     // contract 5 (Q5, phase 5)
     'favorite', 'mode', 'queue', 'jump', 'playNext', 'radio', 'lyrics',
     // contract 6
-    'playLast'];
+    'playLast',
+    // contract 7
+    'artistAlbums', 'artistVideos', 'similar'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
@@ -121,6 +123,9 @@ const REQUEST_PARAMS = {
     // (contract 7: an artist's instead)
     radio: (e, r) => { if (r.artistId !== undefined) { int(e, r, 'artistId', 1); need(e, r.trackId === undefined, 'radio takes trackId or artistId, not both'); } else int(e, r, 'trackId', 1); },
     lyrics: (e, r) => { int(e, r, 'trackId', 1); },
+    artistAlbums: (e, r) => { int(e, r, 'artistId', 1); oneOf(e, r, 'filter', ['EPSANDSINGLES'], true); paging(e, r); },
+    artistVideos: (e, r) => { int(e, r, 'artistId', 1); paging(e, r); },
+    similar: (e, r) => { oneOf(e, r, 'kind', ['album', 'artist']); int(e, r, 'itemId', 1); paging(e, r); },
     seek: (e, r) => { num(e, r, 'position', 0); },
     log: (e, r) => { int(e, r, 'lines', 1, MAX_LOG_LINES, true); },
 };
@@ -210,6 +215,9 @@ const ANSWER_FIELDS = {
     mix: listAnswer(track),
     search: listAnswer(searchItem),
     artist: listAnswer(track),
+    artistAlbums: listAnswer(album),
+    artistVideos: listAnswer((e, v) => { need(e, v.kind === 'video', 'kind must be video'); track(e, v); }),
+    similar: listAnswer((e, v) => (v.name !== undefined ? artist(e, v) : album(e, v))),
     cover: (e, a) => { oneOf(e, a, 'mime', ['image/jpeg']); if (nestr(e, a, 'data')) need(e, /^[A-Za-z0-9+/]+=*$/.test(a.data), 'data must be base64'); },
     prefs: (e, a) => { if (need(e, isObj(a.prefs), 'prefs must be an object')) prefsOut(e, a.prefs); },
     // contract 5
@@ -311,6 +319,7 @@ function sampleParams(cmd) {
         play: { tracks: [17927864, 17927865], index: 0 }, prefs: { quality: 'HIGH' }, seek: { position: 42 }, log: { lines: 50 },
         favorite: { kind: 'track', itemId: 17927864, on: true }, mode: { shuffle: false, repeat: 'off' }, queue: { offset: 0, limit: 50 },
         jump: { index: 0 }, playNext: { itemId: 17927864, kind: 'track' }, playLast: { itemId: 17927864, kind: 'track' }, radio: { trackId: 17927864 }, lyrics: { trackId: 17927864 },
+        artistAlbums: { artistId: 8847 }, artistVideos: { artistId: 8847 }, similar: { kind: 'album', itemId: 17927863 },
     })[cmd] || {};
 }
 

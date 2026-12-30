@@ -121,6 +121,26 @@ test('favorites artists: address and the contract\'s artist objects, newest firs
         assert.deepStrictEqual(r.items, [{ id: 8847, name: 'Daft Punk', coverId: '3f3b2b7e-7b0b-4c4d-a8a1-6d3f1d1e2a10' }, { id: 5555001, name: 'Guest', coverId: null }]);
     })));
 
+test('contract 7: an artist\'s albums, singles and EPs, videos; albums and artists like one: TIDAL\'s addresses, the contract\'s objects', () => withEnv({}, (env) => {
+    const d = env.fake.data, at = (p) => calls(env, p).map((c) => [c.query.filter || 'all', c.query.offset, c.query.limit]);
+    d.artistAlbums[8847] = { ALBUMS: [17927863, 58990485], EPSANDSINGLES: [77777700] };
+    d.artistVideos[8847] = d.videos.map((v) => v.id);
+    d.similarArtists[8847] = d.artists.map((a) => a.id).filter((id) => id !== 8847);
+    d.similarAlbums[17927863] = [58990485];
+    const t = env.tidal, ids = (r) => r.items.map((x) => x.id);
+    return Promise.all([t.artistAlbums(8847, 0, 50), t.artistAlbums(8847, 0, 50, 'EPSANDSINGLES'), t.artistVideos(8847, 0, 50), t.similar('artist', 8847, 0, 50), t.similar('album', 17927863, 0, 50)]).then((r) => {
+        ['artistAlbums', 'artistAlbums', 'artistVideos', 'similar', 'similar'].forEach((cmd, i) => { valid(cmd, r[i]); assert.ok(r[i].items.length, String(i)); });
+        assert.deepStrictEqual([ids(r[0]), ids(r[1]), ids(r[4])], [[17927863, 58990485], [77777700], [58990485]]);
+        assert.deepStrictEqual(at('artists/8847/albums').sort(), [['EPSANDSINGLES', '0', '50'], ['all', '0', '50']]);
+        // nothing like it (404): an empty list; an artist TIDAL has not: not-found
+        return Promise.all([t.similar('album', 5, 0, 50), t.similar('artist', 5, 0, 50)]);
+    }).then((r) => {
+        assert.deepStrictEqual(r, [{ items: [], total: 0 }, { items: [], total: 0 }]);
+        return Promise.all([rejects(t.artistAlbums(5, 0, 50), 'not-found'), rejects(t.artistVideos(5, 0, 50), 'not-found'),
+            rejects(t.artistAlbums(8847, 0, 50, 'LIVE'), 'bad-request'), rejects(t.similar('track', 1, 0, 50), 'bad-request'), rejects(t.similar('album', '1/../2', 0, 50), 'bad-request')]);
+    });
+}));
+
 test('artistId: the first named artist\'s id; absent when TIDAL gives none', () => withEnv({}, (env) => {
     const t = env.fake.data.tracks[0];
     env.fake.data.favoriteTracksItems = [Object.assign({}, t, { artists: [{ id: 5, name: '' }, { id: 6, name: 'B' }, { id: 7, name: 'C' }] }),

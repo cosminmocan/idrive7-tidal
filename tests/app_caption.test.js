@@ -19,7 +19,7 @@ const path = require('path');
 const { test, run } = require('./lib/t');
 const { spyCanvas } = require('./app_canvas_spy');
 const themes = require('../kit/runtime/themes');
-const { defaultState, createFakeService, TRACK } = require('./fakes/fake_service');
+const { defaultState, createFakeService, TRACK, ALBUM, ARTIST: FAKE_ARTIST } = require('./fakes/fake_service');
 const P = require('./fakes/protocol');
 const M = require('../apps/cmocan_tidal/model');
 const S = require('../apps/cmocan_tidal/screens');
@@ -149,6 +149,30 @@ test('model: an artist\'s radio that is not there, or fails late, is a message o
     [['not-available', 'No radio for this artist'], ['bad-request', M.OLD_SERVICE_TEXT], ['tidal-error', 'TIDAL error'], ['rate-limited', 'Busy, try again shortly'], ['timeout', 'The service did not answer']]
         .forEach((x) => assert.deepStrictEqual([err(x[0]).screen, err(x[0]).message], ['LIBRARY', x[1]], x[0]));
     assert.strictEqual(err('login-expired').screen, 'LOGIN');
+});
+
+/* ---------- what else TIDAL has of an artist, and what is like it ---------- */
+test('More opens the artist\'s albums, singles, similar artists and videos; from there on as any list; BACK one level at a time', () => {
+    const s = step(step(step(artist(3), { tilt: 'N' }), { knob: -1 }), { press: true });
+    const open = (i) => step(step(s, { knob: i }), { press: true });
+    const got = [1, 2, 3, 4].map((i) => { const f = M.top(open(i)); assert.deepStrictEqual(P.validateRequest(Object.assign({ id: 1, cmd: f.source.cmd }, f.source.params)), []); return [f.title, f.kind, f.source.cmd, f.source.params.filter || null]; });
+    assert.deepStrictEqual(got, [['Albums: Daft Punk', 'albums', 'artistAlbums', null], ['Singles and EPs: Daft Punk', 'albums', 'artistAlbums', 'EPSANDSINGLES'],
+        ['Similar to Daft Punk', 'artists', 'similar', null], ['Videos: Daft Punk', 'tracks', 'artistVideos', null]]);
+    let a = M.reduce(open(1), { type: 'list-loaded', key: 'albums:8847', offset: 0, total: 1, items: [ALBUM] });
+    a = step(a, { press: true });
+    assert.deepStrictEqual([M.top(a).key, a.stack.length], ['album:' + ALBUM.id, 3]);
+    a = step(step(a, { tilt: 'W' }), { tilt: 'W' });
+    assert.deepStrictEqual([M.top(a).key, a.rowMenu, at(a)], ['artist:8847', null, 'row:0']);
+});
+
+test('row menus: an artist\'s Albums, an album\'s Similar albums; an older service: the list says it needs an update', () => {
+    const L = require('../apps/cmocan_tidal/listview');
+    const of = (kind, item) => evs(M.initial(), START.concat([FAV(kind), { type: 'list-loaded', key: 'fav-' + kind, offset: 0, total: 1, items: [item] }]));
+    assert.deepStrictEqual(L.albumsActs(of('artists', FAKE_ARTIST), 0).map((x) => [x.title, x.source]), [['Albums: Daft Punk', { cmd: 'artistAlbums', params: { artistId: FAKE_ARTIST.id } }]]);
+    const similar = L.similarActs(of('albums', ALBUM), 0)[0];
+    assert.deepStrictEqual([similar.title, similar.kind, similar.source], ['Similar to Discovery', 'albums', { cmd: 'similar', params: { kind: 'album', itemId: ALBUM.id } }]);
+    const old = evs(of('albums', ALBUM), [similar, { type: 'list-failed', key: similar.key, params: similar.source.params, code: 'bad-request' }]);
+    assert.deepStrictEqual([old.screen, drawn(old).cv.has(M.OLD_SERVICE_TEXT)], ['LIST', true]);
 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

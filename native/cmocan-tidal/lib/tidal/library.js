@@ -283,6 +283,36 @@ function createLibrary(ctx, api, o) {
         return needLogin() || paged('artists/' + artistId + '/toptracks', {}, pg, plain, track);
     }
 
+    /** an artist's albums, or its singles and EPs (artist.py get_albums, get_ep_singles) */
+    function artistAlbums(artistId, offset, limit, filter) {
+        if (!posInt(artistId)) return bad('bad artist id');
+        if (filter !== undefined && filter !== 'EPSANDSINGLES') return bad('filter must be EPSANDSINGLES or absent');
+        const pg = paging(offset, limit);
+        if (!pg) return bad('offset or limit out of range');
+        return needLogin() || paged('artists/' + artistId + '/albums', filter ? { filter: filter } : {}, pg, plain, album);
+    }
+
+    /** an artist's music videos (artist.py get_videos) */
+    function artistVideos(artistId, offset, limit) {
+        if (!posInt(artistId)) return bad('bad artist id');
+        const pg = paging(offset, limit);
+        if (!pg) return bad('offset or limit out of range');
+        return needLogin() || paged('artists/' + artistId + '/videos', {}, pg, plain, video);
+    }
+
+    /** albums like an album, artists like an artist (album.py similar, artist.py get_similar); TIDAL's 404: it has none, an empty list */
+    const SIMILAR = { album: album, artist: artist };
+    function similar(kind, id, offset, limit) {
+        if (!SIMILAR.hasOwnProperty(kind)) return bad('kind must be album or artist');
+        if (!posInt(id)) return bad('bad id');
+        const pg = paging(offset, limit);
+        if (!pg) return bad('offset or limit out of range');
+        return needLogin() || paged(kind + 's/' + id + '/similar', {}, pg, plain, SIMILAR[kind]).catch((e) => {
+            if (e && e.code === 'not-found') return { items: [], total: 0 };
+            throw e;
+        });
+    }
+
     // kind -> TIDAL's type (also the answer's section, in lower case) and the item's mapping
     const SEARCH = { tracks: track, albums: album, artists: artist, playlists: playlist, videos: video };
     function search(query, offset, limit, kind) {
@@ -296,7 +326,8 @@ function createLibrary(ctx, api, o) {
     }
 
     return { favorites: favorites, playlists: playlists, playlist: playlistTracks, album: albumTracks, mixes: mixes, mix: mixTracks, track: oneTrack,
-        video: oneVideo, search: search, artist: artistTracks };
+        video: oneVideo, search: search, artist: artistTracks,
+        artistAlbums: artistAlbums, artistVideos: artistVideos, similar: similar };
 }
 
 module.exports = { createLibrary: createLibrary, ORDERS: ORDERS, mapTrack: track, mapVideo: video, mapMedia: media, mapAlbum: album, mapPlaylist: playlist, mapMix: mix, mapArtist: artist };

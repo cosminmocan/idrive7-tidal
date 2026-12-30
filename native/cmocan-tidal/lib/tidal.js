@@ -7,6 +7,8 @@
  *   const tidal = createTidal({ netx, sessionFile, coverDir });   // log; tests: baseUrls, now, mono, pageSize, coverCacheBytes
  *   tidal.loggedIn() / loginStart() / loginPoll() / loginCancel() / logout()
  *   tidal.favorites(kind, offset, limit, order) / playlists / playlist / album / mixes / mix / search -> { items, total }
+ *   tidal.artistAlbums(artistId, offset, limit, filter) / artistVideos(artistId, offset, limit) / similar(kind, id, offset, limit)
+ *       -> { items, total }   (contract 7; filter 'EPSANDSINGLES': its singles and EPs; kind 'album' | 'artist')
  *   tidal.track(trackId) -> track (GET tracks/<id>; not-found when TIDAL has none)
  *   tidal.video(videoId) -> video (GET videos/<id>; a `kind: 'video'` item)
  *   tidal.radio(trackId) -> { items, total } (the track's radio, up to 100 tracks, itself first; lib/tidal/radio.js)
@@ -89,6 +91,9 @@ function createTidal(o) {
         video: library.video,
         search: library.search,
         artist: library.artist,
+        artistAlbums: library.artistAlbums,
+        artistVideos: library.artistVideos,
+        similar: library.similar,
         radio: radio.track,
         artistRadio: radio.artist,
         streamUrl: stream.streamUrl,

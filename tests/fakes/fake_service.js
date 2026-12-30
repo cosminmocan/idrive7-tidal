@@ -134,6 +134,9 @@ function cannedAnswer(svc, r) {
         case 'mixes': return items([MIX]);
         case 'search': return items([({ albums: ALBUM, artists: ARTIST, playlists: PLAYLIST, videos: VIDEO })[r.kind] || TRACK]);
         case 'playlist': case 'album': case 'mix': case 'artist': return items([TRACK]);
+        case 'artistAlbums': return items([ALBUM]);
+        case 'artistVideos': return items([VIDEO]);
+        case 'similar': return items([r.kind === 'artist' ? ARTIST : ALBUM]);
         case 'cover': return ok({ mime: 'image/jpeg', data: COVER });
         case 'seek':
             if (svc.state.player.state === 'idle' || !svc.state.player.track) return { id: r.id, ok: false, error: 'bad-request', message: 'nothing is playing' };

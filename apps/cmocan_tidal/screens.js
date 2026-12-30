@@ -296,6 +296,7 @@ function drawListPage(c) {
     caption(c, L.titleOf(f), [f.stale ? I.t('Not up to date (offline)') : '', where].filter(Boolean).join(DOT), true);
     if (!f.items.length) {
         if (f.loading) centredNote(c, I.t('Loading...'), 250);
+        else if (f.error === 'bad-request') centredNote(c, I.t(M.OLD_SERVICE_TEXT), 250);   // a command an older service has not
         else if (f.error) centredNote(c, I.t('Could not load this list ({0}).', f.error), 250);
         else centredNote(c, I.t('Nothing here yet.'), 250);
         return;

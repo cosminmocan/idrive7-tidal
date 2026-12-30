@@ -58,7 +58,9 @@ const NET_UID = 13150;    // component.json "uids": the only uid of this tool mg
 const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites', 'playlists', 'playlist', 'album',
     'mixes', 'mix', 'search', 'artist', 'cover', 'play', 'pause', 'resume', 'next', 'prev', 'stop', 'seek', 'prefs', 'mode', 'log', 'exit',
     'queue', 'jump', 'playNext', 'playLast', 'radio',
-    'favorite', 'lyrics'];
+    'favorite', 'lyrics',
+    // contract 7
+    'artistAlbums', 'artistVideos', 'similar'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -108,6 +110,10 @@ const PARAMS = {
     playNext: queueItem,
     playLast: queueItem,   // contract 6
     favorite: validFavorite,
+    // contract 7
+    artistAlbums: (r) => isInt(r.artistId) && r.artistId >= 1 && (r.filter === undefined || r.filter === 'EPSANDSINGLES') && paging(r),
+    artistVideos: (r) => isInt(r.artistId) && r.artistId >= 1 && paging(r),
+    similar: (r) => ['album', 'artist'].indexOf(r.kind) >= 0 && isInt(r.itemId) && r.itemId >= 1 && paging(r),
 };
 /** the request's id (or null), and whether it is a valid request */
 function check(r) {
@@ -321,9 +327,12 @@ function createService(opts) {
         mix: (r) => tidal.mix(r.mixId, r.offset || 0, r.limit || 50),
         search: (r) => tidal.search(r.query, r.offset || 0, r.limit || 50, r.kind || 'tracks'),
         artist: (r) => tidal.artist(r.artistId, r.offset || 0, r.limit || 50),
+        artistAlbums: (r) => tidal.artistAlbums(r.artistId, r.offset || 0, r.limit || 50, r.filter),
+        artistVideos: (r) => tidal.artistVideos(r.artistId, r.offset || 0, r.limit || 50),
+        similar: (r) => tidal.similar(r.kind, r.itemId, r.offset || 0, r.limit || 50),
     };
     // what a list is asked with, besides its command and kind: each is part of the cache's key (cmd and kind first: forgetLists)
-    const LIST_PARAMS = ['uuid', 'albumId', 'mixId', 'artistId', 'query', 'order'];
+    const LIST_PARAMS = ['uuid', 'albumId', 'mixId', 'artistId', 'query', 'order', 'filter', 'itemId'];
     /**
      * A list: from the cache inside cacheMs; else from TIDAL (one request for calls at once). With no lease, or TIDAL
      * unreachable, the last one fetched comes back marked stale; with none, offline.
