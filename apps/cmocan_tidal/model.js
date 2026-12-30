@@ -136,13 +136,17 @@ const UNKNOWN_ERROR = { screen: null, message: 'Something went wrong' };
 // F1: the heart's change failed (TIDAL refused it: the QR login may not be allowed to write)
 const FAV_NOTE = 'Can\'t change favourites';
 const OLD_SERVICE_TEXT = 'The TIDAL service needs an update';
+const WAIT_TEXT = 'TIDAL asked to wait a moment. Try again shortly.';   // rate-limited: a list, the queue, the error page
 const FAV_OWN_WORDS = ['offline', 'rate-limited', 'busy', 'timeout', 'disconnected'];
+/** goes with a message that reports something done; a new one each time, so that reduce() knows it from the last note's */
+const DONE = () => ({});
 const NO_ANSWER = ['timeout', 'disconnected', 'bad-answer', 'closed'];
 const FAV_LEAVE = ['no-service', 'not-logged-in', 'login-expired'];
 
 function initial() {
     return {
         screen: 'NO_SERVICE', starting: true, message: null, back: null,
+        noteDone: null,   // message says that something is done (DONE()): a tick; null: a warning
         service: { login: null, online: null, version: null, prefs: null },
         player: null, statusId: 0,
         login: null,
@@ -402,12 +406,13 @@ const noAnswer = (title) => I.t('No answer from TIDAL yet. Check {0}.', title ||
 function onPlaylistAdded(s, ev) {
     const a = isObj(ev.answer) ? ev.answer : { ok: false, error: 'bad-answer' }, title = typeof ev.title === 'string' ? ev.title : '';
     const say = (n, text) => assign(n, { message: text });
-    if (a.ok && a.added === false) return say(s, I.t('Already in {0}', title));
+    const done = (n, text) => assign(n, { message: text, noteDone: DONE() });
+    if (a.ok && a.added === false) return done(s, I.t('Already in {0}', title));
     if (!a.ok && FAV_LEAVE.indexOf(a.error) >= 0) return onError(s, a.error, {});
     if (!a.ok && a.error === 'bad-request') return say(s, OLD_SERVICE_TEXT);
     // (without an answer it may be there all the same)
     const n = reloadLists(s, (q) => PLAYLIST_LISTS.indexOf(q.cmd) >= 0 || (q.cmd === 'playlist' && isObj(q.params) && q.params.uuid === ev.uuid));
-    if (a.ok) return say(n, I.t('Added to {0}', title));
+    if (a.ok) return done(n, I.t('Added to {0}', title));
     if (NO_ANSWER.indexOf(a.error) >= 0) return say(n, noAnswer(title));
     return say(n, FAV_OWN_WORDS.indexOf(a.error) >= 0 ? ERRORS[a.error].message : I.t('Can\'t add to {0}', title));
 }
@@ -423,7 +428,7 @@ function onFavoriteDone(s, ev) {
         // (from a row's menu: the item playing's heart follows, unless a press on the heart itself is on its way)
         if (here || (ev.say && !n.favPending && playingIs(n, q.kind, q.itemId))) n = assign(n, { player: assign(n.player, { favorite: v }) });
         n = onFavoriteKnown(n, { kind: q.kind, itemId: q.itemId, favorite: v });
-        if (ev.say) n = assign(n, { message: v ? 'Added to favourites' : 'Removed from favourites' });
+        if (ev.say) n = assign(n, { message: v ? 'Added to favourites' : 'Removed from favourites', noteDone: DONE() });
         return reloadFavorites(n, q.kind);
     }
     if (here) n = assign(n, { player: assign(n.player, { favorite: fp.was }) });
@@ -536,6 +541,8 @@ function itemKey(it) { return isObj(it) ? JSON.stringify([it.kind, it.uuid || it
 function reduce(s, ev) {
     let n = step(s, ev);
     if (n === s) return n;
+    // the note went, or another took its place: its kind goes with it
+    if (n.noteDone && (!n.message || (n.noteDone === s.noteDone && n.message !== s.message))) n = assign(n, { noteDone: null });
     // now playing's view (lyrics, queue) ends with the screen, or when nothing is on any more
     if (n.npView && (n.screen !== 'NOW_PLAYING' || !trackOn(n))) n = assign(n, { npView: null });
     // the queue view closed: its rows go, the controller on its rows goes to the Queue button
@@ -716,7 +723,7 @@ function step(s, ev) {
             if (!q || !isIndex(ev.sel) || !isIndex(ev.top) || (ev.sel === q.sel && ev.top === q.top)) return s;
             return assign(s, { npQueue: assign(q, { sel: ev.sel, top: ev.top }) });
         }
-        case 'notice': return typeof ev.text === 'string' && ev.text ? assign(s, { message: ev.text }) : s;
+        case 'notice': return typeof ev.text === 'string' && ev.text ? assign(s, { message: ev.text, noteDone: ev.done === true ? DONE() : null }) : s;
         case 'back': return s.rowMenu ? assign(s, { rowMenu: null }) : onBack(s);
         case 'row-menu': {
             const f = top(s);
@@ -855,4 +862,4 @@ function area(s) {
 }
 
 module.exports = { noAnswer: noAnswer, SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, CAPTION_MENUS: CAPTION_MENUS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
+    area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, WAIT_TEXT: WAIT_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, CAPTION_MENUS: CAPTION_MENUS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

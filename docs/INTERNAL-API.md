@@ -139,9 +139,10 @@ tidal.setFavorite(kind, id, on)           // F1. kind 'track' | 'video' | 'album
                                           //    POST users/<uid>/favorites/<kind>s (form trackIds / videoIds / albumId / artistId) or DELETE
                                           //    users/<uid>/favorites/<kind>s/<id>; 401 / 403: not-available
                                           //    (built: lib/tidal/favorite.js; a DELETE's 404 resolves false)
-tidal.isFavorite(kind, id)                // F1. -> Promise<boolean>: from the favourites' ids the module keeps (one
-                                          //    paged read of the ids, every 5 min; setFavorite puts its change into
-                                          //    them at once instead of reading them again)
+tidal.isFavorite(kind, id, background)    // F1. -> Promise<boolean>: from the favourites' ids the module keeps (setFavorite puts
+                                          //    its change into them at once). Read page by page, 200 ms apart, for the heart of what
+                                          //    plays (background true) 1 s apart and after whatever else is asked for; again after
+                                          //    5 min: the newest page, and the rest only when something changed
 tidal.lyrics(trackId)                     // F5. -> Promise<{ lines: [{ms, text}] | null, plain: string | null,
                                           //    provider: string | null }>: tracks/<id>/lyrics, LRC subtitles parsed;
                                           //    a 404 resolves { lines: null, plain: null, provider: null }

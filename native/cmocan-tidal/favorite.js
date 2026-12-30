@@ -67,7 +67,7 @@ function createFavorite(o) {
         const e = { value: (known.get(key) || {}).value, at: now(), pending: true };
         if (e.value === undefined) e.value = null;
         keep(key, e);
-        Promise.resolve().then(() => tidal.isFavorite(kind, id)).then((v) => {
+        Promise.resolve().then(() => tidal.isFavorite(kind, id, true)).then((v) => {
             if (known.get(key) !== e) return;   // changed by the command meanwhile: that one counts
             e.pending = false; e.at = now(); e.value = v === true;
         }, (err) => {

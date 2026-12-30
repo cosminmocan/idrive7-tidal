@@ -5,7 +5,8 @@
  * trackIds / videoIds, onArtifactNotFound FAIL: tidalapi user.py Favorites.add_track / add_video) and taken out with
  * DELETE users/<uid>/favorites/tracks|videos/<id>. TIDAL refusing the write (401 after the refresh, 403: the device
  * login may not be allowed to write) is not-available. isFavorite answers from the favourites' ids the module reads
- * once (paged) and keeps for 5 minutes; a change made here is in them at once.
+ * once (paged) and keeps for 5 minutes; a change made here is in them at once. Read for the heart of what plays (background)
+ * the pages come one a second, after what the driver asks for.
  */
 const assert = require('assert');
 const { test, run } = require('./lib/t');
@@ -177,5 +178,77 @@ test('isFavorite: a read that fails rejects with its code and is tried again at 
         .then(() => env.tidal.isFavorite('track', NEW_TRACK))
         .then((v) => assert.strictEqual(v, true));
 }));
+
+/** n favourites, newest first */
+const many = (env, n) => {
+    env.fake.data.favoriteTracks = Array.from({ length: n }, (_, i) => 5000000 + i);
+    env.fake.data.tracks = env.fake.data.favoriteTracks.concat(NOT_FAV).map((id) => Object.assign({}, env.fake.data.tracks[0], { id: id }));
+    return env.fake.data.favoriteTracks;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const newestFirst = (e) => [e.query.offset, e.query.order, e.query.orderDirection];
+
+test('939 favourites for the heart: a page a second, not all at once; a found one is known at once; what the driver asks for hurries it', () => withEnv({}, async (env) => {
+    const fav = many(env, 939), at = [], push = env.fake.log.push;
+    env.fake.log.push = function (e) { if (e.path === FAV + 'tracks') at.push(Date.now()); return push.call(this, e); };
+    const none = env.tidal.isFavorite('track', NOT_FAV, true);
+    assert.strictEqual(await env.tidal.isFavorite('track', fav[3], true), true);
+    assert.strictEqual(at.length, 1, 'known from the first page');
+    await sleep(2300);
+    assert.strictEqual(at.length, 3, 'a page a second');
+    assert.ok(at[1] - at[0] >= 950 && at[2] - at[1] >= 950, String(at));
+    // a row's menu opened: the rest without the long pauses
+    const t = Date.now();
+    assert.deepStrictEqual(await Promise.all([env.tidal.isFavorite('track', NOT_FAV), none]), [false, false]);
+    assert.ok(Date.now() - t < 4000, (Date.now() - t) + ' ms');
+    assert.deepStrictEqual(reads(env, 'tracks').map(newestFirst), Array.from({ length: 10 }, (_, i) => [String(i * 100), 'DATE', 'DESC']));
+}), { timeout: 20000 });
+
+test('the heart\'s pages wait while the driver\'s own question is on its way', () => withEnv({}, async (env) => {
+    many(env, 250);
+    env.fake.fault({ path: /albums/, delayMs: 2500, status: 404, body: {} });
+    const heart = env.tidal.isFavorite('track', NOT_FAV, true), album = env.tidal.album(17927863).catch((e) => e.code);
+    await sleep(2000);
+    assert.strictEqual(reads(env, 'tracks').length, 1);
+    assert.strictEqual(await album, 'not-found');
+    assert.strictEqual(await heart, false);
+    assert.strictEqual(reads(env, 'tracks').length, 3);
+}), { timeout: 20000 });
+
+test('after 5 minutes: one page when nothing changed; all of them when something did, on the phone (also one out and one in)', () => withEnv({}, async (env) => {
+    const fav = many(env, 250), n = () => reads(env, 'tracks').length, later = () => { env.clock.t += 5 * 60000 + 1000; };
+    assert.strictEqual(await env.tidal.isFavorite('track', NOT_FAV), false);
+    await env.tidal.setFavorite('track', NOT_FAV, true);
+    later();
+    assert.deepStrictEqual([await env.tidal.isFavorite('track', fav[249]), await env.tidal.isFavorite('track', NOT_FAV), n()], [true, true, 4]);
+    later();
+    const now = env.fake.data.favoriteTracks, last = now.pop();
+    env.fake.data.tracks.push(Object.assign({}, env.fake.data.tracks[0], { id: 6000000 }));
+    now.unshift(6000000);
+    assert.deepStrictEqual([await env.tidal.isFavorite('track', last), await env.tidal.isFavorite('track', 6000000), n()], [false, true, 7]);
+}), { timeout: 20000 });
+
+test('a favourite added or taken out while the pages are read: as it was changed, not as an older page says', () => withEnv({}, async (env) => {
+    const fav = many(env, 250), first = fav[0], reading = env.tidal.isFavorite('track', 1, true);
+    for (const end = Date.now() + 3000; !reads(env, 'tracks').length && Date.now() < end;) await sleep(10);
+    await sleep(100);
+    await env.tidal.setFavorite('track', first, false);
+    await env.tidal.setFavorite('track', NOT_FAV, true);
+    assert.strictEqual(await reading, false);
+    assert.deepStrictEqual([await env.tidal.isFavorite('track', first), await env.tidal.isFavorite('track', NOT_FAV)], [false, true]);
+}), { timeout: 20000 });
+
+test('TIDAL asks to wait during the heart\'s pages: no further page, nobody waits longer than TIDAL said, then all goes on', () => withEnv({}, async (env) => {
+    many(env, 250);
+    env.fake.fault({ path: FAV + 'tracks', skip: 1, status: 429, headers: { 'Retry-After': '5' }, body: '' });
+    await rejects(env.tidal.isFavorite('track', NOT_FAV, true), 'rate-limited');
+    const n = env.fake.log.length;
+    assert.strictEqual((await rejects(env.tidal.album(17927863), 'rate-limited')).retryAfter, 5);
+    await sleep(1200);
+    assert.strictEqual(env.fake.log.length, n, 'nothing sent');
+    env.clock.t += 5001;
+    assert.ok((await env.tidal.favorites('tracks', 0, 5)).items.length);
+    assert.strictEqual(await env.tidal.isFavorite('track', NOT_FAV, true), false);
+}), { timeout: 20000 });
 
 run();

@@ -213,6 +213,9 @@ function cases() {
         ['now-playing', [status({ player: player('playing') }), { type: 'open-now-playing' }], { cover: true, position: 98.4 }],
         ['now-playing-from-list', list('tracks', TRACKS, { total: 8 }).concat([status({ player: player('playing', { queueIndex: 0, queueLength: 8 }) }), played(TRACKS), { type: 'open-now-playing' }]), { cover: true, position: 98.4 }],
         ['now-playing-no-cover', [status({ player: player('playing', { track: TRACKS[1], duration: 241, position: 12 }) }), { type: 'open-now-playing' }], { position: 12 }],
+        // a note that something is done: the tick; now playing, and by the text typed
+        ['now-playing-note-done', [status({ player: player('playing') }), { type: 'open-now-playing' }, { type: 'notice', text: I.t('Plays next: {0}', TRACKS[1].title), done: true }], { cover: true }],
+        ['search-note-done', found('daft', 14, 'albums', ALBUMS).concat([{ type: 'favorite-done', say: true, params: { kind: 'album', itemId: 1, on: false }, answer: { ok: true, favorite: false } }]), {}],
         ['now-playing-paused', [status({ player: player('paused') }), { type: 'open-now-playing' }, { type: 'focus', area: 'bar', bar: 2 }], { cover: true }],
         ['now-playing-buffering', [status({ player: player('buffering', { position: 3 }) }), { type: 'open-now-playing' }], { cover: true }],
         ['now-playing-loading', [status({ player: player('loading', { position: 0, duration: null }) }), { type: 'open-now-playing' }], {}],
