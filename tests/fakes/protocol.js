@@ -12,12 +12,13 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     // contract 6
     'playLast',
     // contract 7
-    'artistAlbums', 'artistVideos', 'similar'];
+    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
 const ITEM_KINDS = ['track', 'video'];
-const FAVORITE_KINDS = ['track', 'video', 'album', 'artist'];   // contract 6: albums and artists too
+const FAVORITE_KINDS = ['track', 'video', 'album', 'artist', 'playlist', 'mix'];   // contract 6: albums and artists too; 7: playlists and mixes
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, MIX_ID = /^[0-9A-Za-z_-]{1,64}$/;
 // contract 7: how `favorites` can be sorted (absent: DATE)
 const FAVORITE_ORDERS = { tracks: ['DATE', 'NAME', 'ARTIST', 'ALBUM', 'LENGTH'], albums: ['DATE', 'NAME', 'ARTIST', 'RELEASE_DATE'], artists: ['DATE', 'NAME'], videos: ['DATE', 'NAME', 'ARTIST'] };
 const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
@@ -83,6 +84,7 @@ function album(errs, a) {
 function playlist(errs, p) {
     nestr(errs, p, 'uuid'); nestr(errs, p, 'title'); int(errs, p, 'numberOfTracks', 0);
     nullable(errs, p, 'coverId', () => str(errs, p, 'coverId'));
+    bool(errs, p, 'own', true);   // contract 7: absent when TIDAL does not say
 }
 function artist(errs, a) { int(errs, a, 'id', 1); nestr(errs, a, 'name'); if (need(errs, a.coverId !== undefined, 'coverId is required (null when none)')) nullable(errs, a, 'coverId', () => str(errs, a, 'coverId')); }
 /** an item of a search answer: the kind is told by its fields (uuid: a playlist; name: an artist; numberOfTracks: an album; else a track or video) */
@@ -97,7 +99,7 @@ function mix(errs, m) { nestr(errs, m, 'id'); nestr(errs, m, 'title'); str(errs,
 /* ---------- control socket: requests ---------- */
 const REQUEST_PARAMS = {
     favorites: (e, r) => { if (oneOf(e, r, 'kind', ['tracks', 'albums', 'artists', 'videos'])) oneOf(e, r, 'order', FAVORITE_ORDERS[r.kind], true); paging(e, r); },
-    playlists: (e, r) => paging(e, r),
+    playlists: (e, r) => { bool(e, r, 'own', true); paging(e, r); },
     playlist: (e, r) => { nestr(e, r, 'uuid'); paging(e, r); },
     album: (e, r) => { int(e, r, 'albumId', 1); paging(e, r); },
     mixes: (e, r) => paging(e, r),
@@ -114,7 +116,12 @@ const REQUEST_PARAMS = {
     prefs: (e, r) => { oneOf(e, r, 'quality', QUALITIES, true); oneOf(e, r, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, r, 'normalize', true); },
     // contract 5
     // (contract 6: without `on` it only reads)
-    favorite: (e, r) => { oneOf(e, r, 'kind', FAVORITE_KINDS); int(e, r, 'itemId', 1); bool(e, r, 'on', true); },
+    favorite: (e, r) => { 
+        if (!oneOf(e, r, 'kind', FAVORITE_KINDS)) return;
+        if (r.kind === 'playlist' || r.kind === 'mix') need(e, typeof r.itemId === 'string' && (r.kind === 'mix' ? MIX_ID : UUID).test(r.itemId), 'itemId must be the ' + r.kind + '\'s id'); else int(e, r, 'itemId', 1);
+        bool(e, r, 'on', true);
+    },
+    playlistAdd: (e, r) => { need(e, typeof r.uuid === 'string' && UUID.test(r.uuid), 'uuid must be a playlist\'s'); int(e, r, 'trackId', 1); },
     mode: (e, r) => { bool(e, r, 'shuffle', true); oneOf(e, r, 'repeat', REPEAT_MODES, true); },
     queue: (e, r) => paging(e, r),
     jump: (e, r) => { int(e, r, 'index', 0, MAX_QUEUE - 1); },
@@ -222,6 +229,7 @@ const ANSWER_FIELDS = {
     prefs: (e, a) => { if (need(e, isObj(a.prefs), 'prefs must be an object')) prefsOut(e, a.prefs); },
     // contract 5
     favorite: (e, a) => { bool(e, a, 'favorite'); },
+    playlistAdd: (e, a) => { bool(e, a, 'added'); },
     mode: (e, a) => { bool(e, a, 'shuffle'); oneOf(e, a, 'repeat', REPEAT_MODES); },
     queue: (e, a) => {
         list(e, a, 'items', track); int(e, a, 'total', 0); int(e, a, 'offset', 0);
@@ -320,6 +328,7 @@ function sampleParams(cmd) {
         favorite: { kind: 'track', itemId: 17927864, on: true }, mode: { shuffle: false, repeat: 'off' }, queue: { offset: 0, limit: 50 },
         jump: { index: 0 }, playNext: { itemId: 17927864, kind: 'track' }, playLast: { itemId: 17927864, kind: 'track' }, radio: { trackId: 17927864 }, lyrics: { trackId: 17927864 },
         artistAlbums: { artistId: 8847 }, artistVideos: { artistId: 8847 }, similar: { kind: 'album', itemId: 17927863 },
+        playlistAdd: { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', trackId: 17927864 },
     })[cmd] || {};
 }
 
