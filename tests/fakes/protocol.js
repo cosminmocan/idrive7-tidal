@@ -12,7 +12,7 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     // contract 6
     'playLast',
     // contract 7
-    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse'];
+    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse', 'folders', 'folder'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
@@ -98,6 +98,7 @@ function searchItem(errs, it) {
 }
 /** contract 7: a page that can be opened, or a section of one (of: what it lists, when known) */
 function page(errs, p) { need(errs, typeof p.page === 'string' && PAGE_ID.test(p.page), 'page must be a page id'); nestr(errs, p, 'title'); oneOf(errs, p, 'of', PAGE_KINDS.slice(1).concat('videos'), true); }
+function folder(errs, f) { nestr(errs, f, 'id'); nestr(errs, f, 'title'); int(errs, f, 'numberOfPlaylists', 0); }
 function mix(errs, m) { nestr(errs, m, 'id'); nestr(errs, m, 'title'); str(errs, m, 'subTitle', true); nullable(errs, m, 'coverId', () => str(errs, m, 'coverId')); }
 
 /* ---------- control socket: requests ---------- */
@@ -137,6 +138,8 @@ const REQUEST_PARAMS = {
     artistAlbums: (e, r) => { int(e, r, 'artistId', 1); oneOf(e, r, 'filter', ['EPSANDSINGLES'], true); paging(e, r); },
     artistVideos: (e, r) => { int(e, r, 'artistId', 1); paging(e, r); },
     similar: (e, r) => { oneOf(e, r, 'kind', ['album', 'artist']); int(e, r, 'itemId', 1); paging(e, r); },
+    folders: (e, r) => paging(e, r),
+    folder: (e, r) => { if (nestr(e, r, 'folderId')) need(e, MIX_ID.test(r.folderId), 'folderId must be an id'); paging(e, r); },
     browse: (e, r) => { if (r.page !== undefined) need(e, PAGE_ID.test(r.page), 'page must be an id from an answer to browse'); paging(e, r); },
     seek: (e, r) => { num(e, r, 'position', 0); },
     log: (e, r) => { int(e, r, 'lines', 1, MAX_LOG_LINES, true); },
@@ -230,6 +233,8 @@ const ANSWER_FIELDS = {
     artistAlbums: listAnswer(album),
     artistVideos: listAnswer((e, v) => { need(e, v.kind === 'video', 'kind must be video'); track(e, v); }),
     similar: listAnswer((e, v) => (v.name !== undefined ? artist(e, v) : album(e, v))),
+    folders: listAnswer(folder),
+    folder: listAnswer(playlist),
     browse: (e, a) => { if (oneOf(e, a, 'kind', PAGE_KINDS)) listAnswer({ pages: page, tracks: track, albums: album, artists: artist, playlists: playlist, mixes: mix }[a.kind])(e, a); },
     cover: (e, a) => { oneOf(e, a, 'mime', ['image/jpeg']); if (nestr(e, a, 'data')) need(e, /^[A-Za-z0-9+/]+=*$/.test(a.data), 'data must be base64'); },
     prefs: (e, a) => { if (need(e, isObj(a.prefs), 'prefs must be an object')) prefsOut(e, a.prefs); },

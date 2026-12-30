@@ -80,6 +80,37 @@ test('nothing on a page, a kind from a newer service, a service from before: sai
     });
 });
 
+const FOLDER = { id: 'f1', title: 'Car', numberOfPlaylists: 2 };
+const playlists = () => evs(M.initial(), START.concat([{ type: 'open-list', key: 'playlists', title: 'Playlists', kind: 'playlists', source: { cmd: 'playlists', params: {} } }, { type: 'list-loaded', key: 'playlists', offset: 0, total: 1, items: [PLAYLIST] }]));
+
+test('folders: a button over the playlists only when the account has any; folders, a folder\'s playlists, one of them; reading only', () => {
+    const none = playlists();
+    assert.deepStrictEqual([M.captionButtons(none), M.captionButtons(M.reduce(none, { type: 'folders-known', count: 0 }))], [[], []]);
+    let s = M.reduce(none, { type: 'folders-known', count: 1 });
+    assert.ok(M.captionButtons(s)[0] === 'folders' && drawn(s).cv.has('Folders'));
+    s = step(step(s, { tilt: 'N' }), { press: true });
+    assert.deepStrictEqual([request(s).cmd, M.top(s).title], ['folders', 'Folders']);
+    s = answered(s, [FOLDER]);
+    assert.ok(drawn(s).cv.has('Car') && drawn(s).cv.has('2 playlists'));
+    assert.deepStrictEqual([RM.offer(s, 0), M.captionButtons(s)], [[], []]);
+    s = step(s, { press: true });
+    assert.deepStrictEqual([request(s).cmd, request(s).folderId, M.top(s).title], ['folder', 'f1', 'Car']);
+    s = answered(s, [PLAYLIST, SAVED]);
+    // taking a playlist out is for the list of playlists
+    assert.deepStrictEqual([RM.offer(s, 0), RM.offer(s, 1), M.captionButtons(s)], [['play', 'shuffle'], ['play', 'shuffle'], []]);
+    const one = step(s, { press: true });
+    assert.deepStrictEqual(request(one).uuid, PLAYLIST.uuid);
+    const way = [];
+    for (let b = one; way.length < 4; way.push(b.screen === 'LIST' ? M.top(b).title : b.screen)) b = step(b, { tilt: 'W' });
+    assert.deepStrictEqual(way, ['Car', 'Folders', 'Playlists', 'LIBRARY']);
+    // a track saved from in there: the folder's counts are asked for again
+    assert.strictEqual(M.reduce(s, { type: 'playlist-added', uuid: PLAYLIST.uuid, title: 'x', answer: { ok: true, added: true } }).stack[2].loading, true);
+    // logged out: another account's folders are not known
+    const out = M.reduce(M.reduce(none, { type: 'folders-known', count: 1 }), { type: 'status', state: Object.assign(defaultState(), { login: 'logged-out' }) });
+    assert.strictEqual(out.folders, 0);
+    assert.strictEqual(M.reduce(out, { type: 'folders-known', count: 3 }).folders, 0, 'an answer from before');
+});
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(fn, what) { const end = Date.now() + 4000; while (Date.now() < end) { if (fn()) return; await sleep(20); } throw new Error('waited in vain for ' + what); }
 async function withApp(fn) {
@@ -113,6 +144,30 @@ test('app: with the controller from My music to a list of tracks, and it plays; 
     write(held);
     await sleep(100);
     assert.deepStrictEqual([s().screen, s().stack.length], ['LIBRARY', 0]);
+}));
+
+test('app: Playlists asks whether there are folders; a service from before: no button and no message', () => withApp(async (h, svc, s, press) => {
+    await press(3, 'Playlists');
+    await waitFor(() => svc.requests.some((r) => r.cmd === 'folders'), 'the question');
+    assert.deepStrictEqual(M.captionButtons(s()), []);
+    svc.folders.push(FOLDER);
+    h.ccu({ tilt: 'W' });
+    await press(3, 'Playlists');
+    await waitFor(() => M.captionButtons(s()).length, 'the button');
+    await h.frame();
+    h.ccu({ tilt: 'N' }); h.ccu({ press: true });
+    await waitFor(() => M.top(s()).title === 'Folders' && M.top(s()).items.length, 'the folders');
+    await h.frame();
+    await press(0, 'Car');
+    assert.strictEqual(M.top(s()).items.length, 2);
+    svc.answer = (r) => (r.cmd === 'folders' ? { id: r.id, ok: false, error: 'bad-request' } : undefined);
+    h.app.act({ type: 'open-library' });
+    await h.frame();
+    const n = svc.requests.length;
+    await press(3, 'Playlists');
+    await waitFor(() => svc.requests.slice(n).some((r) => r.cmd === 'folders'), 'asked again');
+    await waitFor(() => !M.captionButtons(s()).length, 'the button gone');
+    assert.strictEqual(s().message, null);
 }));
 
 run();

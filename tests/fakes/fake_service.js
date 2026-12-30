@@ -155,6 +155,8 @@ function cannedAnswer(svc, r) {
         case 'playlist': case 'album': case 'mix': case 'artist': return items([TRACK]);
         case 'artistAlbums': return items([ALBUM]);
         case 'artistVideos': return items([VIDEO]);
+        case 'folders': return ok({ total: svc.folders.length, items: svc.folders.slice(r.offset || 0, (r.offset || 0) + (r.limit || 50)) });
+        case 'folder': return svc.folders.some((f) => f.id === r.folderId) ? items([PLAYLIST, SAVED]) : { id: r.id, ok: false, error: 'not-found' };
         case 'browse': return browse(r, ok);
         case 'similar': return items([r.kind === 'artist' ? ARTIST : ALBUM]);
         case 'cover': return ok({ mime: 'image/jpeg', data: COVER });
@@ -174,7 +176,7 @@ function cannedAnswer(svc, r) {
 function createFakeService(opts) {
     const o = opts || {};
     const svc = { state: Object.assign(defaultState(), o.state || {}), requests: [], answer: null, conns: [],
-        queue: { items: [], index: -1 }, favorites: {}, playlists: {}, mode: { shuffle: false, repeat: 'off' }, lyrics: defaultLyrics() };
+        queue: { items: [], index: -1 }, favorites: {}, playlists: {}, folders: [], mode: { shuffle: false, repeat: 'off' }, lyrics: defaultLyrics() };
     try { fs.unlinkSync(o.socketPath); } catch (e) { /* none there */ }
 
     function handleLine(conn, line) {
