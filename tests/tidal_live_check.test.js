@@ -319,4 +319,14 @@ test('contract 7: the read-only questions (orders, artist lists, own playlists, 
         }).then(() => fake.close(), (e) => { clearTimeout(approveSoon); return fake.close().then(() => { throw e; }); });
     }), { timeout: 30000 });
 
+test('contract 7: a list of folders that never ends is given up, not asked for on and on', () =>
+    F.createFakeTidal({ loginInterval: 1 }).then((fake) => {
+        const dir = F.tmpDir('live-check-end'), FOLDERS = /playlists\/folders$/, approveSoon = setTimeout(() => fake.approve(), 300);
+        for (let i = 0; i < 300; i++) fake.fault({ path: FOLDERS, status: 200, body: { items: [], totalNumberOfItems: 9, cursor: 'c' + i } });
+        return L.main({ state: dir, baseUrls: fake.baseUrls, dns: ['192.0.2.53'], quiet: true, print: () => {}, qrcode: null, pollMs: 100 }).then(() => {
+            const n = fake.log.filter((e) => FOLDERS.test(e.path)).length;
+            assert.ok(n < 60, n + ' questions');
+        }).then(() => { clearTimeout(approveSoon); return fake.close(); }, (e) => { clearTimeout(approveSoon); return fake.close().then(() => { throw e; }); });
+    }), { timeout: 30000 });
+
 run();

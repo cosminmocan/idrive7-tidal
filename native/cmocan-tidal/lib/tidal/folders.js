@@ -67,7 +67,7 @@ function createFolders(ctx, api) {
     /** all that is in folderId of one sort: { list: [data], total: what TIDAL counts there, of both sorts }; walk: { who, over },
      *  over: nothing more is asked */
     function all(folderId, only, walk) {
-        const out = [], seen = {}, no = () => E.tidalError('not-available', 'the folders could not be read to the end');
+        const out = [], had = {}, seen = {}, no = () => E.tidalError('not-available', 'the folders could not be read to the end');
         let total = 0;
         const step = (cursor, pages) => {
             const q = { folderId: folderId, offset: 0, limit: PAGE, order: 'NAME', includeOnly: only };
@@ -77,8 +77,9 @@ function createFolders(ctx, api) {
                 return api.get(PATH, q, { v2: true });
             }).then((json) => {
                 const raw = isObj(json) && Array.isArray(json.items) ? json.items : null, next = raw ? text(json.cursor) : '';
-                if (!raw || !raw.every((x) => isObj(x) && isObj(x.data))) throw no();
-                raw.forEach((x) => out.push(x.data));
+                // (without a total nobody knows whether these are all)
+                if (!raw || !raw.every((x) => isObj(x) && isObj(x.data)) || typeof json.totalNumberOfItems !== 'number') throw no();
+                raw.forEach((x) => { const id = text(x.data.uuid) || text(x.data.id); if (!id || !had[id]) out.push(x.data); had[id] = true; });
                 total = Math.max(total, countOf(json.totalNumberOfItems));
                 if (!next || (seen[next] && !raw.length)) return { list: out, total: total };
                 if (seen[next] || pages >= MAX_PAGES) throw no();

@@ -122,6 +122,14 @@ test('a playlist that lies in a folder is never added again (TIDAL would put it 
         assert.strictEqual((await fav(FREE, true)).error, 'not-available', 'cut short: ' + skip);
         env.fake.faults.length = 0;
     }
+    // TIDAL does not say how many there are; the same ones twice are not as many as it counts
+    const twice = some(1, 2), none = (of) => ({ items: [], totalNumberOfItems: of, cursor: null });
+    twice.items.push(twice.items[0]);
+    for (const both of [[none(undefined), none(undefined)], [none(2), twice]]) {
+        both.forEach((body) => env.fake.fault({ path: /playlists\/folders$/, status: 200, body: body }));
+        assert.strictEqual((await fav(FREE, true)).error, 'not-available', JSON.stringify(both[1]).slice(0, 60));
+        env.fake.faults.length = 0;
+    }
     assert.deepStrictEqual(writes(), []);
     assert.deepStrictEqual([(await fav(FREE)).favorite, (await fav(FREE, true)).favorite], [false, true]);
     assert.deepStrictEqual(writes().map((e) => [e.path, e.query.uuids]), [['/api/v2/my-collection/playlists/folders/add-favorites', FREE]]);
