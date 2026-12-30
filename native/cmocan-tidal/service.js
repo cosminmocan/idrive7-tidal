@@ -208,9 +208,11 @@ function createService(opts) {
             if (login !== l) return;
             if (now() >= l.until) { log('login: the code expired'); return endLogin('login-expired', true); }
             Promise.resolve().then(() => tidal.loginPoll()).then((r) => {
+                // (also when it was cancelled a moment ago: another account may be in)
+                if (r && r.state === 'authorized') cache.clear();
                 if (login !== l) return;
                 const state = r && r.state;
-                if (state === 'authorized') { log('login: done'); endLogin(null); cache.clear(); return; }
+                if (state === 'authorized') { log('login: done'); endLogin(null); return; }
                 if (state === 'expired') { log('login: the code expired'); return endLogin('login-expired'); }
                 if (state === 'denied') { log('login: refused'); return endLogin('login-denied'); }
                 l.timer = setTimeout(poll, l.ms);

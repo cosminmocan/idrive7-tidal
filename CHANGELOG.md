@@ -19,7 +19,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 - Moods & genres, in My music under Videos: TIDAL's playlists, albums and tracks for a mood or a genre.
 - Folders: when you keep playlists in folders, a button over Playlists opens them. (Only to look and play: folders are changed
   on the phone.)
-- Nothing changes in the car: the app can also be tried on a computer, `make desktop` (docs/DESKTOP.md).
+- Nothing changes in the car: the app can also be tried on a computer, with sound and video,
+  `make desktop` (docs/DESKTOP.md).
 
 ### Bug fixes
 
