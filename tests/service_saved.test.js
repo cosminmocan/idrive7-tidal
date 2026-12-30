@@ -208,7 +208,7 @@ function store(dir, x) {
     const used = () => { try { return fs.readdirSync(dir).filter((n) => /\.bin$/.test(n)).reduce((n, f) => n + fs.statSync(path.join(dir, f)).size - 28, 0); } catch (e) { return 0; } };
     o.space = o.space || (() => Promise.resolve({ kind: o.kind, avail: o.avail - used() }));
     o.sv = SV.createSaved(o);
-    o.song = (id, size) => { const d = createTrackData.from(id, [pattern(0, size || 1000)], { quality: 'HIGH' }); o.sv.played(id, d, track(id, 'T' + id)); o.sv.played(id, d, track(id, 'T' + id)); return o.sv.check(); };
+    o.song = (id, size) => { const d = createTrackData.empty(id, { quality: 'HIGH' }); d.append(pattern(0, size || 1000)); d.done(); o.sv.played(id, d, track(id, 'T' + id)); o.sv.played(id, d, track(id, 'T' + id)); return o.sv.check(); };
     o.ids = () => o.sv.items().map((t) => t.id);
     return o;
 }
@@ -280,6 +280,20 @@ test('30 days after TIDAL last confirmed the account the songs wait for it; a cl
     t += 2 * DAY; assert.deepStrictEqual([s.sv.has(1), s.ids()], [false, []]);
     s.sv.confirmed(); assert.strictEqual(s.sv.has(1), true);
     t = 0; assert.strictEqual(s.sv.has(1), true);
+}));
+
+test('memory is used again only once nobody needs it: a song let go while it is being written is kept right', () => withDir(async (dir) => {
+    const s = store(dir), size = 5 * 1024 * 1024 + 3, d = createTrackData.empty(1, {});
+    d.append(pattern(0, size)); d.done();
+    s.sv.played(1, d, track(1, 'T')); s.sv.played(1, d, track(1, 'T'));
+    d.close();
+    const other = createTrackData.empty(2, {});
+    other.append(Buffer.alloc(size, 7)); other.done();
+    await s.sv.check();
+    assert.strictEqual(d.read(0), null, 'gone once it is written');
+    const back = await s.sv.load(1), out = [];
+    for (let p = 0, x; (x = back.read(p)); p += x.length) out.push(x);
+    assert.ok(Buffer.concat(out).equals(pattern(0, size)));
 }));
 
 test('cleared while a song is being written: nothing of it stays', () => withDir(async (dir) => {

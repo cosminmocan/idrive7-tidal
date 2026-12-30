@@ -75,8 +75,8 @@ const PREV_RESTART_S = 3;
 const SKIP_WAIT_MS = 400;                // next/prev: the new item starts once no further next/prev came for this long
 const SKIPPED_KEPT = 10;
 const AHEAD = 2;                         // tracks loaded ahead of the one playing
-const MAX_TRACK = 40 * 1024 * 1024;      // a longer one (17 minutes at 320 kbit/s) is not held whole
-const BUDGET = 96 * 1024 * 1024;         // for all of them; the unit's MemoryLimit is 256M
+const MAX_TRACK = 24 * 1024 * 1024;      // a longer one (10 minutes at 320 kbit/s) is not held whole
+const BUDGET = 48 * 1024 * 1024;         // for all of them; the unit's MemoryLimit is 256M
 const LOCAL_SKIP_MS = 5000;              // the player has run dry and nothing comes for this long: a track that is here
 const MAX_START_MS = 24 * 3600 * 1000;   // the player's limit for MGU_START_MS; no track is that long
 const SEGMENT_TRIES = 2;                 // a video segment the server refuses this many times is skipped
@@ -300,8 +300,7 @@ function createPlayback(opts) {
         d.on(() => { if ((d.complete || d.error) && held.get(id) === d) plan(); });
         return d;
     }
-    /** (a whole one is only let go: saved.js may be writing it) */
-    function letGo(id) { const d = held.get(id); held.delete(id); if (d && !d.complete) d.close(); }
+    function letGo(id) { const d = held.get(id); held.delete(id); if (d) d.close(); }
     function feed(c, d) {
         let pos = 0, full = false, ended = false, dry = null;   // dry: since when there is nothing to give
         c.data = d;
@@ -314,7 +313,8 @@ function createPlayback(opts) {
                 if (!b) break;
                 dry = null;
                 pos += b.length;
-                if (!c.player.stdin.write(b)) { full = true; c.player.stdin.once('drain', () => { full = false; go(); }); }
+                d.pin();
+                if (!c.player.stdin.write(b, d.unpin)) { full = true; c.player.stdin.once('drain', () => { full = false; go(); }); }
                 d.consumed(pos);
             }
             if (full) return;

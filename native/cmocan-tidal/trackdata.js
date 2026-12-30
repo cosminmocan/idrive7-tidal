@@ -14,8 +14,10 @@
  *   the first break since the last byte, else null), d.brokeWhy
  *   d.whole()                  every byte from the first on is held (a seek and the kept songs need that)
  *   d.adopt()                  its turn has come (ahead no more)
+ *   d.pin(), d.unpin()         its bytes are being used (a write, a copy to the storage): they stay, also after close(), until
+ *                              the last unpin
  *   d.close()
- *   createTrackData.from(id, blocks, { gain, quality })    a complete one from bytes that are here (saved.js)
+ *   createTrackData.empty(id, { gain, quality })    one filled with d.append(buffer), d.done() (saved.js)
  *
  * A break is continued from the byte it stopped at (HTTP Range); an expired address (401, 403, 410) is asked for again
  * once until bytes come. It goes on trying as long as it is held: playback.js decides when a track has failed.
@@ -23,11 +25,16 @@
  * A track over maxBytes (an hour-long mix) is not held whole: once its turn has come, only WINDOW bytes past the
  * player's place are; ahead of its turn it is left alone (error 'too-big').
  *
- * The bytes are copied into blocks of BLOCK: a slice would hold on to the whole buffer it was cut from.
+ * The bytes are copied into blocks of BLOCK, and a closed track's blocks are used again for the next one (SPARE of them
+ * wait): left to Node 8's garbage collection, songs that are gone pile up past the unit's MemoryLimit.
  * Node 8.9.4.
  */
 const BLOCK = 256 * 1024;
 const WINDOW = 8 * 1024 * 1024;
+const SPARE = 192;                        // 48 MB: playback.js' BUDGET
+const spare = [];
+const block = () => spare.pop() || Buffer.allocUnsafeSlow(BLOCK);
+const free = (list) => { list.forEach((b) => { if (spare.length < SPARE) spare.push(b); }); };
 
 const destroy = (s) => { try { s.destroy(); } catch (e) { /* gone */ } };
 
@@ -36,6 +43,7 @@ function createTrackData(o) {
     const name = 'track ' + o.id;
     const listeners = [];
     let blocks = [], base = 0;            // base: the place of blocks[0]'s first byte
+    let pins = 0, left = [];              // left: blocks to free once nobody uses them
     let stream = null, timer = null, closed = false, held = false, brokeHeld = false;
     let tries = 0, refreshed = false, windowed = false, player = 0, ahead = !!o.ahead;
     let resolveAddress, rejectAddress;
@@ -49,28 +57,33 @@ function createTrackData(o) {
     d.on = (fn) => { listeners.push(fn); };
     d.off = (fn) => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
     d.whole = () => !windowed && !closed;
-    d.close = () => { closed = true; clearTimeout(timer); blocks = []; listeners.length = 0; const s = stream; stream = null; if (s) destroy(s); };
+    d.pin = () => { pins++; };
+    d.unpin = () => { pins--; release(closed && !pins ? blocks.splice(0) : []); };
+    function release(list) { left = left.concat(list); if (!pins) { free(left); left = []; } }
+    d.close = () => { if (closed) return; closed = true; clearTimeout(timer); if (!pins) release(blocks.splice(0)); listeners.length = 0; const s = stream; stream = null; if (s) destroy(s); };
 
     /* ---------- the bytes held ---------- */
+    d.append = append;
+    d.done = () => { d.complete = true; d.total = d.bytes; resolveAddress(); };
     function append(b) {
         let from = 0;
         while (from < b.length) {
             const at = (d.bytes - base) % BLOCK;
-            if (at === 0) blocks.push(Buffer.allocUnsafeSlow(BLOCK));
+            if (at === 0) blocks.push(block());
             const n = Math.min(BLOCK - at, b.length - from);
             b.copy(blocks[blocks.length - 1], at, from, from + n);
             from += n; d.bytes += n;
         }
     }
     d.read = (pos) => {
-        if (closed || d.error || pos >= d.bytes || pos < base) return null;
+        if ((closed && !pins) || d.error || pos >= d.bytes || pos < base) return null;
         const k = Math.floor((pos - base) / BLOCK), at = (pos - base) % BLOCK;
         return blocks[k].slice(at, Math.min(BLOCK, d.bytes - base - k * BLOCK));
     };
     d.consumed = (pos) => {
         player = Math.max(player, pos);
         if (!windowed) return;
-        while (blocks.length > 1 && base + BLOCK <= player) { blocks.shift(); base += BLOCK; }
+        while (blocks.length > 1 && base + BLOCK <= player) { release([blocks.shift()]); base += BLOCK; }
         if (!held || d.bytes - player > WINDOW / 2) return;
         held = false;
         if (stream) stream.resume();
@@ -92,7 +105,7 @@ function createTrackData(o) {
         d.error = { code: code, message: message || code };
         clearTimeout(timer);
         const s = stream; stream = null; if (s) destroy(s);
-        blocks = [];
+        release(blocks.splice(0));
         rejectAddress(Object.assign(new Error(d.error.message), { code: code }));
         tell();
     }
@@ -195,11 +208,11 @@ function createTrackData(o) {
         });
     }
 
-    if (o.held) { o.held.forEach(append); d.complete = true; d.total = d.bytes; resolveAddress(); }
-    else if (d.url) { resolveAddress(); open(); }
+    if (o.empty) return d;
+    if (d.url) { resolveAddress(); open(); }
     else start();
     return d;
 }
-createTrackData.from = (id, held, x) => createTrackData({ id: id, held: held, gain: x && x.gain, quality: x && x.quality });
+createTrackData.empty = (id, x) => createTrackData({ id: id, empty: true, gain: x && x.gain, quality: x && x.quality });
 
 module.exports = { createTrackData: createTrackData, BLOCK: BLOCK, WINDOW: WINDOW };

@@ -47,7 +47,7 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   `error`) seek is `bad-request`. Several seeks in a row end with one player: each new one starts only once the one
   before has ended.
 - **Ahead of play** (C1, `trackdata.js`): the track playing is loaded whole into memory, then the next two of the play order, one
-  after the other; 40 MB a track and 96 MB in all at most (a longer track goes through a window of 8 MB). A break is tried
+  after the other; 24 MB (10 minutes) a track and 48 MB in all at most (a longer track goes through a window of 8 MB). A break is tried
   again for as long as the player has something to play. When it ran dry and nothing came for 5 s, or the next track has no
   address for lack of internet, the queue goes on with its next track that is in memory or kept; with none it waits 2 minutes
   and ends in `offline`.

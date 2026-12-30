@@ -37,7 +37,7 @@ const KEEP_AFTER = 2;
 const OFFLINE_DAYS = 30;
 const HEARD_KEPT = 1000;               // tracks played once are remembered, the newest this many
 const DAY = 24 * 3600 * 1000;
-const IV = 12, TAG = 16, PIECE = 256 * 1024;
+const IV = 12, TAG = 16, PIECE = 64 * 1024;
 
 const isInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === v;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -149,7 +149,7 @@ function createSaved(o) {
                 };
                 const next = () => {
                     if (r !== run) throw new Error('given up');
-                    const b = data.read(pos);
+                    const all = data.read(pos), b = all && all.slice(0, PIECE);
                     if (!b) { if (pos !== data.bytes) throw new Error('the bytes are gone'); return put(Buffer.concat([c.final(), c.getAuthTag()])); }
                     pos += b.length;
                     return put(c.update(b)).then(next);
@@ -169,28 +169,31 @@ function createSaved(o) {
     function read(id) {
         const s = song(id), k = key;
         if (!s) return Promise.resolve(null);
+        const d = createTrackData.empty(id, { gain: s.gain, quality: s.quality });
         return call((cb) => fs.open(file(id), 'r', cb)).then((fd) => {
-            const blocks = [];
+            const piece = Buffer.allocUnsafeSlow(PIECE);
             const get = (len, pos) => {
-                const b = Buffer.allocUnsafeSlow(len);
+                const b = piece.slice(0, len);
                 let at = 0;
                 const more = () => (at >= len ? b : call((cb) => fs.read(fd, b, at, len - at, pos + at, cb)).then((n) => { if (!n) throw new Error('cut short'); at += n; return more(); }));
                 return Promise.resolve(more());
             };
-            const work = get(IV, 0).then((iv) => get(TAG, IV + s.bytes).then((tag) => {
+            const copy = Buffer.from;
+            const work = get(IV, 0).then(copy).then((iv) => get(TAG, IV + s.bytes).then(copy).then((tag) => {
                 const c = crypto.createDecipheriv('aes-256-gcm', k, iv);
                 c.setAAD(aad(id));
                 c.setAuthTag(tag);
                 let pos = 0;
                 const next = () => {
-                    if (pos >= s.bytes) { c.final(); return blocks; }   // (final throws when a byte was changed)
+                    if (pos >= s.bytes) { c.final(); d.done(); return d; }   // (final throws when a byte was changed)
                     const len = Math.min(PIECE, s.bytes - pos);
-                    return get(len, IV + pos).then((b) => { blocks.push(c.update(b)); pos += len; return next(); });
+                    return get(len, IV + pos).then((b) => { d.append(c.update(b)); pos += len; return next(); });
                 };
                 return next();
             }));
             return work.then((b) => call((cb) => fs.close(fd, cb)).then(() => b), (e) => call((cb) => fs.close(fd, cb)).then(() => { throw e; }, () => { throw e; }));
-        }).then((b) => createTrackData.from(id, b, { gain: s.gain, quality: s.quality }), (e) => {
+        }).catch((e) => {
+            d.close();
             if (ix && song(id) === s) { log('saved songs: track ' + id + ': ' + e.message); drop(s, 'damaged'); write(); }
             return null;
         });
@@ -204,7 +207,8 @@ function createSaved(o) {
         ix.heard = ix.heard.filter((x) => x !== h).concat([[id, n]]).slice(-HEARD_KEPT);
         write();
         if (n < KEEP_AFTER || !data || !data.complete || !data.whole() || !track) return;
-        chain = chain.then(() => keep(id, data, track)).catch((e) => log('saved songs: ' + e.message));
+        data.pin();
+        chain = chain.then(() => keep(id, data, track)).catch((e) => log('saved songs: ' + e.message)).then(() => data.unpin());
     }
 
     function check() { if (!ix) return Promise.resolve(); chain = chain.then(() => room(0)).catch((e) => log('saved songs: ' + e.message)); return chain; }
