@@ -13,12 +13,15 @@
  *            playlist and then the account's whole listing of playlists are read first, never from what is kept, and nothing is
  *            sent unless both say that it is somebody else's (playlist.js ownOf false; listed as USER_FAVORITE). Own, not known,
  *            not in the listing, a listing that ends early, no such playlist (a folder's id): not-available
+ *            In: folderId=root could take a playlist that lies in one of the user's folders out of it (what TIDAL does is not
+ *            known). So the folders are read first (folders.js everyPlaylist: one question, and one for each folder), and one that
+ *            is in them, or folders that cannot be read to the end: not-available, nothing is sent
  *       mix: PUT v2 favorites/mixes/add | remove?mixIds=<id>&onArtifactNotFound=FAIL; a 404 on remove: it was not one
  *       TIDAL refusing the write (401 after the one refresh and retry, 403 that is not the abuse one): not-available
  *       (the device login may not be allowed to write; checked in the car). A POST 404: not-found (no such item).
  *   isFavorite(kind, id) -> Promise<boolean>
  *       from the favourites' ids, read once (GET users/<uid>/favorites/<kind>s, pages of 100, at most MAX_IDS;
- *       playlists: playlistsAndFavoritePlaylists without the user's own; mixes: v2 favorites/mixes)
+ *       playlists: playlistsAndFavoritePlaylists without the user's own, and those in the folders; mixes: v2 favorites/mixes)
  *       and kept for KEEP_MS; a change made by setFavorite is put into them at once. With more favourites than read
  *       and the id not among them: not-available (not known). A failed read rejects with its code; the next
  *       question reads again.
@@ -47,7 +50,7 @@ const posInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const bad = (msg) => Promise.reject(E.tidalError('bad-request', msg));
 
-function createFavorite(ctx, api, playlists) {
+function createFavorite(ctx, api, playlists, folders) {
     const kept = {};   // kind -> { ids: { <id>: true }, complete, at } | pending: Promise
     const me = () => 'users/' + ctx.session.userId + '/favorites/';
     const needLogin = () => (ctx.session ? null : Promise.reject(E.tidalError('not-logged-in', 'not logged in')));
@@ -78,8 +81,17 @@ function createFavorite(ctx, api, playlists) {
             });
         }).catch((e) => { throw e.status === 404 ? no('no such playlist or listing') : e; }).then(() => put(FOLDERS + 'remove', { trns: 'trn:playlist:' + uuid }));
     }
+    /** a playlist saved, only when it certainly lies in none of the user's folders (see above) */
+    function addPlaylist(uuid) {
+        const uid = ctx.session.userId;
+        return folders.everyPlaylist().then((there) => {
+            if (!ctx.session || ctx.session.userId !== uid) throw E.tidalError('not-available', 'not added: another login');
+            if (there[uuid]) throw E.tidalError('not-available', 'not added: it is in a folder already');
+            return put(FOLDERS + 'add-favorites', { folderId: 'root', uuids: uuid });
+        });
+    }
     const WRITE = {
-        playlist: (id, on) => (on ? put(FOLDERS + 'add-favorites', { folderId: 'root', uuids: id }) : removePlaylist(id)),
+        playlist: (id, on) => (on ? addPlaylist(id) : removePlaylist(id)),
         mix: (id, on) => put('favorites/mixes/' + (on ? 'add' : 'remove'), { mixIds: id, onArtifactNotFound: 'FAIL' }),
     };
     const validId = (kind, id) => (KINDS[kind].valid || posInt)(id);
@@ -130,7 +142,14 @@ function createFavorite(ctx, api, playlists) {
                 return step(offset + items.length);
             });
         }
-        return step(0);
+        if (kind !== 'playlist') return step(0);
+        // (the folders not read: what is listed is known, the rest is not, and the next question reads again)
+        const inFolders = folders.everyPlaylist().catch((e) => {
+            if (e.code === 'login-expired' || e.code === 'not-logged-in') throw e;
+            ctx.log('tidal: playlists in folders not read: ' + e.message);
+            return null;
+        });
+        return Promise.all([step(0), inFolders]).then((r) => (r[1] ? Object.assign(r[0], { ids: Object.assign(ids, r[1]) }) : Object.assign(r[0], { complete: false, at: -Infinity })));
     }
 
     function isFavorite(kind, id) {

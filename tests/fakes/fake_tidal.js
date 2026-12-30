@@ -49,7 +49,8 @@
  *     fake.data.pages[path] = <page>   pages/<path>, with a deviceType only; browsePages(fake.data) fills in moods and genres
  *     v2 (api.tidal.com/v2): favorites/mixes (fake.data.savedMixes) and my-collection/playlists/folders: folderId,
  *                                includeOnly PLAYLIST or FOLDER, cursor paging (offset is ignored, at most 50 a page), from
- *                                fake.data.folders = [{ id, name, playlists: [uuids] }]
+ *                                fake.data.folders = [{ id, name, playlists: [uuids], parent (a folder's id; none: at the top) }];
+ *                                fake.data.folderPlaylists: playlists that only their folder has, not the account's listing
  *     writes: POST playlists/<uuid>/items (trackIds, toIndex, onDupes SKIP; If-None-Match an ETag that is not the
  *                                playlist's: 412; not the user's own: 403) -> { addedItemIds }; v2 PUT my-collection/playlists/folders/add-favorites
  *                                (uuids), .../folders/remove (trns: whatever they name goes, own playlists and folders too, as at
@@ -266,9 +267,9 @@ function createFakeTidal(o) {
             const folders = d.folders || [], at = folders.filter((f) => f.id === q.folderId)[0];
             if (!at && q.folderId !== 'root') return apiError(res, 404, 2001, 'Folder not found');
             const inFolders = folders.reduce((a, f) => a.concat(f.playlists), []);
-            const pls = d.playlists.filter((pl) => (at ? at.playlists.indexOf(pl.uuid) >= 0 : inFolders.indexOf(pl.uuid) < 0));
-            const all = (q.includeOnly === 'PLAYLIST' || at ? [] : folders.map((f) => ({ trn: 'trn:folder:' + f.id, itemType: 'FOLDER', name: f.name, parent: null, addedAt: '2024-01-01T00:00:00.000Z',
-                data: { trn: 'trn:folder:' + f.id, id: f.id, name: f.name, createdAt: '2024-01-01T00:00:00.000Z', lastModifiedAt: '2024-01-01T00:00:00.000Z', totalNumberOfItems: f.playlists.length, itemType: 'FOLDER' } })))
+            const pls = (at ? d.playlists.concat(d.folderPlaylists || []) : d.playlists).filter((pl) => (at ? at.playlists.indexOf(pl.uuid) >= 0 : inFolders.indexOf(pl.uuid) < 0));
+            const all = (q.includeOnly === 'PLAYLIST' ? [] : folders.filter((f) => (at ? f.parent === at.id : !f.parent)).map((f) => ({ trn: 'trn:folder:' + f.id, itemType: 'FOLDER', name: f.name, parent: null, addedAt: '2024-01-01T00:00:00.000Z',
+                data: { trn: 'trn:folder:' + f.id, id: f.id, name: f.name, createdAt: '2024-01-01T00:00:00.000Z', lastModifiedAt: '2024-01-01T00:00:00.000Z', totalNumberOfItems: f.playlists.length + folders.filter((x) => x.parent === f.id).length, itemType: 'FOLDER' } })))
                 .concat(q.includeOnly === 'FOLDER' ? [] : pls.map((pl) => ({ trn: 'trn:playlist:' + pl.uuid, itemType: 'PLAYLIST', name: pl.title, parent: null, addedAt: '2024-01-01T00:00:00.000Z', data: pl })));
             const from = q.cursor ? Number(Buffer.from(q.cursor, 'base64').toString()) : 0, n = Math.min(50, fake.pageMax, Number(q.limit) || 50), next = from + n;
             return send(res, 200, { lastModifiedAt: '2024-01-01T00:00:00.000Z', items: all.slice(from, next), totalNumberOfItems: all.length, cursor: next < all.length ? Buffer.from(String(next)).toString('base64') : null });

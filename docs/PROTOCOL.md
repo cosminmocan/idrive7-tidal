@@ -763,8 +763,9 @@ them; TIDAL's paths are not seen here). `kind` says what the page lists:
 
 A page of TIDAL's with several sections is a list of them, one with a single section is that section's list; sections of a kind
 not named here are left out, so a page can be empty (`pages`, no `items`). Paged. An id stays good over a restart of the
-service; one TIDAL has no page for (any more): `not-found`. `partial` `true`, optional: a part of the page did not come; the next
-request asks TIDAL again.
+service; one TIDAL has no page for (any more): `not-found`. `partial` `true`, optional: not all of it is there. Either a
+part did not come (what TIDAL has not answered within 8 seconds is left out): the next request asks TIDAL again; or TIDAL counts
+more than it gives: then the list is kept as any other.
 
 ```json request
 {"id": 70, "cmd": "browse"}
@@ -862,6 +863,10 @@ playlist and the account's whole listing of playlists first, and refuses (`not-a
 is somebody else's: of type `USER` with another user as its creator, or `EDITORIAL` (TIDAL's own), and listed as a favourite.
 The user's own, a folder, an artist's playlist, and one of any other type stay; so does every one while the listing cannot be
 read to its end (then that error, or `not-available`). An app offers it only for a playlist with `own` `false`.
+
+A playlist that lies in one of the user's folders counts as a favourite (`favorite` `true`) and is never added: TIDAL's call
+names the top as the place, and could take it out of its folder. The service reads the folders before each adding and refuses
+(`not-available`, nothing sent) when it is in one of them, or when they cannot be read to the end.
 
 ```json request
 {"id": 67, "cmd": "favorite", "kind": "playlist", "itemId": "4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e", "on": false}
