@@ -347,6 +347,23 @@ test('a list answer for other parameters than the list now has, or a page that d
     assert.deepStrictEqual(ids(go(s, page)), [1, 2, 3, 4], 'the same page twice');
 });
 
+test('a later page that failed after the user went on: back at the list the rest is asked for again, its rows and its place kept', () => {
+    const L = require('../apps/cmocan_tidal/listview');
+    const rows = (n) => { const a = []; for (let i = 0; i < n; i++) a.push({ id: 100 + i, title: 'T' + i, artists: [], streamReady: true }); return a; };
+    const some = [{ type: 'status', state: Object.assign(defaultState(), { login: 'logged-in' }) }, { type: 'open-library' }, { type: 'open-list', key: 'album:1', title: 'A', kind: 'tracks', source: { cmd: 'album', params: { albumId: 1 } } },
+        { type: 'list-loaded', key: 'album:1', offset: 0, total: 200, items: rows(50) }, { type: 'cursor', sel: 48, top: 44 }].reduce(M.reduce, M.initial());
+    assert.strictEqual(L.needMore(M.top(some)).params.offset, 50);
+    [[{ type: 'open-now-playing' }, { type: 'back' }], [{ type: 'open-list', key: 'album:2', title: 'B', kind: 'tracks', source: { cmd: 'album', params: { albumId: 2 } } }, { type: 'back' }]].forEach((way) => {
+        const away = M.reduce(M.reduce(some, way[0]), { type: 'list-failed', key: 'album:1', code: 'timeout' });
+        const back = M.reduce(away, way[1]), f = M.top(back);
+        assert.deepStrictEqual([back.screen, f.items.length, f.sel, f.loading], ['LIST', 50, 48, false]);
+        assert.deepStrictEqual((L.needMore(f) || { params: {} }).params.offset, 50, way[0].type);
+    });
+    // failed on the screen: not in a circle with the page its own failure leads to
+    const shown = M.reduce(M.reduce(some, { type: 'list-failed', key: 'album:1', code: 'tidal-error' }), { type: 'back' });
+    assert.deepStrictEqual([shown.screen, L.needMore(M.top(shown))], ['LIST', null]);
+});
+
 test('a list that failed after the user went on: the screen stays, and the list is asked for again when it is shown', () => {
     const opened = go(libraryState(), FAV);
     const np = go(opened, status({ login: 'logged-in', player: { state: 'playing', track: TRACK, position: 0, duration: 10, queueIndex: 0, queueLength: 1, quality: null, error: null, skipped: [] } }), { type: 'open-now-playing' });

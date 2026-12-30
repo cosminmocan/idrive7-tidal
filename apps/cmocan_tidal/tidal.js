@@ -177,7 +177,7 @@ function createApp(ctx, kit) {
         const before = s;
         s = M.reduce(s, ev);
         if (s === before) return;
-        if (s.sort !== before.sort && ev.type === 'sort') saveSort();
+        if (s.sort !== before.sort) saveSort();
         if (s.message && s.message !== before.message) toastUntil = now() + TOAST_MS;
         barWords();
         if (kf) kf.sync();
@@ -290,7 +290,7 @@ function createApp(ctx, kit) {
         loading[token] = true;
         ask(f.source.cmd, params, SLOW_MS).then((a) => {
             delete loading[token];
-            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, params: f.source.params, offset: offset, total: a.total, items: a.items, stale: a.stale === true });
+            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, params: f.source.params, offset: offset, total: a.total, items: a.items, stale: a.stale === true, order: a.order });
             else if (!a.ok) dispatch({ type: 'list-failed', key: f.key, params: f.source.params, code: a.error });
             else dispatch({ type: 'list-failed', key: f.key, params: f.source.params, code: 'bad-answer' });
         });

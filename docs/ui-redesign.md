@@ -425,7 +425,7 @@ Not wanted (the owner): an artist page, TIDAL's own home page.
 |---|---|
 | Buttons in the caption | Up to two, at the right end of a list's caption (`captionbar.js`): the ones the list has, Shuffle always the last. Push up from the rows: the last one; the knob goes along them; up again: the tabs |
 | Their menus | The plate of a row's menu, under the button; push left, BACK or a tap beside it closes only the menu |
-| Sort | Over the four favourites lists: "Sort: Date added", and a menu of the ways that list can be sorted, the one in use marked. Choosing one loads the list again from its first row; each list keeps its choice (`sort.json` in the app's data folder). When TIDAL refuses an order the list comes as TIDAL has it, with a note |
+| Sort | Over the four favourites lists: "Sort: Date added", and a menu of the ways that list can be sorted, the one in use marked. Choosing one loads the list again from its first row; each list keeps its choice (`sort.json` in the app's data folder) once it came so. When it does not come (no internet, TIDAL refuses) the rows that were there come back, with a note; a list opened in an order that cannot be had comes in date order. A list sorted anew is no longer "the list that plays" (push right on now playing) until it is in the order it plays in |
 | More | Over an artist's tracks (Go to artist, now playing's artist, a search result): what else TIDAL has of the artist: Radio, Albums, Singles and EPs, Similar artists, Videos. Each opens a list; push left comes back. It is there also while the tracks load or when there are none |
 | Row menus | An artist: Play, Shuffle, Radio, Albums, the favourites. An album: Play, Shuffle, Go to artist, Similar albums, the favourites |
 
