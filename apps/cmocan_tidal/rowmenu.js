@@ -3,8 +3,8 @@
  * rowmenu.js - a list row's menu. A finger held still on
  * the row (listtouch.js HOLD_MS) or the knob's long press on it (ccu.js hold) opens it; nothing else does. It offers
  * only what that row can do (listview.js): a track or video that can be played: Play next, Add to queue, Radio (not a
- * video), Go to album and Go to artist (not in that album's or artist's own list), the favourites; an album, playlist,
- * mix or artist: Play and Shuffle (all of it), Radio and Albums (an artist), Similar albums (an album), Go to artist (an album), the favourites (an album, an artist). The model keeps it (model.js rowMenu, area 'menu'); nav.js moves in it.
+ * video), Go to album and Go to artist (not in that album's or artist's own list), Save to... (the favourites, an own playlist; a video: the favourites); an album, playlist,
+ * mix or artist: Play and Shuffle (all of it), Radio and Albums (an artist), Similar albums (an album), Go to artist (an album), the favourites (an album, an artist, somebody else's playlist, a mix). The model keeps it (model.js rowMenu, area 'menu'); nav.js moves in it.
  *
  * Drawn as the app's other small panels (the volume popup): a plate in the theme's background with a faint edge, by
  * the right edge of the list, under the row it belongs to (over it when there is no room under it; beside it when there is none over it
@@ -31,6 +31,7 @@ const ITEMS = {
     next: { label: 'Play next', icon: 'queue' }, last: { label: 'Add to queue', icon: 'queueLast' }, radio: { label: 'Radio', icon: 'radio' },
     album: { label: 'Go to album', icon: 'disc' }, artist: { label: 'Go to artist', icon: 'person' },
     albums: { label: 'Albums', icon: 'disc' }, similar: { label: 'Similar albums', icon: 'disc' },
+    save: { label: 'Save to...', icon: 'heart' },
     favorite: { label: 'Add to favourites', icon: 'heart' },
 };
 const REMOVE = { label: 'Remove from favourites', icon: 'heartFilled' };
@@ -39,7 +40,8 @@ const TOP = 42;     // the page above it is under the kit's header
 
 const ACTS = {
     play: (s, r) => L.collectionActs(s, r, false), shuffle: (s, r) => L.collectionActs(s, r, true),
-    next: L.nextActs, last: L.lastActs, radio: L.radioActs, album: L.albumActs, artist: L.artistActs, albums: L.albumsActs, similar: L.similarActs, favorite: L.favoriteActs,
+    next: L.nextActs, last: L.lastActs, radio: L.radioActs, album: L.albumActs, artist: L.artistActs, albums: L.albumsActs, similar: L.similarActs, save: L.saveActs,
+    favorite: (s, r) => (L.saveActs(s, r).length ? [] : L.favoriteActs(s, r)),   // (a track's are the first choice of Save to...)
 };
 function actsOf(s, row, id) { return ACTS[id] ? ACTS[id](s, row) : []; }
 

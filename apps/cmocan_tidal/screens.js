@@ -231,6 +231,11 @@ function menuRow(c, y, row, focused) {
     if (row.right) txt(c, row.right, x + LAY.w - 56, mid + 8, 23, c.p.dim, { align: 'right', w: 620 });
     ICON.chevron(cv, x + LAY.w - 28, mid, 24, focused ? c.p.text : c.p.dim);
 }
+/** the favourites' row over the playlists of "Save to...": the heart in a cover's place */
+function favoriteRow(c, y, row) {
+    ICON[row.icon](c.cv, LAY.x + 94, y + LAY.rowH / 2, 30, c.p.text);
+    txt(c, row.label, LAY.x + 140, y + 44, 27, c.p.text, { w: LAY.w - 180 });
+}
 /** a row of two lines: the number (or the playing mark), a cover, the title over its second line, the right column */
 function mediaRow(c, y, row) {
     const x = LAY.x, mid = y + LAY.rowH / 2, off = !!row.off;
@@ -266,6 +271,7 @@ function drawRows(c, rows, cur, y0, vis, focusOn) {
         if (focused) focusPlate(c, 'row:' + i, LAY.x, y + 3, LAY.w, rh - 6, 10);
         else c.cv.fillRect(LAY.x + 8, y + rh - 1, LAY.w - 16, 1, c.p.hair);
         if (row.kind === 'menu') menuRow(c, y, row, focused);
+        else if (row.kind === 'favorite') favoriteRow(c, y, row);
         else mediaRow(c, y, row);
         const ty = Math.max(y, y0), th = Math.min(y + rh, y0 + h) - ty;
         // (with a row's menu open a tap on a row only closes it: rowmenu.js)
@@ -292,14 +298,14 @@ function drawListPage(c) {
     const s = c.s, f = M.top(s);
     if (f.kind === 'search') return drawSearch(c, f);
     const total = typeof f.total === 'number' && f.total > f.items.length ? f.total : f.items.length;
-    const where = f.items.length ? I.t('{0} of {1}', Math.min(f.sel, f.items.length - 1) + 1, total) : '';
+    const picker = f.kind === 'picker', where = f.items.length && !picker ? I.t('{0} of {1}', Math.min(f.sel, f.items.length - 1) + 1, total) : '';
     caption(c, L.titleOf(f), [f.stale ? I.t('Not up to date (offline)') : '', where].filter(Boolean).join(DOT), true);
     if (!f.items.length) {
         if (f.loading) centredNote(c, I.t('Loading...'), 250);
         else if (f.error === 'bad-request') centredNote(c, I.t(M.OLD_SERVICE_TEXT), 250);   // a command an older service has not
         else if (f.error) centredNote(c, I.t('Could not load this list ({0}).', f.error), 250);
-        else centredNote(c, I.t('Nothing here yet.'), 250);
-        return;
+        else centredNote(c, I.t(picker ? 'You have no playlists of your own yet.' : 'Nothing here yet.'), 250);
+        if (!picker) return;
     }
     drawRows(c, L.rows(s), L.cursor(s), LAY.y0, L.VISIBLE, onPage(c));
 }

@@ -67,6 +67,7 @@ const HMI_IFACE = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';
 const W = 1600, H = 520;
 const POLL_MS = 1500;
 const TOAST_MS = 5000;
+const SAVE_MS = 60000;          // playlistAdd: several requests to TIDAL, one after the other; nobody waits for it on the screen
 const SLOW_MS = 15000;          // login-start, search, lists: TIDAL is behind them
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const VID = 1;                  // the video's id at the renderer (its own id space)
@@ -276,9 +277,14 @@ function createApp(ctx, kit) {
             }
         });
     }
-    /** a row's menu opened: whether that row is a favourite, when not known (its item then says Add or Remove) */
-    function askFavorite() {
-        const m = s.rowMenu, q = m && L.isFavorite(s, m.row) === null ? L.favItem(s, m.row) : null;
+    /** a track into one of the account's own playlists (contract 7): the note says so when TIDAL has answered */
+    function saveTo(a) {
+        dispatch({ type: 'notice', text: I.t('Saving...') });
+        ask('playlistAdd', { uuid: a.uuid, trackId: a.trackId }, SAVE_MS).then((r) => dispatch({ type: 'playlist-added', uuid: a.uuid, title: a.title, answer: r }));
+    }
+    /** a row's menu opened, or "Save to...": whether that row is a favourite, when not known (its item then says Add or Remove) */
+    function askFavorite(row) {
+        const q = L.isFavorite(s, row) === null ? L.favItem(s, row) : null;
         if (q) ask('favorite', q, SLOW_MS).then((r) => { if (r.ok) dispatch({ type: 'favorite-known', kind: q.kind, itemId: q.itemId, favorite: r.favorite }); });
     }
     function load(f, offset) {
@@ -380,7 +386,9 @@ function createApp(ctx, kit) {
         if (['play', 'radio', 'jump', 'control'].indexOf(a.type) >= 0) gathering++;    // a list still loading to be played gives way
         switch (a.type) {
             case 'play-list': playList(a); return;
-            case 'row-menu': dispatch(a); askFavorite(); return;
+            case 'row-menu': dispatch(a); if (s.rowMenu) askFavorite(s.rowMenu.row); return;
+            case 'open-list': dispatch(a); if (a.kind === 'picker') askFavorite(0); return;
+            case 'playlist-add': saveTo(a); return;
             case 'caption-press': CB.press(s, a.id).forEach(act); return;
             case 'play': {
                 audio.userPlay();
