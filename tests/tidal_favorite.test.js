@@ -215,6 +215,18 @@ test('the heart\'s pages wait while the driver\'s own question is on its way', (
     assert.strictEqual(reads(env, 'tracks').length, 3);
 }), { timeout: 20000 });
 
+test('a row\'s menu does not wait for an unrelated slow answer that the heart\'s pages wait for', () => withEnv({}, async (env) => {
+    many(env, 250);
+    env.fake.fault({ path: /albums/, delayMs: 5000, status: 404, body: {} });
+    const heart = env.tidal.isFavorite('track', NOT_FAV, true), album = env.tidal.album(17927863).catch((e) => e.code);
+    await sleep(1500);
+    assert.strictEqual(reads(env, 'tracks').length, 1, 'waiting');
+    const t = Date.now();
+    assert.strictEqual(await env.tidal.isFavorite('track', NOT_FAV), false);
+    assert.ok(Date.now() - t < 2000, (Date.now() - t) + ' ms');
+    assert.deepStrictEqual([await heart, await album], [false, 'not-found']);
+}), { timeout: 20000 });
+
 test('after 5 minutes: one page when nothing changed; all of them when something did, on the phone (also one out and one in)', () => withEnv({}, async (env) => {
     const fav = many(env, 250), n = () => reads(env, 'tracks').length, later = () => { env.clock.t += 5 * 60000 + 1000; };
     assert.strictEqual(await env.tidal.isFavorite('track', NOT_FAV), false);
