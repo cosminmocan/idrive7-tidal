@@ -53,6 +53,8 @@
  *   (wave A) a row's menu (rowmenu.js), opened by a finger held on the row or the
  *   knob's long press: rowMenu { key, row, top, items, sel } over the list; the controller is in it (area 'menu')
  *   row-menu {row, items}     opens it on row `row` of the list shown (items: ROW_MENU_ITEMS, the ones that row offers)
+ *   caption-menu {btn, items, sel}   the same slot for the menu of a button in the caption (captionbar.js): rowMenu { key, btn,
+ *                             top, items, sel }, sel: the item the controller starts on
  *   row-menu-cursor {sel}     row-menu-close    (back closes it too, and so does anything that moves the list or
  *                             leaves it: another row, a scroll, another list or screen)
  *   favorite-set {kind, itemId, on}   the heart pressed (F1): the item playing's heart is `on` at once (optimistic)
@@ -86,10 +88,12 @@ const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons', 'queue', '
 const NP_VIEWS = ['lyrics', 'queue'];
 const NP_BUTTONS = 6;       // npbuttons.js IDS
 const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
+// a caption button's menu (captionbar.js): the ids of its items
+const CAPTION_MENUS = { more: ['radio'] };
 const ROW_MENU_ITEMS = ['play', 'shuffle', 'next', 'last', 'radio', 'album', 'artist', 'favorite'];   // rowmenu.js ITEMS
 const BAR_BUTTONS = 3;
 
-const NO_RADIO_TEXT = 'No radio for this track';
+const NO_RADIO_TEXT = 'No radio for this track', NO_ARTIST_RADIO_TEXT = 'No radio for this artist';
 /** what each error code does: the screen it leads to (null: the screen stays) and the message shown */
 const ERRORS = {
     // the contract's codes (docs/PROTOCOL.md section 1)
@@ -316,7 +320,13 @@ function onError(s, code, extra) {
     const e = ERRORS[code] || UNKNOWN_ERROR;
     let n = s;
     // a track without a radio (F6): the track itself is fine
-    if (code === 'not-available' && extra && extra.cmd === 'radio') return assign(n, { message: NO_RADIO_TEXT });
+    if (extra && extra.cmd === 'radio') {
+        if (code === 'not-available') return assign(n, { message: extra.artistId ? NO_ARTIST_RADIO_TEXT : NO_RADIO_TEXT });
+        // (an artist's is contract 7's)
+        if (code === 'bad-request' && extra.artistId) return assign(n, { message: OLD_SERVICE_TEXT });
+        // it can take a while: what the user went on to stays on the screen
+        if (e.screen === 'ERROR') return assign(n, { message: e.message });
+    }
     if (code === 'not-available' && extra && extra.trackId != null) {
         const u = assign(s.unavailable, {});
         u[extra.trackId] = true;
@@ -448,7 +458,8 @@ function reduce(s, ev) {
     // a row's menu (wave A) belongs to its row where it was opened: anything that moves or leaves the list closes it
     if (n.rowMenu) {
         const f = top(n), m = n.rowMenu;
-        if (n.screen !== 'LIST' || !f || f.key !== m.key || f.sel !== m.row || f.top !== m.top || !(m.row < f.items.length)) n = assign(n, { rowMenu: null });
+        const gone = !f || (m.btn ? captionButtons(n).indexOf(m.btn) < 0 : f.sel !== m.row || !(m.row < f.items.length));
+        if (n.screen !== 'LIST' || gone || f.key !== m.key || f.top !== m.top) n = assign(n, { rowMenu: null });
     }
     const a = top(s), b = top(n);
     // (the search page's list changes with the text typed: the same page, the controller stays where it is)
@@ -489,6 +500,9 @@ function showQueue(s) {
     if (j >= 0) st[i] = assign(f, { sel: j, top: Math.max(0, j - 2) });
     return assign(s, { screen: 'LIST', stack: st, back: null, message: null });
 }
+
+/** a menu's items: some of `all`, each once */
+function someOf(items, all) { return Array.isArray(items) && !!items.length && Array.isArray(all) && items.every((x, i) => all.indexOf(x) >= 0 && items.indexOf(x) === i); }
 
 /** row j of frame f can be played (or opened): not a track the service cannot stream */
 function playable(s, f, j) {
@@ -596,10 +610,15 @@ function step(s, ev) {
         case 'notice': return typeof ev.text === 'string' && ev.text ? assign(s, { message: ev.text }) : s;
         case 'back': return s.rowMenu ? assign(s, { rowMenu: null }) : onBack(s);
         case 'row-menu': {
-            const f = top(s), it = ev.items;
-            if (s.screen !== 'LIST' || !f || !isIndex(ev.row) || ev.row >= f.items.length || !Array.isArray(it) || !it.length ||
-                !it.every((x, i) => ROW_MENU_ITEMS.indexOf(x) >= 0 && it.indexOf(x) === i)) return s;
-            return assign(s, { rowMenu: { key: f.key, row: ev.row, top: f.top, items: it.slice(), sel: 0 } });
+            const f = top(s);
+            if (s.screen !== 'LIST' || !f || !isIndex(ev.row) || ev.row >= f.items.length || !someOf(ev.items, ROW_MENU_ITEMS)) return s;
+            return assign(s, { rowMenu: { key: f.key, row: ev.row, top: f.top, items: ev.items.slice(), sel: 0 } });
+        }
+        case 'caption-menu': {
+            const f = top(s);
+            if (captionButtons(s).indexOf(ev.btn) < 0 || !someOf(ev.items, CAPTION_MENUS[ev.btn])) return s;
+            return assign(s, { rowMenu: { key: f.key, btn: ev.btn, top: f.top, items: ev.items.slice(), sel: isIndex(ev.sel) && ev.sel < ev.items.length ? ev.sel : 0 },
+                focus: assign(s.focus, { area: 'caption', cap: ev.btn }) });
         }
         case 'row-menu-cursor': {
             const m = s.rowMenu;
@@ -688,11 +707,12 @@ function canShuffle(s) {
     const f = top(s);
     return !!(s.screen === 'LIST' && f && f.kind === 'tracks' && f.items.some((t, i) => isObj(t) && playable(s, f, i)));
 }
-/** the buttons in the caption of the list shown, left to right (captionbar.js; search's results have no caption): */
+/** the buttons in the caption of the list shown, left to right (captionbar.js; search's results have no caption):
+ *  'more' on an artist's tracks, 'shuffle' on any track list with something to play */
 function captionButtons(s) {
     const f = top(s);
     if (s.screen !== 'LIST' || !f || f.kind === 'search') return [];
-    return canShuffle(s) ? ['shuffle'] : [];
+    return (f.source.cmd === 'artist' ? ['more'] : []).concat(canShuffle(s) ? ['shuffle'] : []);
 }
 /** the caption's button the controller is on (the last one, unless it was turned to another), or null */
 function captionOn(s) { const b = captionButtons(s); return b.length ? (b.indexOf(s.focus.cap) >= 0 ? s.focus.cap : b[b.length - 1]) : null; }
@@ -718,4 +738,4 @@ function area(s) {
 }
 
 module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
+    area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, CAPTION_MENUS: CAPTION_MENUS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

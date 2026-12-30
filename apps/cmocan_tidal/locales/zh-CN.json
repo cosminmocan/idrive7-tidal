@@ -135,6 +135,8 @@
     "The connection to the service was lost": "与服务的连接已断开",
     "The service sent something unexpected": "服务返回了意外的内容",
     "No radio for this track": "这首歌没有电台",
+    "No radio for this artist": "该艺人没有电台",
+    "More": "更多",
     "Can't change favourites": "无法更改收藏",
     "Skipped {0} track that could not be played|Skipped {0} tracks that could not be played": "已跳过 {0} 首无法播放的歌曲",
     "Skipped: {0} ({1})": "已跳过：{0}（{1}）",

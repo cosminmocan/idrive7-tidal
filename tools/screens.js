@@ -118,6 +118,9 @@ function found(text, at, kind, items, total) {
 }
 const knob = (n) => { const out = []; for (let i = 0; i < n; i++) out.push({ type: 'cursor', sel: i + 1, top: Math.max(0, i + 1 - 5) }); return out; };
 const played = (items, title) => ({ type: 'played', queue: { key: listKey(title), title: title || 'Favourite tracks', tracks: items } });
+/** an artist's tracks, as Go to artist opens them */
+const artistTracks = [status(), { type: 'open-list', key: 'artist:8847', title: 'Daft Punk', kind: 'tracks', source: { cmd: 'artist', params: { artistId: 8847 } } },
+    { type: 'list-loaded', key: 'artist:8847', offset: 0, total: 40, items: [0, 5, 6, 7].map((i) => TRACKS[i]) }];
 const login = [status({ login: 'logged-out' }), { type: 'login-requested' }, { type: 'login-started', url: 'https://link.tidal.com/ABCDE', userCode: 'ABCDE', expiresIn: 300, now: NOW - 60000 },
     status({ login: 'login-pending', loginPending: { url: 'https://link.tidal.com/ABCDE', userCode: 'ABCDE', expiresAt: NOW + 240000 } })];
 
@@ -155,6 +158,9 @@ function cases() {
         ['list-tracks-row-menu', list('tracks', TRACKS, { total: 120 }).concat([status({ player: player('playing') }), played(TRACKS)], knob(2),
             [{ type: 'row-menu', row: 2, items: ['next', 'last', 'radio', 'album', 'artist', 'favorite'] }]), { thumb: true }],
         ['list-albums-row-menu', list('albums', ALBUMS, { title: 'Favourite albums', of: 'albums' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'artist', 'favorite'] }, { type: 'row-menu-cursor', sel: 1 }]), { thumb: true }],
+        // contract 7: an artist's tracks, More beside Shuffle and its menu; an artist's row menu
+        ['list-artist-more', artistTracks.concat([{ type: 'caption-menu', btn: 'more', items: M.CAPTION_MENUS.more }]), { thumb: true }],
+        ['list-artists-row-menu', list('artists', ARTISTS, { title: 'Favourite artists', of: 'artists' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'radio', 'favorite'] }]), { thumb: true }],
         ['list-artists', list('artists', ARTISTS, { title: 'Favourite artists', of: 'artists' }).concat(knob(1)), { thumb: true }],
         ['list-albums', list('albums', ALBUMS, { title: 'Favourite albums' }).concat(knob(1)), { thumb: true }],
         ['list-playlists', list('playlists', PLAYLISTS, { title: 'Playlists', cmd: 'playlists' }).concat(knob(1)), {}],

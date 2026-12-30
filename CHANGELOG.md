@@ -6,6 +6,14 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+### What's new
+
+- An artist's radio: in an artist's menu, and under the new More button over an artist's tracks.
+
+### Bug fixes
+
+- A list that answers late, or fails after you went on, no longer replaces the screen you are on.
+
 ## App 0.1.5, service 0.1.6 (2026-12-29)
 
 ### What's new

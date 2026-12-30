@@ -92,7 +92,7 @@ function contract5(svc, r, ok) {
             return ok({ queueLength: q.items.length });
         }
         case 'radio':
-            svc.queue = { items: [itemOf(r.trackId, 'track')].concat(RADIO.filter((t) => t.id !== r.trackId)), index: 0 };
+            svc.queue = { items: (r.trackId ? [itemOf(r.trackId, 'track')] : []).concat(RADIO.filter((t) => t.id !== r.trackId)), index: 0 };
             playAt(svc, 0);
             return ok({ queueLength: svc.queue.items.length });
         case 'favorite': {

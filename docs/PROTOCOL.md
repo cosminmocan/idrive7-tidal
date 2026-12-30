@@ -42,7 +42,7 @@ at all gets `{"id": null, "ok": false, "error": "bad-request"}`.
 | `not-logged-in` | no session | the login screen |
 | `login-expired` | TIDAL refused the saved login; the session was removed | the login screen, "Please log in again" |
 | `not-found` | the album, playlist, mix or track does not exist | "Not found" |
-| `not-available` | the track cannot be streamed in any allowed quality; for `favorite` and `radio` (contract 5): TIDAL refuses it for this item or this login | the track greyed out; skipped when playing. `favorite`: "Cannot change favourites"; `radio`: "No radio for this track" |
+| `not-available` | the track cannot be streamed in any allowed quality; for `favorite` and `radio` (contract 5): TIDAL refuses it for this item or this login | the track greyed out; skipped when playing. `favorite`: "Cannot change favourites"; `radio`: "No radio for this track" (artist) |
 | `rate-limited` | TIDAL asked us to wait; `retryAfter` says how long | "Busy, try again shortly" |
 | `tidal-error` | any other TIDAL failure | "TIDAL error" |
 | `bad-request` | the request does not follow this contract | nothing (a bug: logged) |
@@ -665,6 +665,26 @@ in the made order too. The answer, the empty queue, the full one and an unknown 
 
 ```json answer playLast
 {"id": 56, "ok": false, "error": "bad-request", "message": "the queue is full (1000)"}
+```
+
+### Contract 7 (2026-12-30): more to browse
+
+Additive. A service from before answers a command or a value it does not know with `bad-request`; the app then says that
+the service needs an update.
+
+#### `radio`, contract 7
+
+`artistId` in place of `trackId` (one of the two, not both): the artist's radio (`artists/<id>/radio`, up to 100 tracks;
+when that fails or is empty, the artist's own mix, `artists/<id>/mix`, read as `mix`). It is the new queue as TIDAL orders
+it, without the tracks that cannot be streamed; when its first track is the one on, that one plays on. `not-available`:
+TIDAL has no radio for this artist (the queue is left as it was).
+
+```json request
+{"id": 57, "cmd": "radio", "artistId": 8847}
+```
+
+```json answer radio
+{"id": 57, "ok": true, "queueLength": 100}
 ```
 
 #### `exit`

@@ -135,6 +135,8 @@
     "The connection to the service was lost": "Se perdió la conexión con el servicio",
     "The service sent something unexpected": "El servicio envió algo inesperado",
     "No radio for this track": "No hay radio para esta canción",
+    "No radio for this artist": "No hay radio para este artista",
+    "More": "Más",
     "Can't change favourites": "No se pueden cambiar los favoritos",
     "Skipped {0} track that could not be played|Skipped {0} tracks that could not be played": "{0} canción omitida, no se puede reproducir|{0} canciones omitidas, no se pueden reproducir",
     "Skipped: {0} ({1})": "Omitida: {0} ({1})",

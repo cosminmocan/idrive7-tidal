@@ -97,7 +97,8 @@ const PARAMS = {
     prefs: (r) => (r.quality === undefined || QUALITIES.indexOf(r.quality) >= 0) && (r.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(r.videoHeight) >= 0) &&
         (r.normalize === undefined || typeof r.normalize === 'boolean'),
     mode: (r) => (r.shuffle === undefined || typeof r.shuffle === 'boolean') && (r.repeat === undefined || REPEATS.indexOf(r.repeat) >= 0),
-    radio: (r) => isInt(r.trackId) && r.trackId >= 1,
+    // a track's, or (contract 7) an artist's: one of the two
+    radio: (r) => (r.artistId === undefined ? isInt(r.trackId) && r.trackId >= 1 : r.trackId === undefined && isInt(r.artistId) && r.artistId >= 1),
     seek: (r) => typeof r.position === 'number' && isFinite(r.position) && r.position >= 0,
     log: (r) => r.lines === undefined || (isInt(r.lines) && r.lines >= 1 && r.lines <= 200),
     // contract 5 (F3): the queue
@@ -403,8 +404,8 @@ function createService(opts) {
         next: () => { pb.next(); return {}; },
         prev: () => { pb.prev(); return {}; },
         stop: () => { pb.stop(); return {}; },
-        // contract 5 (F6): TIDAL's track radio as the queue (radio.js)
-        radio: (r) => { needLogin(); return startRadio({ tidal: tidal, pb: pb, remember: remember, log: log }, r.trackId); },
+        // contract 5 (F6), 7: TIDAL's radio of a track or an artist as the queue (radio.js)
+        radio: (r) => { needLogin(); return startRadio({ tidal: tidal, pb: pb, remember: remember, log: log }, r); },
         // with nothing playing (idle, stopped, an error) there is nothing to move: bad-request
         seek: (r) => { if (!pb.seek(r.position)) throw codeError('bad-request'); return {}; },
         // a new videoHeight applies from the next video, normalize (even volume) from the next track; quality is HIGH

@@ -195,26 +195,27 @@ function createApp(ctx, kit) {
     /* ---------- requests ---------- */
     const ask = (cmd, params, ms) => client.request(cmd, params || {}, ms ? { timeoutMs: ms } : undefined);
     /** own: the act that sent it handles its answer's errors itself (an act's `then`) */
-    function command(cmd, params, own) {
-        return ask(cmd, params).then((a) => {
+    function command(cmd, params, own, ms) {
+        return ask(cmd, params, ms).then((a) => {
             if (!a.ok && !own) dispatch({ type: 'error', code: a.error, cmd: cmd, trackId: params && params.tracks ? params.tracks[params.index] : undefined });
             setTimeout(poll, 300);
             return a;
         });
     }
     /**
-     * A track's radio (F6, contract 5): the service makes it the queue and plays it; then the radio is the list now
+     * A track's radio (F6, contract 5) or an artist's (contract 7): the service makes it the queue and plays it; then the radio is the list now
      * playing shows (its caption "Radio: <title>", its next track): its items from `queue` (the first 100), or only
      * the track itself from a service without `queue`. No radio: the model's message, the queue as it was.
      */
     function radio(a) {
-        if (typeof a.trackId !== 'number') return;
+        const artist = typeof a.artistId === 'number', id = artist ? a.artistId : a.trackId;
+        if (typeof id !== 'number') return;
         audio.userPlay();
-        command('radio', { trackId: a.trackId }).then((r) => {
-            if (!r.ok) return undefined;
+        command('radio', artist ? { artistId: id } : { trackId: id }, true, SLOW_MS).then((r) => {
+            if (!r.ok) { dispatch({ type: 'error', code: r.error, cmd: 'radio', artistId: artist ? id : undefined }); return undefined; }
             return ask('queue', { offset: 0, limit: 100 }).then((q) => {
                 const items = q.ok && Array.isArray(q.items) && !(q.offset > 0) ? q.items : (a.track ? [a.track] : []);
-                dispatch({ type: 'played', queue: { key: 'radio:' + a.trackId, title: I.t('Radio: {0}', a.title || I.t('Track {0}', a.trackId)), tracks: items } });
+                dispatch({ type: 'played', queue: { key: 'radio:' + (artist ? 'artist:' : '') + id, title: I.t('Radio: {0}', a.title || (artist ? I.t('Artist') : I.t('Track {0}', id))), tracks: items } });
             });
         });
     }
