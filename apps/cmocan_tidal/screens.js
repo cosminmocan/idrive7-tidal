@@ -150,6 +150,9 @@ const ICON = {
         ICON.repeat(cv, x, y, s, c);
         cv.text('1', x, y + s * 0.17, s * 0.48, c, { literal: true, font: 'bold', align: 'center' });
     },
+    /** sorted: lines getting shorter */
+    sort(cv, x, y, s, c) { [[-0.3, 0.44], [0, 0.18], [0.3, -0.08]].forEach((l) => cv.line(x - s * 0.44, y + s * l[0], x + s * l[1], y + s * l[0], 2.8, c)); },
+    check(cv, x, y, s, c) { cv.stroke([[x - s * 0.36, y + s * 0.02], [x - s * 0.1, y + s * 0.28], [x + s * 0.4, y - s * 0.28]], 3, c); },
     more(cv, x, y, s, c) { [-0.32, 0, 0.32].forEach((d) => cv.circle(x + s * d, y, 2.8, c)); },
     radio(cv, x, y, s, c) {
         cv.circle(x, y, s * 0.1, c);

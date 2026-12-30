@@ -164,10 +164,20 @@ function createApp(ctx, kit) {
     }
 
     /* ---------- the model ---------- */
+    // how the favourites lists are sorted (sort.js), kept over a restart
+    const sortFile = ctx.dataDir ? path.join(ctx.dataDir, 'sort.json') : null;
+    if (sortFile) {
+        try { s = M.reduce(s, { type: 'sort-known', orders: JSON.parse(fs.readFileSync(sortFile, 'utf8')) }); } catch (e) { /* none yet, or broken: TIDAL's own order */ }
+    }
+    function saveSort() {
+        if (!sortFile) return;
+        try { fs.writeFileSync(sortFile, JSON.stringify(s.sort)); } catch (e) { log.warn('sort: not kept: ' + e.message); }
+    }
     function dispatch(ev) {
         const before = s;
         s = M.reduce(s, ev);
         if (s === before) return;
+        if (s.sort !== before.sort && ev.type === 'sort') saveSort();
         if (s.message && s.message !== before.message) toastUntil = now() + TOAST_MS;
         barWords();
         if (kf) kf.sync();

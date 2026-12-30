@@ -39,8 +39,9 @@ test('the screens are the seven named ones; the model starts on NO_SERVICE, conn
     assert.strictEqual(s.starting, true);
 });
 
-test('model.js requires i18n.js only (no kit, no SDK) and does not change the state or event it is given', () => {
-    assert.deepStrictEqual(SRC.match(/require\s*\([^)]*\)/g), ["require('./i18n')"], 'what model.js requires');
+test('model.js requires i18n.js and sort.js only (no kit, no SDK; sort.js nothing) and does not change the state or event it is given', () => {
+    assert.deepStrictEqual(SRC.match(/require\s*\([^)]*\)/g), ["require('./i18n')", "require('./sort')"], 'what model.js requires');
+    assert.ok(!/require\s*\(/.test(fs.readFileSync(path.join(__dirname, '..', 'apps', 'cmocan_tidal', 'sort.js'), 'utf8')), 'sort.js');
     go(M.initial(), LOGGED_IN, { type: 'open-list', key: 'k', title: 'T', kind: 'tracks', source: { cmd: 'mixes' } }, { type: 'back' });
 });
 

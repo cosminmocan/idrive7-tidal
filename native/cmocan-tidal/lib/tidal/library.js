@@ -24,6 +24,10 @@ const MAX_LIMIT = 100;
 const PLAYLISTS_PAGE = 50; // tidalapi: playlistsAndFavoritePlaylists "is limited to 50 by TIDAL"
 const UUID = /^[0-9A-Za-z-]{1,64}$/;
 const MIX_ID = /^[0-9A-Za-z_-]{1,64}$/;
+// tidalapi types.py ItemOrder, AlbumOrder, ArtistOrder, VideoOrder: how favourites can be sorted; dates newest first, the rest A to Z
+// (short to long)
+const ORDERS = { tracks: ['DATE', 'NAME', 'ARTIST', 'ALBUM', 'LENGTH'], albums: ['DATE', 'NAME', 'ARTIST', 'RELEASE_DATE'], artists: ['DATE', 'NAME'], videos: ['DATE', 'NAME', 'ARTIST'] };
+const NEWEST_FIRST = ['DATE', 'RELEASE_DATE'];
 const RESOURCE_IMAGE = /resources\.tidal\.com\/images\/([0-9a-f]{8})\/([0-9a-f]{4})\/([0-9a-f]{4})\/([0-9a-f]{4})\/([0-9a-f]{12})\//i;
 
 /* ---------- mapping ---------- */
@@ -187,11 +191,13 @@ function createLibrary(ctx, api, o) {
     const needLogin = () => (ctx.session ? null : Promise.reject(E.tidalError('not-logged-in', 'not logged in')));
 
     const FAVORITES = { tracks: track, albums: album, artists: artist, videos: video };
-    function favorites(kind, offset, limit) {
+    function favorites(kind, offset, limit, order) {
         if (!FAVORITES.hasOwnProperty(kind)) return bad('kind must be tracks, albums, artists or videos');
+        const by = order === undefined ? 'DATE' : order;
+        if (ORDERS[kind].indexOf(by) < 0) return bad('order must be one of ' + ORDERS[kind].join(', '));
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
-        return needLogin() || paged(me() + 'favorites/' + kind, { order: 'DATE', orderDirection: 'DESC' }, pg, unwrap('item'), FAVORITES[kind]);
+        return needLogin() || paged(me() + 'favorites/' + kind, { order: by, orderDirection: NEWEST_FIRST.indexOf(by) >= 0 ? 'DESC' : 'ASC' }, pg, unwrap('item'), FAVORITES[kind]);
     }
 
     function playlists(offset, limit) {
@@ -293,4 +299,4 @@ function createLibrary(ctx, api, o) {
         video: oneVideo, search: search, artist: artistTracks };
 }
 
-module.exports = { createLibrary: createLibrary, mapTrack: track, mapVideo: video, mapMedia: media, mapAlbum: album, mapPlaylist: playlist, mapMix: mix, mapArtist: artist };
+module.exports = { createLibrary: createLibrary, ORDERS: ORDERS, mapTrack: track, mapVideo: video, mapMedia: media, mapAlbum: album, mapPlaylist: playlist, mapMix: mix, mapArtist: artist };

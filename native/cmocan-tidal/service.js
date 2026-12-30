@@ -64,6 +64,7 @@ const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', '
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
 const KINDS = ['track', 'video'];
 const FAVORITE_KINDS = ['tracks', 'albums', 'artists', 'videos'];
+const FAVORITE_ORDERS = require('./lib/tidal/library').ORDERS;   // contract 7
 const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const { REPEATS } = require('./playback');
@@ -82,7 +83,7 @@ function paging(r) {
 /** an item for the queue (playNext, playLast) */
 function queueItem(r) { return isInt(r.itemId) && r.itemId >= 1 && (r.kind === undefined || KINDS.indexOf(r.kind) >= 0); }
 const PARAMS = {
-    favorites: (r) => FAVORITE_KINDS.indexOf(r.kind) >= 0 && paging(r),
+    favorites: (r) => FAVORITE_KINDS.indexOf(r.kind) >= 0 && (r.order === undefined || FAVORITE_ORDERS[r.kind].indexOf(r.order) >= 0) && paging(r),
     playlists: paging,
     playlist: (r) => typeof r.uuid === 'string' && ID_TEXT.test(r.uuid) && paging(r),
     album: (r) => isInt(r.albumId) && r.albumId >= 1 && paging(r),
@@ -312,7 +313,7 @@ function createService(opts) {
     /* ---------- the commands ---------- */
     function needLogin() { if (!tidal.loggedIn()) throw codeError('not-logged-in'); }
     const lists = {
-        favorites: (r) => tidal.favorites(r.kind, r.offset || 0, r.limit || 50),
+        favorites: (r) => tidal.favorites(r.kind, r.offset || 0, r.limit || 50, r.order),
         playlists: (r) => tidal.playlists(r.offset || 0, r.limit || 50),
         playlist: (r) => tidal.playlist(r.uuid, r.offset || 0, r.limit || 50),
         album: (r) => tidal.album(r.albumId, r.offset || 0, r.limit || 50),
@@ -321,13 +322,15 @@ function createService(opts) {
         search: (r) => tidal.search(r.query, r.offset || 0, r.limit || 50, r.kind || 'tracks'),
         artist: (r) => tidal.artist(r.artistId, r.offset || 0, r.limit || 50),
     };
+    // what a list is asked with, besides its command and kind: each is part of the cache's key (cmd and kind first: forgetLists)
+    const LIST_PARAMS = ['uuid', 'albumId', 'mixId', 'artistId', 'query', 'order'];
     /**
      * A list: from the cache inside cacheMs; else from TIDAL (one request for calls at once). With no lease, or TIDAL
      * unreachable, the last one fetched comes back marked stale; with none, offline.
      */
     function list(r) {
         needLogin();
-        const key = JSON.stringify([r.cmd, r.kind, r.uuid, r.albumId, r.mixId, r.artistId, r.query, r.offset || 0, r.limit || 50]);
+        const key = JSON.stringify([r.cmd, r.kind].concat(LIST_PARAMS.map((k) => r[k]), [r.offset || 0, r.limit || 50]));
         const kept = cache.get(key);
         const stale = () => {
             if (kept && kept.value) return Object.assign({ stale: true }, kept.value);

@@ -687,6 +687,16 @@ TIDAL has no radio for this artist (the queue is left as it was).
 {"id": 57, "ok": true, "queueLength": 100}
 ```
 
+#### `favorites`, contract 7
+
+`order`, optional, sorts the list: `tracks` by `DATE`, `NAME`, `ARTIST`, `ALBUM` or `LENGTH`; `albums` by `DATE`, `NAME`,
+`ARTIST` or `RELEASE_DATE`; `artists` by `DATE` or `NAME`; `videos` by `DATE`, `NAME` or `ARTIST`. `DATE` (when it was added;
+the default) and `RELEASE_DATE` give the newest first, the others go up. TIDAL sorts, so pages follow each other in any order.
+
+```json request
+{"id": 58, "cmd": "favorites", "kind": "albums", "order": "RELEASE_DATE", "offset": 0, "limit": 50}
+```
+
 #### `exit`
 
 Ends the service (playback stops). It starts again with the app's next connection.

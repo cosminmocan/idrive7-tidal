@@ -160,6 +160,9 @@ function cases() {
         ['list-albums-row-menu', list('albums', ALBUMS, { title: 'Favourite albums', of: 'albums' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'artist', 'favorite'] }, { type: 'row-menu-cursor', sel: 1 }]), { thumb: true }],
         // contract 7: an artist's tracks, More beside Shuffle and its menu; an artist's row menu
         ['list-artist-more', artistTracks.concat([{ type: 'caption-menu', btn: 'more', items: M.CAPTION_MENUS.more }]), { thumb: true }],
+        // the favourites' Sort: its menu, the order in use marked; albums by release date (the longest words), the controller on it
+        ['list-tracks-sort-menu', list('tracks', TRACKS, { total: 120 }).concat([{ type: 'caption-menu', btn: 'sort', items: ['DATE', 'NAME', 'ARTIST', 'ALBUM', 'LENGTH'], sel: 0 }, { type: 'row-menu-cursor', sel: 1 }]), { thumb: true }],
+        ['list-albums-sorted', [status(), { type: 'sort-known', orders: { albums: 'RELEASE_DATE' } }].concat(list('albums', ALBUMS, { title: 'Favourite albums', of: 'albums' }).slice(1), [{ type: 'focus', area: 'caption', cap: 'sort' }]), { thumb: true }],
         ['list-artists-row-menu', list('artists', ARTISTS, { title: 'Favourite artists', of: 'artists' }).concat([{ type: 'row-menu', row: 0, items: ['play', 'shuffle', 'radio', 'favorite'] }]), { thumb: true }],
         ['list-artists', list('artists', ARTISTS, { title: 'Favourite artists', of: 'artists' }).concat(knob(1)), { thumb: true }],
         ['list-albums', list('albums', ALBUMS, { title: 'Favourite albums' }).concat(knob(1)), { thumb: true }],

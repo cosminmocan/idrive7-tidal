@@ -7,10 +7,13 @@
  *     buttons and stops at the ends; up: the tabs, down: the rows
  *   - More opens a menu under its button: the knob along its items, press chooses; push left, BACK or a tap beside it only
  *     close it, the list stays; it works by touch and where the list has nothing to show
+ *   - the four favourites lists have Sort: "Sort: <how>", its menu marks the one it has; another one loads the list again; each
+ *     list keeps its own choice over a restart of the app
  *   - the controller's highlight and the kit's focus are always on the same place; targets of two buttons do not overlap
  * Node 8.9.4 syntax.
  */
 const assert = require('assert');
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { test, run } = require('./lib/t');
@@ -96,6 +99,50 @@ test('model: a caption menu the list has not, or with items it does not know, is
     assert.deepStrictEqual(Object.keys(CB.MENUS).map((b) => [b, Object.keys(CB.MENUS[b])]), Object.keys(M.CAPTION_MENUS).map((b) => [b, M.CAPTION_MENUS[b]]), 'every item has its words');
 });
 
+/* ---------- sort ---------- */
+const FAV = (kind) => ({ type: 'open-list', key: 'fav-' + kind, title: 'Favourite ' + kind, kind: kind === 'videos' ? 'tracks' : kind, source: { cmd: 'favorites', params: { kind: kind } } });
+const favs = (n) => evs(M.initial(), START.concat([FAV('tracks'), { type: 'list-loaded', key: 'fav-tracks', offset: 0, total: n, items: rows(n) }, { type: 'cursor', sel: 7, top: 2 }]));
+const paramsOf = (s) => M.top(s).source.params;
+
+test('sort: the button says how it is; its menu starts on that and marks it; another one loads the list again from its first row', () => {
+    let s = step(step(favs(20), { tilt: 'N' }), { knob: -1 });
+    assert.strictEqual(at(s), 'cap:sort');
+    assert.ok(drawn(s).cv.has('Sort: Date added'));
+    s = step(s, { press: true });
+    assert.deepStrictEqual([at(s), s.rowMenu.items], ['menu:0', ['DATE', 'NAME', 'ARTIST', 'ALBUM', 'LENGTH']]);
+    s = step(step(s, { knob: 2 }), { press: true });
+    const f = M.top(s);
+    assert.deepStrictEqual([f.key, paramsOf(s), f.items, f.loading, f.sel, f.top, s.rowMenu, PG.area(s)], ['fav-tracks', { kind: 'tracks', order: 'ARTIST' }, [], true, 0, 0, null, 'page']);
+    assert.ok(drawn(s).cv.has('Sort: Artist'));
+    // the rows of the order before, late: not these
+    assert.strictEqual(M.reduce(s, { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks' }, offset: 0, total: 20, items: rows(20) }), s);
+    s = M.reduce(s, { type: 'list-loaded', key: 'fav-tracks', params: { kind: 'tracks', order: 'ARTIST' }, offset: 0, total: 20, items: rows(20) });
+    s = step(step(step(s, { tilt: 'N' }), { knob: -1 }), { press: true });
+    assert.strictEqual(at(s), 'menu:2', 'the one it has');
+    const same = step(s, { press: true });
+    assert.deepStrictEqual([M.top(same).items.length, same.rowMenu], [20, null], 'the same again: nothing loads');
+});
+
+test('sort: each favourites list has its own orders and keeps its own choice; other lists have no such button', () => {
+    let s = M.reduce(favs(3), { type: 'sort', order: 'LENGTH' });
+    s = evs(s, [{ type: 'back' }, FAV('albums')]);
+    assert.deepStrictEqual([paramsOf(s), CB.press(s, 'sort')[0].items], [{ kind: 'albums' }, ['DATE', 'NAME', 'ARTIST', 'RELEASE_DATE']]);
+    assert.strictEqual(M.reduce(s, { type: 'sort', order: 'LENGTH' }), s, 'albums have no length');
+    s = evs(s, [{ type: 'back' }, FAV('tracks')]);
+    assert.deepStrictEqual(paramsOf(s), { kind: 'tracks', order: 'LENGTH' }, 'opened again: as chosen');
+    s = M.reduce(s, { type: 'sort', order: 'DATE' });
+    assert.deepStrictEqual(paramsOf(s), { kind: 'tracks' }, 'TIDAL\'s own order goes without');
+    assert.deepStrictEqual([M.captionButtons(artist(3)), M.captionButtons(evs(s, [FAV('artists')]))], [['more', 'shuffle'], ['sort']]);
+    assert.strictEqual(M.reduce(artist(3), { type: 'sort', order: 'NAME' }).stack[0].loading, false);
+});
+
+test('sort: an order TIDAL refuses: the list as TIDAL has it and a note, not an error page', () => {
+    let s = M.reduce(favs(3), { type: 'sort', order: 'ALBUM' });
+    s = M.reduce(s, { type: 'list-failed', key: 'fav-tracks', params: { kind: 'tracks', order: 'ALBUM' }, code: 'tidal-error' });
+    assert.deepStrictEqual([s.screen, s.message, paramsOf(s), M.top(s).loading], ['LIST', 'TIDAL could not sort this list', { kind: 'tracks' }, true]);
+    assert.strictEqual(M.reduce(s, { type: 'list-failed', key: 'fav-tracks', params: { kind: 'tracks' }, code: 'tidal-error' }).screen, 'ERROR', 'then as any list');
+});
+
 /* ---------- the artist's radio ---------- */
 test('model: an artist\'s radio that is not there, or fails late, is a message on whatever screen is on', () => {
     const s = evs(artist(3), [{ type: 'open-library' }]), err = (code) => M.reduce(s, { type: 'error', code: code, cmd: 'radio', artistId: 8847 });
@@ -110,11 +157,11 @@ async function waitFor(fn, ms, what) {
     while (Date.now() < end) { if (fn()) return; await sleep(20); }
     throw new Error('waited in vain for ' + what);
 }
-async function start() {
+async function start(files) {
     const { kitApp } = require('./lib/kit_display');
     const sock = path.join(os.tmpdir(), 'cmocan-cap-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.sock');
     const svc = await createFakeService({ socketPath: sock, state: { login: 'logged-in' } });
-    const h = await kitApp({ socketPath: sock, kit: { pollMs: 100 } });
+    const h = await kitApp({ socketPath: sock, files: files, kit: { pollMs: 100 } });
     h.svc = svc; h.s = () => h.app.state(); h.sent = (cmd) => svc.requests.filter((r) => r.cmd === cmd);
     h.done = async () => { h.close(); await svc.close(); };
     await waitFor(() => h.s().screen === 'LIBRARY', 3000, 'the library');
@@ -135,6 +182,22 @@ test('app: More, Radio with the controller: radio {artistId}; now playing\'s lis
         assert.deepStrictEqual(h.sent('radio').map((r) => [r.artistId, r.trackId, P.validateRequest(r)]), [[8847, undefined, []]]);
         assert.deepStrictEqual([h.s().screen, h.s().rowMenu], ['LIST', null]);
     } finally { await h.done(); }
+});
+
+test('app: the order chosen is asked for, kept in the app\'s data folder and taken from there at the next start; a broken file is no harm', async () => {
+    const h = await start({ 'sort.json': '{"tracks":"NAME","albums":"LENGTH","x":1}' });
+    try {
+        const asked = () => h.sent('favorites').map((r) => [r.kind, r.order]);
+        h.app.act(FAV('tracks'));
+        await waitFor(() => asked().length === 1 && M.top(h.s()).items.length, 3000, 'the list');
+        await h.frame();
+        [{ tilt: 'N' }, { knob: -1 }, { press: true }, { knob: 1 }, { press: true }].forEach((e) => h.ccu(e));
+        await waitFor(() => asked().length === 2, 3000, 'the list again');
+        assert.deepStrictEqual(asked(), [['tracks', 'NAME'], ['tracks', 'ARTIST']]);
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(h.ctx.dataDir, 'sort.json'), 'utf8')), { tracks: 'ARTIST' });
+    } finally { await h.done(); }
+    const b = await start({ 'sort.json': '{"tr' });
+    try { b.app.act(FAV('tracks')); await waitFor(() => b.sent('favorites').length === 1, 3000, 'the list'); assert.strictEqual(b.sent('favorites')[0].order, undefined); } finally { await b.done(); }
 });
 
 run();
