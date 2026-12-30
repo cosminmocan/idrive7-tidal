@@ -148,7 +148,15 @@ function initial() {
         queue: null,
         sort: {},
         errorCode: null,
+        account: 0,
     };
+}
+/** what belongs to the account that was logged in goes (the sort order is the driver's); account: another number, so that
+ *  tidal.js drops the answers still on their way */
+function forgetAccount(s) {
+    const o = initial(), n = assign(s, { account: s.account + 1, back: null });
+    ['stack', 'library', 'search', 'unavailable', 'npView', 'npQueue', 'rowMenu', 'favPending', 'favKnown', 'queue', 'offlineBrowse'].forEach((k) => { n[k] = o[k]; });
+    return n;
 }
 
 /* ---------- small helpers ---------- */
@@ -285,6 +293,7 @@ function onStatus(s, ev) {
     if (!isObj(raw)) return s;
     if (isNum(ev.id) && ev.id < s.statusId) return s;           // a late answer to an older request
     const was = s.service.login;
+    if (was === 'logged-in' && LOGINS.indexOf(raw.login) >= 0 && raw.login !== was) s = forgetAccount(s);
     const service = {
         login: LOGINS.indexOf(raw.login) >= 0 ? raw.login : s.service.login,
         online: typeof raw.online === 'boolean' ? raw.online : s.service.online,
@@ -340,7 +349,7 @@ function onError(s, code, extra) {
         u[extra.trackId] = true;
         n = assign(n, { unavailable: u });
     }
-    if (code === 'login-expired' || code === 'not-logged-in') n = assign(n, { login: null });
+    if (code === 'login-expired' || code === 'not-logged-in') n = assign(forgetAccount(n), { login: null });
     if (code === 'no-service') n = assign(n, { starting: false });
     if (!e.screen) return assign(n, { message: e.message });
     if (e.screen === 'ERROR') return assign(n, { screen: 'ERROR', message: e.message, errorCode: code, back: s.screen === 'ERROR' ? s.back : s.screen });

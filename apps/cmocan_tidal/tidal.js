@@ -178,6 +178,8 @@ function createApp(ctx, kit) {
         s = M.reduce(s, ev);
         if (s === before) return;
         if (s.sort !== before.sort) saveSort();
+        // the login ended: nothing it asked for is waited for, no list of its is played any more
+        if (s.account !== before.account) { Object.keys(loading).forEach((k) => { delete loading[k]; }); gathering++; }
         if (s.message && s.message !== before.message) toastUntil = now() + TOAST_MS;
         barWords();
         if (kf) kf.sync();
@@ -203,7 +205,13 @@ function createApp(ctx, kit) {
     }
 
     /* ---------- requests ---------- */
-    const ask = (cmd, params, ms) => client.request(cmd, params || {}, ms ? { timeoutMs: ms } : undefined);
+    // what is no account's: answered whoever is logged in
+    const ANYONES = ['status', 'login-start', 'login-cancel', 'log', 'prefs', 'cover', 'lyrics'];
+    /** a request; its answer never comes when the login it was asked for has ended meanwhile (model.js forgetAccount) */
+    const ask = (cmd, params, ms) => {
+        const who = s.account;
+        return client.request(cmd, params || {}, ms ? { timeoutMs: ms } : undefined).then((a) => (who === s.account || ANYONES.indexOf(cmd) >= 0 ? a : new Promise(() => {})));
+    };
     /** own: the act that sent it handles its answer's errors itself (an act's `then`) */
     function command(cmd, params, own, ms) {
         return ask(cmd, params, ms).then((a) => {
