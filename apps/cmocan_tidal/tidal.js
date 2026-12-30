@@ -296,7 +296,7 @@ function createApp(ctx, kit) {
         loading[token] = true;
         ask(f.source.cmd, params, SLOW_MS).then((a) => {
             delete loading[token];
-            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, params: f.source.params, offset: offset, total: a.total, items: a.items, stale: a.stale === true, order: a.order });
+            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, params: f.source.params, offset: offset, total: a.total, items: a.items, stale: a.stale === true, order: a.order, kind: a.kind });
             else if (!a.ok) dispatch({ type: 'list-failed', key: f.key, params: f.source.params, code: a.error });
             else dispatch({ type: 'list-failed', key: f.key, params: f.source.params, code: 'bad-answer' });
         });

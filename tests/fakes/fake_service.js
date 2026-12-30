@@ -117,6 +117,19 @@ function contract5(svc, r, ok) {
     }
 }
 
+/** contract 7: moods and genres: two pages of links, a page of two sections, their lists */
+const PAGES = {
+    '': ['pages', [{ page: 'aaaaaaaa', title: 'Moods' }, { page: 'bbbbbbbb', title: 'Genres' }]],
+    aaaaaaaa: ['pages', [{ page: 'aaaaaaaa-11111111', title: 'Party' }, { page: 'aaaaaaaa-22222222', title: 'Relax' }]],
+    bbbbbbbb: ['pages', []],
+    'aaaaaaaa-11111111': ['pages', [{ page: 'aaaaaaaa-11111111-33333333', title: 'Party Playlists', of: 'playlists' }, { page: 'aaaaaaaa-11111111-44444444', title: 'Party Tracks', of: 'tracks' }]],
+    'aaaaaaaa-22222222': ['playlists', [SAVED]], 'aaaaaaaa-11111111-33333333': ['playlists', [SAVED]], 'aaaaaaaa-11111111-44444444': ['tracks', [TRACK].concat(RADIO)],
+};
+function browse(r, ok) {
+    const p = PAGES[r.page || ''];
+    return p ? ok({ kind: p[0], total: p[1].length, items: p[1] }) : { id: r.id, ok: false, error: 'not-found', message: 'no such page' };
+}
+
 function cannedAnswer(svc, r) {
     const ok = (fields) => Object.assign({ id: r.id, ok: true }, fields || {});
     const items = (list) => ok({ total: list.length, items: list });
@@ -142,6 +155,7 @@ function cannedAnswer(svc, r) {
         case 'playlist': case 'album': case 'mix': case 'artist': return items([TRACK]);
         case 'artistAlbums': return items([ALBUM]);
         case 'artistVideos': return items([VIDEO]);
+        case 'browse': return browse(r, ok);
         case 'similar': return items([r.kind === 'artist' ? ARTIST : ALBUM]);
         case 'cover': return ok({ mime: 'image/jpeg', data: COVER });
         case 'seek':

@@ -35,6 +35,7 @@ const createCovers = require('./tidal/covers').createCovers;
 const createRadio = require('./tidal/radio').createRadio;
 const createFavorite = require('./tidal/favorite').createFavorite;
 const createPlaylist = require('./tidal/playlist').createPlaylist;
+const createBrowse = require('./tidal/browse').createBrowse;
 const createLyrics = require('./tidal/lyrics').createLyrics;
 
 function createTidal(o) {
@@ -68,6 +69,7 @@ function createTidal(o) {
     const radio = createRadio(ctx, api, library, { pageSize: opts.pageSize });
     const playlist = createPlaylist(ctx, api);
     const favorite = createFavorite(ctx, api, playlist);
+    const browse = createBrowse(ctx, api);
     const lyrics = createLyrics(ctx, api);
 
     function logout() {
@@ -75,6 +77,7 @@ function createTidal(o) {
         ctx.dropSession();
         covers.clear();
         favorite.clear();
+        browse.clear();
         return Promise.resolve();
     }
 
@@ -98,6 +101,7 @@ function createTidal(o) {
         artistAlbums: library.artistAlbums,
         artistVideos: library.artistVideos,
         similar: library.similar,
+        browse: browse.browse,
         radio: radio.track,
         artistRadio: radio.artist,
         streamUrl: stream.streamUrl,

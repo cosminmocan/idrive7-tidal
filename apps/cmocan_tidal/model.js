@@ -53,6 +53,8 @@
  *   when they do not load
  *   picker-done {key}         something was chosen in it: that list closes, if it is still the one on the screen
  *   playlist-added {uuid, title, answer}   the answer to playlistAdd: a note, on whatever screen is on; the playlists load again
+ *   (contract 7) moods and genres: lists with source.cmd 'browse', opened as kind 'pages' (rows that open the next page); list-loaded
+ *   {kind} says what the page turned out to list, and the list is of that kind from then on
  *   A status naming another item playing, another length or shuffle while the view is open asks for it again (the
  *   rows on the screen stay until the answer)
  *   notice {text}             a short line in the caption (Play next: what plays next)
@@ -96,6 +98,8 @@ const SEARCH_ZONES = ['keys', 'results', 'kinds'];
 const KEY_START = 10;       // Q (keyboard.js START)
 const MAX_KEYS = 64;
 const AREAS = ['page', 'bar', 'tabs', 'progress', 'scale', 'buttons', 'queue', 'caption'];
+// what a page of `browse` can list (listview.js has rows for them)
+const PAGE_KINDS = ['pages', 'tracks', 'albums', 'artists', 'playlists', 'mixes'];
 const NP_VIEWS = ['lyrics', 'queue'];
 const NP_BUTTONS = 6;       // npbuttons.js IDS
 const QUEUE_BTN = 5;        // npbuttons.js IDS.indexOf('queue')
@@ -615,11 +619,14 @@ function step(s, ev) {
             if (!sameParams(f, ev) || (more && (f.loading || ev.offset !== f.items.length))) return s;
             // the own playlists were asked for: a service from before gives them all, and says of none whose it is
             if (f.kind === 'picker' && ev.items.some((p) => !isObj(p) || p.own !== true)) return withFrame(s, i, assign(f, { loading: false, error: 'bad-request' }));
+            const browsed = f.source.cmd === 'browse' && !more;
+            if (browsed && PAGE_KINDS.indexOf(ev.kind) < 0) return withFrame(s, i, assign(f, { loading: false, error: 'bad-answer' }));
             const items = more ? f.items.concat(ev.items) : ev.items.slice();
             const st = s.stack.slice();
             // asked for in an order, and the answer names none: a service from before, its list is in TIDAL's own
             const unsorted = !!f.source.params.order && ev.order !== f.source.params.order;
             st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, reload: false, prev: null, sorting: null });
+            if (browsed) st[i].kind = ev.kind;
             if (unsorted) st[i].source = { cmd: f.source.cmd, params: sorted(f.source.params, {}) };
             // loaded again after a change (F1): the cursor kept, on the list
             if (f.reload && !more) {
