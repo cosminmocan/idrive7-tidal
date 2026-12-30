@@ -90,6 +90,49 @@ test('"show more" fails: what the page itself has', () => withService(async (bro
     assert.deepStrictEqual(titles(await browse(at(party, 'Party Playlists'))), ['Party 1', 'Party 2', 'Party 3', 'Party 4']);
 }));
 
+test('a question that hangs does not hide what came: the page\'s own items, the other top page; said to be a part, and whole the next time', () => withService(async (browse, env) => {
+    const timed = async (id) => { const t = Date.now(), a = await env.tidal.browse(id, 0, 100); assert.ok(Date.now() - t < 9500, (Date.now() - t) + ' ms'); return a; };
+    const party = await browse(at(await browse(at(await browse(), 'Moods & Activities')), 'Party')), id = at(party, 'Party Playlists');
+    env.fake.fault({ path: /show\/more\/party$/, stall: true });
+    const some = await timed(id);
+    assert.deepStrictEqual([titles(some), some.partial], [['Party 1', 'Party 2', 'Party 3', 'Party 4'], true]);
+}).then(() => withService(async (browse, env) => {
+    env.fake.fault({ path: /pages\/moods$/, delayMs: 9000, status: 500 });
+    const t = Date.now(), some = await env.tidal.browse(undefined, 0, 50);
+    assert.deepStrictEqual([titles(some), some.partial, Date.now() - t < 9500], [['Genres', 'Decades'], true, true]);
+    // the slow one failed meanwhile: asked again
+    await new Promise((r) => setTimeout(r, 1500));
+    const whole = await browse();
+    assert.deepStrictEqual([whole.total, whole.partial], [3, undefined]);
+})), { timeout: 40000 });
+
+test('a list TIDAL gives only a part of says so, but is not asked for again each time it is opened; the limit is tidalapi\'s', () => withService(async (browse, env, d) => {
+    const more = d.pages['show/more/party'].rows[0].modules[0].pagedList, relax = d.pages.mood_relax.rows[0].modules[0].pagedList;
+    more.totalNumberOfItems = 120;
+    relax.totalNumberOfItems = 3;
+    const moods = await browse(at(await browse(), 'Moods & Activities')), party = await browse(at(moods, 'Party')), id = at(party, 'Party Playlists');
+    assert.strictEqual(party.partial, undefined, 'all its sections are there');
+    const a = await browse(id, { limit: 100 });
+    assert.deepStrictEqual([a.items.length, a.total, a.partial], [60, 60, true]);
+    assert.deepStrictEqual([(await browse(at(moods, 'Relax'))).partial, (await browse(at(party, 'Party Tracks'))).partial], [true, undefined]);
+    assert.ok(pagesAsked(env).every((e) => e.query.limit === '1000'), JSON.stringify(pagesAsked(env).map((e) => e.query)));
+    const n = pagesAsked(env).length;
+    // (past the pages the module keeps for five minutes: the service's own list)
+    env.tidal.browse = () => { throw new Error('asked again'); };
+    assert.strictEqual((await browse(id, { limit: 100 })).partial, true);
+    assert.strictEqual(pagesAsked(env).length, n);
+}));
+
+test('sections as tidalapi reads them: tracks wrapped with their type, types in small letters', () => withService(async (browse, env, d) => {
+    const m = d.pages.mood_party.rows.map((r) => r.modules[0]), tracks = m[2].pagedList.items, mixed = m[3].pagedList.items;
+    m[2].pagedList.items = tracks.map((t) => ({ type: 'track', item: t })).concat({ type: 'video', item: d.videos[0] }, { type: 'track', item: null });
+    mixed.forEach((x) => { x.type = x.type.toLowerCase(); });
+    const party = await browse(at(await browse(at(await browse(), 'Moods & Activities')), 'Party'));
+    assert.deepStrictEqual(party.items.map((x) => x.of), ['playlists', 'tracks', 'albums', 'playlists']);
+    const songs = (await browse(at(party, 'Party Tracks'))).items;
+    assert.deepStrictEqual([songs.length, songs[songs.length - 1].kind], [tracks.length + 1, 'video']);
+}));
+
 test('ids: never a path of TIDAL\'s; one from before is found again by a new service; a made-up one is not found, and nothing but the way to it is asked', () => withService(async (browse, env) => {
     const party = await browse(at(await browse(at(await browse(), 'Moods & Activities')), 'Party')), id = at(party, 'Party Tracks');
     assert.ok(!/mood|pages\//.test(JSON.stringify(party.items)));
