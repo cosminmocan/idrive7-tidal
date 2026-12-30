@@ -266,7 +266,10 @@ test('app: the order chosen is asked for, kept in the app\'s data folder and tak
         [{ tilt: 'N' }, { knob: -1 }, { press: true }, { knob: 1 }, { press: true }].forEach((e) => h.ccu(e));
         await waitFor(() => asked().length === 2, 3000, 'the list again');
         assert.deepStrictEqual(asked(), [['tracks', 'NAME'], ['tracks', 'ARTIST']]);
-        assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(h.ctx.dataDir, 'sort.json'), 'utf8')), { tracks: 'ARTIST' });
+        // kept once the list has come in that order, so after the request: wait for the file
+        const kept = () => JSON.parse(fs.readFileSync(path.join(h.ctx.dataDir, 'sort.json'), 'utf8') || '{}');
+        await waitFor(() => kept().tracks === 'ARTIST', 3000, 'the order in the file');
+        assert.deepStrictEqual(kept(), { tracks: 'ARTIST' });
     } finally { await h.done(); }
     const b = await start({ 'sort.json': '{"tr' });
     try { b.app.act(FAV('tracks')); await waitFor(() => b.sent('favorites').length === 1, 3000, 'the list'); assert.strictEqual(b.sent('favorites')[0].order, undefined); } finally { await b.done(); }

@@ -13,6 +13,7 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
   has Similar albums.
 - Sort your favourites: the new Sort button over favourite tracks, albums, artists and videos. Each list remembers how you
   sorted it.
+- Nothing changes in the car: the app can also be tried on a computer, `make desktop` (docs/DESKTOP.md).
 
 - Save a track to one of your playlists: Save to... in a track's menu. Favourites are the first choice there.
 - Keep playlists of others and mixes: hold one for Add to favourites or Remove from favourites. Saved mixes are under Mixes,

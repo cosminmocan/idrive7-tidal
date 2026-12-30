@@ -64,6 +64,25 @@ emu:
 		'node -e "require(\"./tests/fakes/fake_service\").createFakeService({ socketPath: \"/tmp/cmocan-emu.sock\", state: { login: \"$(EMU_LOGIN)\" } })" & \
 		 exec node kit/tools/emu_forward.js 8078 8077 cmocan_tidal --port 8077'
 
+# the app on this computer, without Docker (docs/DESKTOP.md): the real service, the app in the emulator, a window with
+# the car's screen; the fake TIDAL, or REAL=1: your account, logged in from the app's own login screen. Ctrl-C ends it.
+#   make desktop [REAL=1] [LOGIN=1] [PORT=8077] [OPEN=0]
+#   make desktop-logout  deletes the real account's session (reference/desktop)
+#   make test-desktop    tests/desktop.test.js: the app used and looked at in a headless Chromium
+.PHONY: desktop desktop-logout test-desktop
+NEED_NODE = command -v node >/dev/null || { echo "node is missing. Arch: sudo pacman -S nodejs; Debian: sudo apt install nodejs" >&2; exit 1; }
+desktop:
+	@$(NEED_NODE)
+	@exec node tools/desktop.js $(if $(filter 1,$(REAL)),--real) $(if $(filter 1,$(LOGIN)),--login) $(if $(PORT),--port $(PORT)) $(if $(filter 0,$(OPEN)),--no-open)
+
+desktop-logout:
+	@$(NEED_NODE)
+	@node tools/desktop.js --logout
+
+test-desktop:
+	@$(NEED_NODE)
+	@DESKTOP=1 node tests/desktop.test.js
+
 # the player (stream B): built in Docker, ubuntu:18.04 amd64; see native/tidal-player/README.md
 player:
 	@$(MAKE) -s -C native/tidal-player target check-target

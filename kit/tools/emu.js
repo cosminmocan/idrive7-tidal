@@ -4,6 +4,10 @@
  * GPU draw engine (kit/renderd/src/gfx.c as WebAssembly, kit/emu/web/gfx/).
  *
  *   node kit/tools/emu.js redline [--port 8077] [--bg screenshot.png] [--no-touch]   ->  http://localhost:8077 (this computer only)
+ *     [--preview-only]  build without BMW's SDK (kit/tools/build.py --preview-only)
+ *     [--data <folder>] the app's data folder (its settings) in place of preview/emu/<id>
+ *   Forked with an IPC channel (tools/desktop.js) it says { t: 'listening', port } and { t: 'status', s, text }, and
+ *   ends when its parent has gone.
  *
  * Three parts in this process:
  *   app       python3 kit/tools/build.py <id>, then dist/<id> in a child node (hu-stub.js: a stubbed head
@@ -35,7 +39,7 @@
  *   {t:'tick'}                            the frames received so far are drawn: the app may send the next
  *   {t:'fps', n}                          cap (0: none)        {t:'gstats', fps, avgMs, maxMs}  the renderer's, for STATS
  *   {t:'touch', phase: 1|2|3, x, y}       screen px
- *   {t:'ccu', turn: n} | {t:'ccu', press: bool} | {t:'ccu', tilt: 'N'|'E'|'S'|'W'|null}
+ *   {t:'ccu', turn: n} | {t:'ccu', press: bool} | {t:'ccu', hold: bool} (the knob's long press) | {t:'ccu', tilt: 'N'|'E'|'S'|'W'|null}
  *   {t:'hmi', a: 'back'|'home'|'open', screen}   {t:'click', id}  (an HMI button)
  *   {t:'set', k, v}  {t:'sig', mode: 'demo'|'manual', v: {rpm, speed, coolant, oil, gear, gLong, gLat, torque}}
  *   {t:'app', id}  {t:'restart'}
@@ -52,6 +56,7 @@ const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, fork } = require('child_process');
+const video = require('./emu_video');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const WEB = path.join(ROOT, 'kit', 'emu', 'web');
@@ -62,6 +67,9 @@ const BG = (() => { const b = opt('--bg', null); return b ? path.resolve(b) : nu
 // touch routing offered by the renderer (the Store's mgu-render: on; --no-touch or the page's switch: a renderer without
 // it, where the kit draws the slim bar over the HMI's own buttons and every tap is the HMI's)
 const Touch = { on: (() => { const i = args.indexOf('--no-touch'); if (i < 0) return true; args.splice(i, 1); return false; })() };
+const PREVIEW_ONLY = (() => { const i = args.indexOf('--preview-only'); if (i < 0) return false; args.splice(i, 1); return true; })();
+const DATA = (() => { const d = opt('--data', null); return d ? path.resolve(d) : null; })();
+const tellParent = (m) => { if (process.send && process.connected) process.send(m); };
 const HOSTS = ['localhost:' + PORT, '127.0.0.1:' + PORT];
 const listApps = () => fs.readdirSync(path.join(ROOT, 'apps')).filter((d) => fs.existsSync(path.join(ROOT, 'apps', d, 'app.json'))).sort();
 /** { id: title } from each app's app.json (the HMI's tile labels) */
@@ -238,7 +246,7 @@ const daemon = net.createServer((sock) => {
     const c = R = {
         sock, id: App.childId || appId, app: '?', dialect: null, visible: false, onScreen: false, grab: false, claims: [], place: null, fps: 0,
         cache: { hello: null, mode: null, place: null, claim: null, grab: null, fps: null, show: null, frame: null, res: new Map() },
-        parts: [], n: 0, need: 8, gesture: null,
+        parts: [], n: 0, need: 8, gesture: null, videos: new Map(), videoTimer: null, appFrame: null,
     };
     tickReset();
     toPages({ t: 'reset', app: c.id });
@@ -249,14 +257,15 @@ const daemon = net.createServer((sock) => {
         if (c.n < c.need) return;
         const b = c.parts.length === 1 ? c.parts[0] : Buffer.concat(c.parts, c.n);
         let o = 0, bad = null;
+        const forPages = [];
         while (b.length - o >= 8) {
             const type = b.readUInt32LE(o), len = b.readUInt32LE(o + 4);
             if (len > MAX_MSG) { bad = len + ' bytes'; break; }
             if (b.length - o < 8 + len) break;
-            try { handle(c, type, b.slice(o + 8, o + 8 + len), b.slice(o, o + 8 + len)); } catch (e) { bad = 'type ' + type + ': ' + (e instanceof Bad ? e.message : e); break; }
+            try { const m = handle(c, type, b.slice(o + 8, o + 8 + len), b.slice(o, o + 8 + len)); if (m) forPages.push(m); } catch (e) { bad = 'type ' + type + ': ' + (e instanceof Bad ? e.message : e); break; }
             o += 8 + len;
         }
-        if (o) toPages(b.slice(0, o));
+        if (forPages.length) toPages(Buffer.concat(forPages));
         if (bad) { drop(bad); return; }
         const rest = b.slice(o);
         c.parts = rest.length ? [Buffer.from(rest)] : []; c.n = rest.length;
@@ -265,11 +274,11 @@ const daemon = net.createServer((sock) => {
         if (c.need > 8 + MAX_MSG) drop(rest.readUInt32LE(4) + ' bytes');
     });
     sock.on('error', () => {});
-    sock.on('close', () => { if (R === c) { R = null; connChanged(); } });
+    sock.on('close', () => { clearInterval(c.videoTimer); if (R === c) { R = null; connChanged(); } });
 });
 daemon.on('error', (e) => { console.error('emu: renderer socket: ' + e.message); cleanup(1); });
 
-/** One client->renderer message: what the daemon must know (dialect, placement, claims, grab, ticks) and the replay cache. Throws Bad for a malformed one. */
+/** One client->renderer message: what the daemon must know (dialect, placement, claims, grab, ticks) and the replay cache. Gives the message for the pages (null: none). Throws Bad for a malformed one. */
 function handle(c, type, p, whole) {
     const C = c.cache, u = (i) => p.readUInt32LE(i * 4);
     if (MIN[type] && p.length < MIN[type]) throw new Bad(p.length + ' bytes');
@@ -282,8 +291,8 @@ function handle(c, type, p, whole) {
         c.touch = Touch.on;                 // (what this connection was offered: the app reads it here only)
         if (f.slice(1).indexOf('proto=mgu-render/1') >= 0) {
             c.dialect = 'native';
-            // version 1, layer mode, caps: touch routing (if on) | controller gate | pixmaps; no embed; app area; pixmap side; 60 Hz
-            toApp(msg(X.READY, [1, 1, (c.touch ? 1 : 0) | 2 | 8, 0, 0, 0, 0, 108, 82, 1790, 638, 2048, 60000]));
+            // version 1, layer mode, caps: touch routing (if on) | controller gate | pixmaps | video; no embed; app area; pixmap side; 60 Hz
+            toApp(msg(X.READY, [1, 1, (c.touch ? 1 : 0) | 2 | 8 | 16, 0, 0, 0, 0, 108, 82, 1790, 638, 2048, 60000]));
         }
         toApp(msg(E.READY, [4, SCREEN.w, SCREEN.h, c.touch ? 1 : 0]));
         appLog('info', 'renderer: ' + c.app + ' connected' + (c.dialect ? ', mgu-render/1' : ''));
@@ -310,6 +319,8 @@ function handle(c, type, p, whole) {
     case M.LAYER: res('layer:' + u(0), true); break;
     case M.DROP_LAYER: res('layer:' + u(0), false); break;
     case M.FRAME:
+        c.appFrame = p;
+        whole = videoFrame(c, p) || whole;
         C.frame = whole;
         Tick.busy = true; wantTick();
         // nobody watching: take frames at 10 a second
@@ -341,8 +352,9 @@ function handle(c, type, p, whole) {
         break;
     case M.DROP_IMAGE: if (!c.dialect) c.dialect = 'iterio'; res('img:' + u(0), false); break;
     case M.FPS: if (c.dialect !== 'upstream') { c.fps = Math.min(1000, u(0)); C.fps = whole; connChanged(); } break;
-    case M.VIDEO: if (c.dialect !== 'upstream') res('video:' + u(0), true); break;
-    case M.DROP_VIDEO: res('video:' + u(0), false); break;
+    // (the page's engine has no videos: videoFrame, videoPoll)
+    case M.VIDEO: if (c.dialect !== 'upstream') nameVideo(c, video.named(p)); return null;
+    case M.DROP_VIDEO: dropVideo(c, u(0)); return null;
     case X.GRAB: c.grab = !!u(0); C.grab = whole; connChanged(); break;
     case X.PIXMAP: {
         const w = u(1), h = u(2), f = u(3);
@@ -356,6 +368,55 @@ function handle(c, type, p, whole) {
     case X.PALETTE: res('pal:' + u(0), true); break;
     default: break;
     }
+    return whole;
+}
+
+/* ---------------- videos (emu_video.js): the player's frame file, drawn by the page as a pixmap ---------------- */
+const VIDEO_PIXMAP = 0x7e000000;                // (the app's own pictures count up from 1)
+const videoKey = (id) => 'img:' + ((VIDEO_PIXMAP + id) >>> 0);
+function nameVideo(c, v) {
+    dropVideo(c, v.id);
+    if (!v.file) { toApp(msg(E.ERROR, null, Buffer.from('video ' + v.id + ': not a frame file'))); return; }
+    c.videos.set(v.id, { file: v.file, key: null });
+    if (!c.videoTimer) c.videoTimer = setInterval(() => videoPoll(c), 10);
+}
+function dropVideo(c, id) {
+    c.videos.delete(id);
+    if (c.cache.res.delete(videoKey(id))) toPages(msg(M.DROP_IMAGE, [VIDEO_PIXMAP + id]));
+    if (!c.videos.size) { clearInterval(c.videoTimer); c.videoTimer = null; }
+}
+/** the app's frame for the page: its video op as the pixmap with the newest picture, or left out while there is none; null: no video in it */
+function videoFrame(c, p) {
+    if (c.dialect === 'upstream' || !video.videosIn(p).length) return null;
+    return msg(M.FRAME, null, video.withPicture(p, (id) => {
+        const e = c.cache.res.get(videoKey(id));
+        return e ? { id: VIDEO_PIXMAP + id, w: e.w, h: e.h } : null;
+    }));
+}
+/** a newer picture in a file the app's last frame draws: to the pages, with that frame again (as mgu-render draws it by itself) */
+function videoPoll(c) {
+    if (R !== c || !c.visible || !c.appFrame || !pages.size) return;
+    if (Array.from(pages).some((x) => x.sock.writableLength)) return;          // (a page still reading the last one)
+    const C = c.cache, out = [];
+    new Set(video.videosIn(c.appFrame)).forEach((id) => {
+        const v = c.videos.get(id), k = videoKey(id);
+        if (!v) return;
+        const e = C.res.get(k), pic = video.read(v.file, e ? v.key : null);    // (no pixmap: a new PLACE dropped it)
+        if (!pic) return;
+        v.key = pic.key;
+        const px = video.rgba(pic), pid = VIDEO_PIXMAP + id;
+        if (!e || e.w !== pic.w || e.h !== pic.h) {
+            C.res.set(k, { pixmap: msg(X.PIXMAP, [pid, pic.w, pic.h, 2, 1]), w: pic.w, h: pic.h, bpp: 4, px: px });
+            out.push(C.res.get(k).pixmap);
+        } else e.px = px;
+        const head = Buffer.alloc(24);
+        [pid, 1, 0, 0, pic.w, pic.h].forEach((n, i) => head.writeUInt32LE(n, i * 4));
+        out.push(msg(X.PIXELS, null, Buffer.concat([head, px])));
+    });
+    if (!out.length) return;
+    C.frame = videoFrame(c, c.appFrame);
+    out.push(C.frame);
+    toPages(Buffer.concat(out));
 }
 
 /**
@@ -494,6 +555,7 @@ function ccu(m) {
         return;
     }
     if (m.press !== undefined) Ccu.pb = m.press ? 1 : 0;
+    if (m.hold !== undefined) Ccu.pb = m.hold ? 2 : 0;          // DREHGEBER_LANG_GEDRUECKT
     if (m.tilt !== undefined) Ccu.df = TILT[m.tilt] || 0;
     ccuSend();
 }
@@ -583,7 +645,7 @@ function appLog(l, s) {
     toPages({ t: 'log', lines });
     if (l === 'error' || /^(emu|renderer):/.test(s)) console.log((l === 'error' ? '! ' : '  ') + lines.map((x) => x[1]).join('\n    '));
 }
-function setStatus(s, text, id) { App.status = { t: 'status', s, app: id || appId, text: text || '' }; toPages(App.status); console.log('emu: ' + (id || appId) + ' ' + s); }
+function setStatus(s, text, id) { App.status = { t: 'status', s, app: id || appId, text: text || '' }; toPages(App.status); tellParent({ t: 'status', s: s, text: text || '' }); console.log('emu: ' + (id || appId) + ' ' + s); }
 const toChild = (m) => { if (App.child && App.child.connected) App.child.send(m); };
 
 /**
@@ -622,7 +684,7 @@ function build() {
     App.waiting = null;
     setStatus('building');
     let outText = '';
-    const p = App.building = spawn(PYTHON, [path.join(ROOT, 'kit', 'tools', 'build.py'), id], { cwd: ROOT });
+    const p = App.building = spawn(PYTHON, [path.join(ROOT, 'kit', 'tools', 'build.py')].concat(PREVIEW_ONLY ? ['--preview-only'] : [], [id]), { cwd: ROOT });
     p.stdout.on('data', (d) => { outText += d; });
     p.stderr.on('data', (d) => { outText += d; });
     p.on('error', (e) => { outText += String(e); });
@@ -670,7 +732,7 @@ function start(id) {
         setStatus('starting', '', id);
         App.stack = []; App.soft = null;
         toPages({ t: 'soft', png: null });              // (the old app's picture in the HMI goes)
-        const data = path.join(ROOT, 'preview', 'emu', id);
+        const data = DATA || path.join(ROOT, 'preview', 'emu', id);
         fs.mkdirSync(data, { recursive: true });
         // the user left the app (the page shows the HMI's app picker): a rebuilt app starts without opening, as one
         // the car restarts in the background; a newly chosen app opens
@@ -736,6 +798,7 @@ try { fs.unlinkSync(SOCK); } catch (e) {}
 daemon.listen(SOCK, () => {
     server.listen(PORT, '127.0.0.1', () => {
         console.log('emu: http://localhost:' + PORT + '  (renderer socket ' + SOCK + ')');
+        tellParent({ t: 'listening', port: PORT });
         watch();
         build();
     });
@@ -752,4 +815,5 @@ function cleanup(code) {
 }
 process.on('SIGINT', () => cleanup(0));
 process.on('SIGTERM', () => cleanup(0));
+if (process.send) process.on('disconnect', () => cleanup(0));
 process.on('exit', () => { try { fs.unlinkSync(SOCK); } catch (e) {} });
