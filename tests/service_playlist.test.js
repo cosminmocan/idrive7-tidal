@@ -115,28 +115,33 @@ test('a playlist that lies in a folder is never added again (TIDAL would put it 
     env.fake.fault({ path: /playlists\/folders$/, skip: 1, status: 500, times: 9 });
     assert.strictEqual((await fav(FREE, true)).error, 'tidal-error');
     env.fake.faults.length = 0;
-    // fewer came than TIDAL counts, and no word of where it goes on: of the folders, of what is in one
+    // fewer folders and playlists came than TIDAL counts there: at the top, in a folder
     const some = (n, of) => ({ items: Array.from({ length: n }, (_, i) => ({ data: { uuid: OWN, id: 'f' + i, totalNumberOfItems: 0 } })), totalNumberOfItems: of, cursor: null });
-    for (const skip of [0, 1]) {
-        env.fake.fault({ path: /playlists\/folders$/, skip: skip, status: 200, body: some(2, 3) });
+    for (const skip of [0, 2]) {
+        env.fake.fault({ path: /playlists\/folders$/, skip: skip, status: 200, body: some(2, 99) });
         assert.strictEqual((await fav(FREE, true)).error, 'not-available', 'cut short: ' + skip);
         env.fake.faults.length = 0;
     }
     assert.deepStrictEqual(writes(), []);
     assert.deepStrictEqual([(await fav(FREE)).favorite, (await fav(FREE, true)).favorite], [false, true]);
     assert.deepStrictEqual(writes().map((e) => [e.path, e.query.uuids]), [['/api/v2/my-collection/playlists/folders/add-favorites', FREE]]);
-    // an account without folders: one question more, not one for each
+    // a page without folders is not the end of them
+    const list = env.fake.pageMax;
+    env.fake.fault({ path: /playlists\/folders$/, status: 200, body: { items: [], totalNumberOfItems: 9, cursor: 'MA==' } });
+    assert.strictEqual((await ask({ cmd: 'folders', limit: 1 })).total, 2);
+    env.fake.pageMax = list;
+    // an account without folders: two questions more, not two for each
     d.folders = [];
     d.otherPlaylists = [theirs];
     const n = env.fake.log.length;
     assert.strictEqual((await fav(THEIRS, true)).favorite, true);
-    assert.strictEqual(env.fake.log.length - n, 2);
+    assert.strictEqual(env.fake.log.length - n, 3);
 }));
 
 test('many folders are read a few at a time, for the menu and the adding together: the rest of TIDAL does not wait behind them', () => withService(async (ask, env, d) => {
     d.folders = Array.from({ length: 12 }, (_, i) => ({ id: 'f' + i, name: 'F' + i, playlists: [] }));
     const inside = () => env.fake.log.filter((e) => /playlists\/folders$/.test(e.path) && e.query.folderId !== 'root').length;
-    env.fake.fault({ path: /playlists\/folders$/, skip: 2, stall: true, times: 99 });
+    env.fake.fault({ path: /playlists\/folders$/, skip: 4, stall: true, times: 99 });
     const fav = (o) => ask(Object.assign({ cmd: 'favorite', kind: 'playlist', itemId: THEIRS }, o)).catch(() => null);
     fav({});
     fav({ on: true });
@@ -182,11 +187,17 @@ test('mixes: the saved ones did not come in time: the daily ones, and the next q
 }));
 
 test('folders: read through all of TIDAL\'s pages, their playlists too; a folder that is gone; nothing but reading', () => withService(async (ask, env, d) => {
-    assert.deepStrictEqual((await ask({ cmd: 'folders' })).items, [{ id: FOLDER, title: 'Car', numberOfPlaylists: 1 }]);
+    assert.deepStrictEqual(await ask({ cmd: 'folders' }), { id: 7, ok: true, total: 1, items: [{ id: FOLDER, title: 'Car', numberOfPlaylists: 1 }] });
+    d.folders = [];
+    env.fake.pageMax = 2;
+    assert.strictEqual((await ask({ cmd: 'folders', limit: 1 })).total, 0, 'playlists alone: no Folders button');
+    d.folders = [{ id: FOLDER, name: 'Car', playlists: [OWN] }];
+    env.fake.pageMax = 100;
     for (let i = 0; i < 70; i++) { d.folders.push({ id: 'f' + i, name: 'F' + i, playlists: [] }); d.playlists.push(pl('99999999-2222-4333-8444-' + String(100000000000 + i), 'In it ' + i, 777, 1)); }
     d.folders[1].playlists = d.playlists.slice(-70).map((p) => p.uuid);
     d.folders.push({ id: 'nameless', name: '', playlists: [] });
     env.fake.pageMax = 30;
+    assert.deepStrictEqual([(await ask({ cmd: 'folders', limit: 20 })).total, (await ask({ cmd: 'folder', folderId: 'f0', limit: 20 })).total], [72, 70], 'counted, not TIDAL\'s number for both');
     const a = await ask({ cmd: 'folders', offset: 50, limit: 50 }), b = await ask({ cmd: 'folder', folderId: 'f0', limit: 100 });
     assert.deepStrictEqual([a.total, a.items.length, b.total, b.items.length, b.items[69].title, b.items[0].own], [72, 22, 70, 70, 'In it 69', false]);
     assert.strictEqual(a.items[21].title, 'Untitled');

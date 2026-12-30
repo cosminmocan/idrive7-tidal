@@ -14,7 +14,7 @@
  *            sent unless both say that it is somebody else's (playlist.js ownOf false; listed as USER_FAVORITE). Own, not known,
  *            not in the listing, a listing that ends early, no such playlist (a folder's id): not-available
  *            In: folderId=root could take a playlist that lies in one of the user's folders out of it (what TIDAL does is not
- *            known). So the folders are read first (folders.js everyPlaylist: one question, and two for each folder), and one that
+ *            known). So the folders are read first (folders.js everyPlaylist: two questions, and two for each folder), and one that
  *            is in them, or folders that cannot be read to the end: not-available, nothing is sent
  *       mix: PUT v2 favorites/mixes/add | remove?mixIds=<id>&onArtifactNotFound=FAIL; a 404 on remove: it was not one
  *       TIDAL refusing the write (401 after the one refresh and retry, 403 that is not the abuse one): not-available

@@ -10,12 +10,11 @@
  *       A playlist's `own` is from its creator alone: this list does not say, as the account's listing does, who made it.
  *
  *   everyPlaylist() -> Promise<{ <uuid>: true }>   the playlists in all folders, those in a folder's folders too, read now; a
- *                              question for the top and two for each folder (its playlists, the folders in it: its count does not
- *                              tell whether there are any), AT_ONCE at a time, whoever asks. Not certain to be all of them (TIDAL
- *                              counts more than came): not-available
+ *                              questions for the top and two for each folder (its playlists, the folders in it), AT_ONCE at a time,
+ *                              whoever asks. Not certain to be all of them (TIDAL counts more in a folder than came): not-available
  *
- * TIDAL pages these with a cursor, not an offset: each question starts at the top and ends once it has what was asked for.
- * total is TIDAL's count until the end was reached, then what there is. A cursor that comes again ends the list.
+ * TIDAL pages these with a cursor, not an offset, and its total counts folders and playlists together, whichever was asked for:
+ * each question reads to the end, and total is what there is of the sort. A cursor that comes again ends the list.
  * Node 8.9.4.
  */
 const E = require('./errors');
@@ -42,18 +41,14 @@ function createFolders(ctx, api) {
         const pg = LIB.paging(offset, limit);
         if (!pg) return LIB.bad('offset or limit out of range');
         if (!ctx.session) return LIB.needLogin();
-        const out = [], seen = {}, enough = pg.offset + pg.limit;
+        const out = [], seen = {};
         const step = (cursor, pages) => {
             const q = { folderId: folderId, offset: 0, limit: PAGE, order: 'NAME', includeOnly: only };
             if (cursor) q.cursor = cursor;
             return api.get(PATH, q, { v2: true }).then((json) => {
                 const j = isObj(json) ? json : {}, raw = Array.isArray(j.items) ? j.items : [], next = text(j.cursor);
                 raw.forEach((x) => { const m = map(x); if (m) out.push(m); });
-                if (!next || seen[next] || !raw.length || pages >= MAX_PAGES) return LIB.slice(out, pg);
-                if (out.length >= enough && countOf(j.totalNumberOfItems)) {
-                    // (there is more, whatever the count says)
-                    return { items: LIB.slice(out, pg).items, total: Math.max(countOf(j.totalNumberOfItems), enough + 1) };
-                }
+                if (!next || seen[next] || pages >= MAX_PAGES) return LIB.slice(out, pg);
                 seen[next] = true;
                 return step(next, pages + 1);
             });
@@ -69,9 +64,11 @@ function createFolders(ctx, api) {
     }
     function next() { if (running < AT_ONCE && waiting.length) { running += 1; waiting.shift()(); } }
 
-    /** all that is in folderId of one sort, or not-available: [data]; walk: { who, over }, over: nothing more is asked */
+    /** all that is in folderId of one sort: { list: [data], total: what TIDAL counts there, of both sorts }; walk: { who, over },
+     *  over: nothing more is asked */
     function all(folderId, only, walk) {
         const out = [], seen = {}, no = () => E.tidalError('not-available', 'the folders could not be read to the end');
+        let total = 0;
         const step = (cursor, pages) => {
             const q = { folderId: folderId, offset: 0, limit: PAGE, order: 'NAME', includeOnly: only };
             if (cursor) q.cursor = cursor;
@@ -82,10 +79,8 @@ function createFolders(ctx, api) {
                 const raw = isObj(json) && Array.isArray(json.items) ? json.items : null, next = raw ? text(json.cursor) : '';
                 if (!raw || !raw.every((x) => isObj(x) && isObj(x.data))) throw no();
                 raw.forEach((x) => out.push(x.data));
-                if (!next || !raw.length) {
-                    if (countOf(json.totalNumberOfItems) > out.length) throw no();
-                    return out;
-                }
+                total = Math.max(total, countOf(json.totalNumberOfItems));
+                if (!next || (seen[next] && !raw.length)) return { list: out, total: total };
                 if (seen[next] || pages >= MAX_PAGES) throw no();
                 seen[next] = true;
                 return step(next, pages + 1);
@@ -101,13 +96,15 @@ function createFolders(ctx, api) {
             if (!ID.test(id) || Object.keys(been).length >= MAX_FOLDERS) throw no();
             if (been[id]) return undefined;
             been[id] = true;
-            return all(id, 'PLAYLIST', walk).then((lists) => {
-                lists.forEach((p) => { if (!text(p.uuid)) throw no(); uuids[text(p.uuid)] = true; });
-                return under(id);
-            });
+            return within(id).then((lists) => lists.forEach((p) => { if (!text(p.uuid)) throw no(); uuids[text(p.uuid)] = true; }));
         };
-        const under = (id) => all(id, 'FOLDER', walk).then((dirs) => Promise.all(dirs.map(inside)));
-        return under('root').then(() => uuids, (e) => { walk.over = true; throw e; });
+        /** the playlists in a folder, those of the folders in it kept. TIDAL's total counts both, whichever was asked for
+         *  (an account with 9 playlists and no folder: 0 folders of 9) */
+        const within = (id) => Promise.all([all(id, 'PLAYLIST', walk), all(id, 'FOLDER', walk)]).then((r) => {
+            if (r[0].list.length + r[1].list.length < Math.max(r[0].total, r[1].total)) throw no();
+            return Promise.all(r[1].list.map(inside)).then(() => r[0].list);
+        });
+        return within('root').then(() => uuids, (e) => { walk.over = true; throw e; });
     }
 
     return {

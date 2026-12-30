@@ -461,7 +461,7 @@ function main(o) {
         steps.push(() => ask('v2_mixes', 'favorites/mixes', { offset: 0, limit: 50 }, V2), () => ask('v2_playlists', 'my-collection/playlists/folders', folder('PLAYLIST'), V2),
             () => ask('v2_folders', 'my-collection/playlists/folders', folder('FOLDER'), V2).then((a) => {
                 c.folders = a && a.json && Array.isArray(a.json.items) ? a.json.items.length : null;
-                print('  playlist folders: ' + (c.folders === null ? 'not known' : c.folders));
+                print('  playlist folders: ' + (c.folders === null ? 'not known' : c.folders) + ' (TIDAL\'s totals of the last two count folders and playlists together)');
             }));
         const seen = [];   // the pages read: one of them has a "show more"
         ['moods', 'genre_page'].forEach((n) => steps.push(() => ask('page_' + n, 'pages/' + n, page).then((a) => { seen.push(a); return linked('page_' + n, a); }).then((a) => { seen.push(a); })));
@@ -502,19 +502,19 @@ function main(o) {
                 const step = (cursor) => get('my-collection/playlists/folders', Object.assign(folder(kind), { folderId: id }, cursor ? { cursor: cursor } : {}), V2).then((j) => {
                     itemsOf(j).forEach((x) => { if (isObj(x) && isObj(x.data)) out.push(x.data); });
                     total = totalOf(j);
-                    if (!j || !j.cursor || cursors[j.cursor] || !itemsOf(j).length) return { list: out, total: total };
+                    if (!j || !j.cursor || cursors[j.cursor]) return { list: out, total: total };
                     cursors[j.cursor] = true;
                     return step(j.cursor);
                 });
                 return step(null);
             };
-            const walk = (id, x) => all(id, 'FOLDER').then((dirs) => { if (x) { x.folders = dirs.list.length; x.foldersTotal = dirs.total; } return dirs.list.reduce((p, f) => p.then(() => {
+            const walk = (id, x) => all(id, 'FOLDER').then((dirs) => { if (x) { x.folders = dirs.list.length; x.total = Math.max(x.total, dirs.total || 0); } return dirs.list.reduce((p, f) => p.then(() => {
                 if (typeof f.id !== 'string' || been[f.id] || Object.keys(been).length >= 200) return undefined;
                 been[f.id] = true;
                 n[x ? 'nested' : 'folders'] += 1;
                 return all(f.id, 'PLAYLIST').then((pls) => {
                     pls.list.forEach((p) => { found[p.uuid] = true; });
-                    const y = { count: totalOf(f), playlists: pls.list.length, playlistsTotal: pls.total };
+                    const y = { count: totalOf(f), playlists: pls.list.length, folders: 0, total: pls.total || 0 };
                     each.push(y);
                     return walk(f.id, y);
                 });
@@ -522,8 +522,7 @@ function main(o) {
             return walk('root', null).then(() => {
                 const ids = Object.keys(found), there = listed ? ids.filter((u) => listed[u]).length : null;
                 c.inFolders = { folders: n.folders, nested: n.nested, playlists: ids.length, listed: there, missing: listed ? ids.length - there : null, each: each };
-                const of = (came, total) => came + ' of ' + (total === null ? 'no total' : total);
-                each.forEach((y, i) => print('  folder ' + (i + 1) + ': its own count ' + (y.count === null ? 'none' : y.count) + '; playlists ' + of(y.playlists, y.playlistsTotal) + ', folders ' + of(y.folders, y.foldersTotal)));
+                each.forEach((y, i) => print('  folder ' + (i + 1) + ': its own count ' + (y.count === null ? 'none' : y.count) + '; ' + y.playlists + ' playlists and ' + y.folders + ' folder(s) came, TIDAL counts ' + y.total));
                 if (!listed) print('  playlists in folders: ' + ids.length + '; not known whether the account\'s listing has them (not read to its end)');
                 else if (!ids.length) print('  playlists in folders: none, so not known whether the account\'s listing would have them: put one in a folder in TIDAL\'s app and run this again');
                 else print('  of the ' + ids.length + ' playlists in folders the account\'s listing has ' + there + ', and leaves out ' + (ids.length - there));
