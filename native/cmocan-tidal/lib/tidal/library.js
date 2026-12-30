@@ -127,6 +127,12 @@ function playlist(p) {
     return { uuid: p.uuid, title: titleOf(p), numberOfTracks: countOf(p.numberOfTracks), coverId: text(p.squareImage) || null };
 }
 
+/** a playlist with whose it is; listedAs: the type of TIDAL's wrapper around it in the account's listing (playlist.js ownOf) */
+function owned(p, userId, listedAs) {
+    const out = playlist(p), own = out && userId ? ownOf(p, userId, listedAs) : undefined;
+    return out && own !== undefined ? Object.assign(out, { own: own }) : out;
+}
+
 /** a mix's pictures are addresses; when one is a resources.tidal.com image, its id is a cover id */
 function mixCover(m) {
     const imgs = isObj(m.images) ? m.images : {};
@@ -170,6 +176,11 @@ function paging(offset, limit) {
     return { offset: o, limit: l };
 }
 
+/** a list TIDAL sends whole (a page's module): it is paged here; total is what it can give */
+function slice(items, pg) {
+    return { items: items.slice(pg.offset, pg.offset + pg.limit), total: items.length };
+}
+
 function createLibrary(ctx, api, o) {
     const pageSize = Math.max(1, (o && o.pageSize) || 50);
 
@@ -209,17 +220,13 @@ function createLibrary(ctx, api, o) {
         return needLogin() || paged(me() + 'favorites/' + kind, { order: by, orderDirection: NEWEST_FIRST.indexOf(by) >= 0 ? 'DESC' : 'ASC' }, pg, unwrap('item'), FAVORITES[kind]);
     }
 
-    /** a playlist with whose it is; listedAs: the type of TIDAL's wrapper around it (USER_CREATED, USER_FAVORITE) */
-    function owned(p, listedAs) {
-        const out = playlist(p), own = out && ctx.session ? ownOf(p, ctx.session.userId, listedAs) : undefined;
-        return out && own !== undefined ? Object.assign(out, { own: own }) : out;
-    }
+    const mine = (p, listedAs) => owned(p, ctx.session && ctx.session.userId, listedAs);
     /** the account's playlists, its own and the saved ones; own: only its own (what a track can be saved to) */
     function playlists(offset, limit, own) {
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
-        if (own) return needLogin() || paged(me() + 'playlists', {}, pg, plain, (p) => owned(p, 'USER_CREATED'), PLAYLISTS_PAGE);
-        return needLogin() || paged(me() + 'playlistsAndFavoritePlaylists', {}, pg, plain, (w) => (isObj(w) ? owned(w.playlist, w.type || null) : null), PLAYLISTS_PAGE);
+        if (own) return needLogin() || paged(me() + 'playlists', {}, pg, plain, (p) => mine(p, 'USER_CREATED'), PLAYLISTS_PAGE);
+        return needLogin() || paged(me() + 'playlistsAndFavoritePlaylists', {}, pg, plain, (w) => (isObj(w) ? mine(w.playlist, w.type || null) : null), PLAYLISTS_PAGE);
     }
 
     function playlistTracks(uuid, offset, limit) {
@@ -235,11 +242,6 @@ function createLibrary(ctx, api, o) {
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
         return needLogin() || paged('albums/' + albumId + '/tracks', {}, pg, plain, track);
-    }
-
-    /** a list TIDAL sends whole (a page's module): the module pages it; total is what it can give */
-    function slice(items, pg) {
-        return { items: items.slice(pg.offset, pg.offset + pg.limit), total: items.length };
     }
 
     function mixes(offset, limit) {
@@ -345,7 +347,7 @@ function createLibrary(ctx, api, o) {
     }
 
     // kind -> TIDAL's type (also the answer's section, in lower case) and the item's mapping
-    const SEARCH = { tracks: track, albums: album, artists: artist, playlists: owned, videos: video };
+    const SEARCH = { tracks: track, albums: album, artists: artist, playlists: (p) => mine(p), videos: video };
     function search(query, offset, limit, kind) {
         if (typeof query !== 'string' || !query.trim() || query.length > 200) return bad('query must be 1 to 200 characters');
         const k = kind === undefined ? 'tracks' : kind;
@@ -361,4 +363,5 @@ function createLibrary(ctx, api, o) {
         artistAlbums: artistAlbums, artistVideos: artistVideos, similar: similar };
 }
 
-module.exports = { createLibrary: createLibrary, ORDERS: ORDERS, mapTrack: track, mapVideo: video, mapMedia: media, mapAlbum: album, mapPlaylist: playlist, mapMix: mix, mapArtist: artist };
+module.exports = { createLibrary: createLibrary, ORDERS: ORDERS, mapTrack: track, mapVideo: video, mapMedia: media, mapAlbum: album, mapPlaylist: playlist, mapMix: mix, mapArtist: artist, mapOwned: owned,
+    modules: modules, paging: paging, slice: slice, bad: bad };

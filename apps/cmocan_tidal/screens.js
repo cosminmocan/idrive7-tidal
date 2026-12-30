@@ -152,6 +152,8 @@ const ICON = {
     },
     /** sorted: lines getting shorter */
     sort(cv, x, y, s, c) { [[-0.3, 0.44], [0, 0.18], [0.3, -0.08]].forEach((l) => cv.line(x - s * 0.44, y + s * l[0], x + s * l[1], y + s * l[0], 2.8, c)); },
+    /** moods and genres: four tiles */
+    grid(cv, x, y, s, c) { [[-0.42, -0.42], [0.06, -0.42], [-0.42, 0.06], [0.06, 0.06]].forEach((t) => cv.strokeRoundRect(x + s * t[0], y + s * t[1], s * 0.36, s * 0.36, s * 0.08, 2.4, c)); },
     check(cv, x, y, s, c) { cv.stroke([[x - s * 0.36, y + s * 0.02], [x - s * 0.1, y + s * 0.28], [x + s * 0.4, y - s * 0.28]], 3, c); },
     more(cv, x, y, s, c) { [-0.32, 0, 0.32].forEach((d) => cv.circle(x + s * d, y, 2.8, c)); },
     radio(cv, x, y, s, c) {
@@ -223,11 +225,11 @@ function scrollBar(c, first, vis, total, y0, h) {
     c.cv.roundRect(x, y0 + (h - kh) * first / Math.max(1, total - vis), 5, kh, 2.5, c.p.knob);
 }
 
-/** a row of My music: icon, words, the value on the right, the arrow of a row that opens something */
-function menuRow(c, y, row, focused) {
+/** a row of My music: icon, words, the value on the right, the arrow of a row that opens something; literal: words of TIDAL's */
+function menuRow(c, y, row, focused, literal) {
     const cv = c.cv, x = LAY.x, mid = y + LAY.rowH / 2;
     (ICON[row.icon] || ICON.none)(cv, x + 46, mid, 30, c.p.text);
-    txt(c, I.t(row.label), x + 92, mid + 11, 30, c.p.text, { w: 700 });
+    txt(c, literal ? row.label : I.t(row.label), x + 92, mid + 11, 30, c.p.text, { w: literal ? LAY.w - 440 : 700 });
     if (row.right) txt(c, row.right, x + LAY.w - 56, mid + 8, 23, c.p.dim, { align: 'right', w: 620 });
     ICON.chevron(cv, x + LAY.w - 28, mid, 24, focused ? c.p.text : c.p.dim);
 }
@@ -271,6 +273,7 @@ function drawRows(c, rows, cur, y0, vis, focusOn) {
         if (focused) focusPlate(c, 'row:' + i, LAY.x, y + 3, LAY.w, rh - 6, 10);
         else c.cv.fillRect(LAY.x + 8, y + rh - 1, LAY.w - 16, 1, c.p.hair);
         if (row.kind === 'menu') menuRow(c, y, row, focused);
+        else if (row.kind === 'pages') menuRow(c, y, row, focused, true);
         else if (row.kind === 'favorite') favoriteRow(c, y, row);
         else mediaRow(c, y, row);
         const ty = Math.max(y, y0), th = Math.min(y + rh, y0 + h) - ty;

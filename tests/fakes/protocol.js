@@ -12,7 +12,7 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     // contract 6
     'playLast',
     // contract 7
-    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd'];
+    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
@@ -21,6 +21,8 @@ const FAVORITE_KINDS = ['track', 'video', 'album', 'artist', 'playlist', 'mix'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, MIX_ID = /^[0-9A-Za-z_-]{1,64}$/;
 // contract 7: how `favorites` can be sorted (absent: DATE)
 const FAVORITE_ORDERS = { tracks: ['DATE', 'NAME', 'ARTIST', 'ALBUM', 'LENGTH'], albums: ['DATE', 'NAME', 'ARTIST', 'RELEASE_DATE'], artists: ['DATE', 'NAME'], videos: ['DATE', 'NAME', 'ARTIST'] };
+// contract 7: what a page of `browse` lists; its ids are the service's own
+const PAGE_KINDS = ['pages', 'tracks', 'albums', 'artists', 'playlists', 'mixes'], PAGE_ID = /^[0-9a-f]{8}(-[0-9a-f]{8}){0,5}$/;
 const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const DEFAULT_VIDEO_HEIGHT = 720;
@@ -94,6 +96,8 @@ function searchItem(errs, it) {
     if (it.numberOfTracks !== undefined) return album(errs, it);
     return track(errs, it);
 }
+/** contract 7: a page that can be opened, or a section of one (of: what it lists, when known) */
+function page(errs, p) { need(errs, typeof p.page === 'string' && PAGE_ID.test(p.page), 'page must be a page id'); nestr(errs, p, 'title'); oneOf(errs, p, 'of', PAGE_KINDS.slice(1).concat('videos'), true); }
 function mix(errs, m) { nestr(errs, m, 'id'); nestr(errs, m, 'title'); str(errs, m, 'subTitle', true); nullable(errs, m, 'coverId', () => str(errs, m, 'coverId')); }
 
 /* ---------- control socket: requests ---------- */
@@ -133,6 +137,7 @@ const REQUEST_PARAMS = {
     artistAlbums: (e, r) => { int(e, r, 'artistId', 1); oneOf(e, r, 'filter', ['EPSANDSINGLES'], true); paging(e, r); },
     artistVideos: (e, r) => { int(e, r, 'artistId', 1); paging(e, r); },
     similar: (e, r) => { oneOf(e, r, 'kind', ['album', 'artist']); int(e, r, 'itemId', 1); paging(e, r); },
+    browse: (e, r) => { if (r.page !== undefined) need(e, PAGE_ID.test(r.page), 'page must be an id from an answer to browse'); paging(e, r); },
     seek: (e, r) => { num(e, r, 'position', 0); },
     log: (e, r) => { int(e, r, 'lines', 1, MAX_LOG_LINES, true); },
 };
@@ -225,6 +230,7 @@ const ANSWER_FIELDS = {
     artistAlbums: listAnswer(album),
     artistVideos: listAnswer((e, v) => { need(e, v.kind === 'video', 'kind must be video'); track(e, v); }),
     similar: listAnswer((e, v) => (v.name !== undefined ? artist(e, v) : album(e, v))),
+    browse: (e, a) => { if (oneOf(e, a, 'kind', PAGE_KINDS)) listAnswer({ pages: page, tracks: track, albums: album, artists: artist, playlists: playlist, mixes: mix }[a.kind])(e, a); },
     cover: (e, a) => { oneOf(e, a, 'mime', ['image/jpeg']); if (nestr(e, a, 'data')) need(e, /^[A-Za-z0-9+/]+=*$/.test(a.data), 'data must be base64'); },
     prefs: (e, a) => { if (need(e, isObj(a.prefs), 'prefs must be an object')) prefsOut(e, a.prefs); },
     // contract 5

@@ -98,6 +98,8 @@ tidal.artist(artistId, offset, limit)     // the artist's top tracks -> Promise<
 tidal.artistAlbums(artistId, offset, limit, filter)   // filter absent or 'EPSANDSINGLES' -> { items: albums, total }; not-found
 tidal.artistVideos(artistId, offset, limit)           // -> { items: videos, total }; not-found
 tidal.similar(kind, id, offset, limit)    // kind 'album' | 'artist': the ones like it; TIDAL's 404 is an empty list
+tidal.browse(page, offset, limit)         // moods and genres (lib/tidal/browse.js): { kind, items, total, partial }; page: an id from an answer,
+                                          //    undefined: the top; not-found
 tidal.playlists(offset, limit, true)      // only the account's own (users/<uid>/playlists); every playlist has own: true | false, or none
 tidal.playlistAdd(uuid, trackId)          // -> Promise<true (added) | false (it was in it)>; not-available: not an own one, refused, not added
                                           //    (lib/tidal/playlist.js; ETag, one retry on a 412, a lost answer looked into)

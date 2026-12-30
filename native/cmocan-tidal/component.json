@@ -37,6 +37,7 @@
     { "path": "lib/netx.js", "from": "lib/netx.js", "mode": "0644" },
     { "path": "lib/tidal.js", "from": "lib/tidal.js", "mode": "0644" },
     { "path": "lib/tidal/api.js", "from": "lib/tidal/api.js", "mode": "0644" },
+    { "path": "lib/tidal/browse.js", "from": "lib/tidal/browse.js", "mode": "0644" },
     { "path": "lib/tidal/config.js", "from": "lib/tidal/config.js", "mode": "0644" },
     { "path": "lib/tidal/covers.js", "from": "lib/tidal/covers.js", "mode": "0644" },
     { "path": "lib/tidal/errors.js", "from": "lib/tidal/errors.js", "mode": "0644" },

@@ -61,7 +61,7 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     'queue', 'jump', 'playNext', 'playLast', 'radio',
     'favorite', 'lyrics',
     // contract 7
-    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd'];
+    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -69,6 +69,7 @@ const KINDS = ['track', 'video'];
 const FAVORITE_KINDS = ['tracks', 'albums', 'artists', 'videos'];
 const FAVORITE_ORDERS = require('./lib/tidal/library').ORDERS;   // contract 7
 const SEARCH_KINDS = ['tracks', 'albums', 'artists', 'playlists', 'videos'];
+const PAGE_ID = require('./lib/tidal/browse').ID;                // contract 7
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const { REPEATS } = require('./playback');
 const VIDEO_HEIGHT = 720;           // the default: 3.1 Mbit/s on LTE (WORKPLAN.md, V1)
@@ -115,6 +116,7 @@ const PARAMS = {
     artistAlbums: (r) => isInt(r.artistId) && r.artistId >= 1 && (r.filter === undefined || r.filter === 'EPSANDSINGLES') && paging(r),
     artistVideos: (r) => isInt(r.artistId) && r.artistId >= 1 && paging(r),
     playlistAdd: (r) => typeof r.uuid === 'string' && UUID.test(r.uuid) && isInt(r.trackId) && r.trackId >= 1,
+    browse: (r) => (r.page === undefined || (typeof r.page === 'string' && PAGE_ID.test(r.page))) && paging(r),
     similar: (r) => ['album', 'artist'].indexOf(r.kind) >= 0 && isInt(r.itemId) && r.itemId >= 1 && paging(r),
 };
 /** the request's id (or null), and whether it is a valid request */
@@ -331,10 +333,11 @@ function createService(opts) {
         artist: (r) => tidal.artist(r.artistId, r.offset || 0, r.limit || 50),
         artistAlbums: (r) => tidal.artistAlbums(r.artistId, r.offset || 0, r.limit || 50, r.filter),
         artistVideos: (r) => tidal.artistVideos(r.artistId, r.offset || 0, r.limit || 50),
+        browse: (r) => tidal.browse(r.page, r.offset || 0, r.limit || 50),
         similar: (r) => tidal.similar(r.kind, r.itemId, r.offset || 0, r.limit || 50),
     };
     // what a list is asked with, besides its command and kind: each is part of the cache's key (cmd and kind first: forgetLists)
-    const LIST_PARAMS = ['uuid', 'albumId', 'mixId', 'artistId', 'query', 'order', 'filter', 'itemId', 'own'];
+    const LIST_PARAMS = ['uuid', 'albumId', 'mixId', 'artistId', 'query', 'order', 'filter', 'itemId', 'own', 'page'];
     /**
      * A list: from the cache inside cacheMs; else from TIDAL (one request for calls at once). With no lease, or TIDAL
      * unreachable, the last one fetched comes back marked stale; with none, offline.
@@ -354,10 +357,11 @@ function createService(opts) {
         entry.pending = Promise.resolve().then(() => lists[r.cmd](r)).then((v) => {
             const a = { items: (v && Array.isArray(v.items)) ? v.items : [] };
             if (v && isInt(v.total)) a.total = v.total;
+            if (v && v.kind) a.kind = v.kind;   // (browse: what the page lists)
             if (r.order) a.order = r.order;   // (a service from before contract 7 ignores it: the app sees that here)
             a.items.forEach(remember);
             entry.pending = null;
-            // a part (the saved mixes did not come): asked again the next time, and a whole one from before stays for no internet
+            // a part (the saved mixes, a page of moods and genres did not come): asked again the next time, and a whole one from before stays for no internet
             if (v && v.partial) { if (!entry.value) entry.value = a; entry.at = -Infinity; return a; }
             entry.value = a; entry.at = mono();
             return a;

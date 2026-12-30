@@ -751,6 +751,44 @@ Albums like an album, or artists like an artist (`kind` says which `itemId` is):
 {"id": 63, "ok": true, "total": 0, "items": []}
 ```
 
+#### `browse`
+
+TIDAL's moods and genres, page by page. Without `page` the top; `page` is an id from an earlier answer (the service makes
+them; TIDAL's paths are not seen here). `kind` says what the page lists:
+
+- `pages`: more to open, `{page, title, of}`. `of`, optional, says what is in it: `tracks`, `videos`, `albums`, `artists`,
+  `playlists` or `mixes`; without it, it is a page of its own.
+- `tracks` (videos too, with `kind` `video`; `of` `videos` opens such a list), `albums`, `artists`, `playlists`, `mixes`: the
+  contract's objects.
+
+A page of TIDAL's with several sections is a list of them, one with a single section is that section's list; sections of a kind
+not named here are left out, so a page can be empty (`pages`, no `items`). Paged. An id stays good over a restart of the
+service; one TIDAL has no page for (any more): `not-found`.
+
+```json request
+{"id": 70, "cmd": "browse"}
+```
+
+```json answer browse
+{"id": 70, "ok": true, "kind": "pages", "total": 2, "items": [
+  {"page": "5b1c9f02", "title": "Moods & Activities"},
+  {"page": "a07c33e1", "title": "Genres"}]}
+```
+
+```json request
+{"id": 71, "cmd": "browse", "page": "5b1c9f02-91d0c7aa", "offset": 0, "limit": 50}
+```
+
+```json answer browse
+{"id": 71, "ok": true, "kind": "pages", "total": 1, "items": [
+  {"page": "5b1c9f02-91d0c7aa-0c4e7711", "title": "Party Playlists", "of": "playlists"}]}
+```
+
+```json answer browse
+{"id": 72, "ok": true, "kind": "playlists", "total": 1, "items": [
+  {"uuid": "4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e", "title": "Party", "numberOfTracks": 50, "coverId": null, "own": false}]}
+```
+
 #### `playlists`, contract 7
 
 A playlist object says whether it is one of the account's own: `own` `true` or `false`; absent when it is not

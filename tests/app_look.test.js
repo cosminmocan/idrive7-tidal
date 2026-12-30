@@ -143,8 +143,8 @@ test('My music: icons, six rows at once, Videos under them; "Now playing" the la
     const none = drawn(loggedIn()).cv;
     ['My music', 'Favourite tracks', 'Favourite albums', 'Favourite artists', 'Playlists', 'Mixes', 'Search'].forEach((x) => assert.ok(textAt(none, x), x));
     assert.ok(!none.has('Now playing'));
-    assert.ok(!none.has('Videos'), 'the seventh row: under them');
-    const on = drawn(M.reduce(loggedIn({}), { type: 'cursor', sel: 7, top: 2 })).cv;
+    assert.ok(!none.has('Videos') && !none.has('Moods & genres'), 'the seventh and eighth row: under them');
+    const on = drawn(M.reduce(loggedIn({}), { type: 'cursor', sel: 8, top: 3 })).cv;
     const np = textAt(on, 'Now playing');
     assert.ok(np && rowOf(np.y) === 5, on.all());
     assert.ok(on.has('One More Time  ·  Daft Punk'), on.all());
