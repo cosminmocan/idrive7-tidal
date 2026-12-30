@@ -178,10 +178,12 @@ function createPlayback(opts) {
         if (c.kind === 'video') return startVideo(c, f);
         const quality = f.quality || (o.quality ? o.quality() : 'HIGH');
         // a seek plays the address the track has, and its gain (F4); one that expired meanwhile is asked for again by the download
-        // an address that does not come: as with no internet (after a press of next, later: the user wants that one)
-        const wait = c.why === 'next' ? 3 * skipMs : skipMs;
-        const stuck = () => { if (live(c) && !c.over && (c.paused || !goLocal(c, 'no internet'))) c.timer = setTimeout(stuck, wait); };
-        if (byItself(c)) c.timer = setTimeout(stuck, wait);
+        // an address that does not come: as with no internet
+        const stuck = () => {
+            if (!live(c) || c.over || (!c.paused && now() - c.quiet > patience(c, 0) && goLocal(c, 'no internet'))) return;
+            c.timer = setTimeout(stuck, Math.min(1000, skipMs));
+        };
+        if (byItself(c)) stuck();
         const data = obtain(c, f, quality).then((d) => { if (live(c)) clearTimeout(c.timer); return d; }, (e) => { if (live(c)) clearTimeout(c.timer); throw e; });
         Promise.all([data, killChain]).then((r) => {
             if (!live(c)) return;
@@ -335,7 +337,7 @@ function createPlayback(opts) {
             // that has not begun
             if (dry === null) dry = now();
             c.timer = setTimeout(go, Math.min(1000, skipMs));
-            if (c.quiet !== null && now() - Math.max(dry, c.quiet) > skipMs && !c.paused && (pos > 0 || byItself(c)) && goLocal(c, 'no internet')) return stop();
+            if (c.quiet !== null && now() - Math.max(dry, c.quiet) > patience(c, pos) && !c.paused && (pos > 0 || byItself(c)) && goLocal(c, 'no internet')) return stop();
             if (d.brokeAt === null) return;
             const broken = now() - Math.max(dry, d.brokeAt);
             if (broken > outageMs) { stop(); fail(c, 'offline', 'the download broke ' + Math.round(broken / 1000) + ' s ago: ' + d.brokeWhy); }
@@ -374,6 +376,8 @@ function createPlayback(opts) {
         }
     }
     /** come to by the queue, not chosen by the user */
+    /** how long c may stay silent before a kept track plays instead; one come to with next and not begun: longer, the user wants that one */
+    const patience = (c, pos) => (c.why === 'next' && pos === 0 ? 3 * skipMs : skipMs);
     const byItself = (c) => ['queue', 'next', 'repeat'].indexOf(c.why) >= 0;
     /** no internet: the next track of the queue that is here (in memory or kept in the car). -> false: there is none */
     function goLocal(c, why) {

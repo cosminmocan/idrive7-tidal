@@ -281,6 +281,47 @@ test('once the sound is out: on after localSkipMs; a pause does not count, resum
     });
 });
 
+test('paused once the sound is out: resume gives it the whole time again', async () => {
+    await withKept(await stalling(60000), 1000, async (h) => {
+        await h.req({ cmd: 'play', tracks: [2, 1], index: 0 });
+        await until(() => st(h).then((p) => p.state === 'buffering' && p.position >= 1.9), 8000, 'the sound is out');
+        await h.req({ cmd: 'pause' });
+        await sleep(2500);
+        await h.req({ cmd: 'resume' });
+        const t0 = Date.now();
+        await until(() => st(h).then((p) => p.queueIndex === 1), 8000, 'on to track 1');
+        assert.ok(Date.now() - t0 > 900, 'after ' + (Date.now() - t0));
+    });
+});
+
+test('an address that does not come, paused meanwhile: resume gives it the whole time again', async () => {
+    const files = await createFileServer({ size: 5000 });
+    const h = await setup(files, { service: { aheadTracks: 0, localSkipMs: 1000 }, tidal: { streamUrl: (id, q) => (id === 2 ? new Promise(() => {}) : { url: files.url('t' + id), codec: 'aac', quality: q }) } });
+    try {
+        await playOut(h, 1, 2);
+        await until(() => bins(h).length === 1, 8000, 'kept');
+        await h.req({ cmd: 'play', tracks: [3, 2, 1], index: 0 });
+        await until(() => st(h).then((p) => p.queueIndex === 1), 8000, 'track 2');
+        await h.req({ cmd: 'pause' });
+        await sleep(1700);   // (1.7 s: a wait that ran on through the pause would end soon after resume)
+        await h.req({ cmd: 'resume' });
+        const t0 = Date.now();
+        await until(() => st(h).then((p) => p.queueIndex === 2), 8000, 'on to track 1');
+        assert.ok(Date.now() - t0 > 900, 'after ' + (Date.now() - t0));
+    } finally { await h.close(); await files.close(); }
+});
+
+test('chosen with next, its first byte comes late: it is waited for three times as long', async () => {
+    const late = require('http').createServer((req, res) => { setTimeout(() => { res.writeHead(200, { 'Content-Length': '5000' }); res.end(pattern(0, 5000)); }, 1500); });
+    await new Promise((r) => late.listen(0, '127.0.0.1', r));
+    await withKept({ url: 'http://127.0.0.1:' + late.address().port + '/x', close: () => new Promise((r) => late.close(r)) }, 700, async (h) => {
+        await h.req({ cmd: 'play', tracks: [3, 2, 1], index: 0 });
+        await h.req({ cmd: 'next' });
+        await until(() => st(h).then((p) => p.queueIndex === 1 && p.state === 'playing'), 8000, 'track 2 plays');
+        assert.ok(!said(h, /no internet/), 'not left');
+    });
+});
+
 test('a long mix and a player that reads slowly: only the window is in memory; the tracks after it are still loaded ahead', async () => {
     const size = 160 * 1024 * 1024, small = await createFileServer({ size: SIZE });
     // (a server of its own process: its buffers are not the service's)
