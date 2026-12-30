@@ -172,6 +172,78 @@ test('the connection dies in the middle of a track: once the player ran dry, on 
     } finally { await h.close(); await files.close(); await cut.close(); }
 });
 
+/** a server that takes the request and says nothing (a lease, but no real connection), or stops after `bytes` */
+async function silent(bytes) {
+    const srv = require('http').createServer((req, res) => { if (bytes && !req.headers.range) { res.writeHead(200, { 'Content-Length': String(SIZE) }); res.write(pattern(0, bytes)); } });
+    const socks = [];
+    srv.on('connection', (c) => socks.push(c));
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    return { url: 'http://127.0.0.1:' + srv.address().port + '/x', close: () => { socks.forEach((c) => c.destroy()); return new Promise((r) => srv.close(r)); } };
+}
+
+test('a connection that hangs without breaking: on to a kept track after localSkipMs, not after the stream\'s own time limit', async () => {
+    const files = await createFileServer({ size: SIZE }), dead = await silent(100000);
+    const h = await setup(files, { tidal: { streamUrl: (id, q) => ({ url: id === 2 ? dead.url : files.url('t' + id), codec: 'aac', quality: q }) } });
+    try {
+        await playOut(h, 1, 2);
+        await until(() => bins(h).length === 1, 8000, 'kept');
+        await h.req({ cmd: 'play', tracks: [2, 3, 1], index: 0 });
+        await until(() => st(h).then((p) => p.queueIndex === 2), 4000, 'on to track 1');
+    } finally { await h.close(); await files.close(); await dead.close(); }
+});
+
+test('the next track\'s address does not come: on to a kept one as soon', async () => {
+    const files = await createFileServer({ size: SIZE });
+    const h = await setup(files, { service: { aheadTracks: 0 }, tidal: { streamUrl: (id, q) => (id === 2 ? new Promise(() => {}) : { url: files.url('t' + id), codec: 'aac', quality: q }) } });
+    try {
+        await playOut(h, 1, 2); await playOut(h, 3, 2);
+        await until(() => bins(h).length === 2, 8000, 'kept');
+        await h.req({ cmd: 'play', tracks: [1, 2, 3], index: 0 });
+        await until(() => st(h).then((p) => p.queueIndex === 2), 4000, 'on to track 3');
+    } finally { await h.close(); await files.close(); }
+});
+
+test('paused stays paused with no internet: a track that ran dry waits, and goes on to a kept one only after resume; one with no address moves on paused', async () => {
+    const files = await createFileServer({ size: SIZE }), dead = await silent(100000);
+    let say = null;
+    const h = await setup(files, { service: { aheadTracks: 0, localSkipMs: 600 }, tidal: { streamUrl: (id, q) => (id === 3 ? new Promise((r, j) => { say = () => j(Object.assign(new Error('x'), { code: 'offline' })); }) : { url: id === 2 ? dead.url : files.url('t' + id), codec: 'aac', quality: q }) } });
+    try {
+        await playOut(h, 1, 2);
+        await until(() => bins(h).length === 1, 8000, 'kept');
+        await h.req({ cmd: 'play', tracks: [2, 1], index: 0 });
+        await until(() => h.spawns.length === 3, 5000, 'its player');
+        await h.req({ cmd: 'pause' });
+        await sleep(1500);
+        let p = await st(h);
+        assert.deepStrictEqual([p.queueIndex, p.state, h.spawns.length], [0, 'paused', 3]);
+        await h.req({ cmd: 'resume' });
+        await until(() => st(h).then((x) => x.queueIndex === 1), 4000, 'on after resume');
+
+        await h.req({ cmd: 'play', tracks: [1, 3, 1], index: 0 });
+        await h.req({ cmd: 'next' });
+        await until(() => say, 5000, 'asked');
+        await h.req({ cmd: 'pause' });
+        say();
+        p = await until(() => st(h).then((x) => x.queueIndex === 2 && x), 4000, 'moved on');
+        assert.strictEqual(p.state, 'paused');
+        await sleep(400);
+        assert.strictEqual((await st(h)).state, 'paused', 'and stays so');
+    } finally { await h.close(); await files.close(); await dead.close(); }
+});
+
+test('a long mix and a player that reads slowly: only the window is in memory; the tracks after it are still loaded ahead', async () => {
+    const size = 160 * 1024 * 1024, files = await createFileServer({ size: size, chunk: 65536 }), small = await createFileServer({ size: SIZE });
+    const SLOW = ['-e', 'const s = process.stdin; s.on("data", () => { s.pause(); setTimeout(() => s.resume(), 3); }); s.on("end", () => {}); setInterval(() => {}, 1000)'];
+    const h = await setup(small, { service: { playerArgs: SLOW }, tidal: { streamUrl: (id, q) => ({ url: id === 1 ? files.url('t1') : small.url('t' + id), codec: 'aac', quality: q }) } });
+    let peak = 0;
+    const t = setInterval(() => { peak = Math.max(peak, process.memoryUsage().external); }, 20);
+    try {
+        await h.req({ cmd: 'play', tracks: [1, 2, 3], index: 0 });
+        await until(() => cache(h).then((c) => c.ahead.length === 2 && c.ahead[1].complete), 50000, 'the mix loaded, and two after it');
+        assert.ok(peak < 90 * 1024 * 1024, 'peak ' + Math.round(peak / 1048576) + ' MB');
+    } finally { clearInterval(t); await h.close(); await files.close(); await small.close(); }
+}, { timeout: 60000 });
+
 test('logout, keepSongs off, another account: every kept song is gone; off by default nothing is kept', async () => {
     const files = await createFileServer({ size: SIZE });
     const h = await setup(files, { files: { 'prefs.json': JSON.stringify({ version: 1, quality: 'HIGH' }) }, tidal: { login: ['authorized'] } });
