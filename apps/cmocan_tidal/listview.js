@@ -215,7 +215,10 @@ function isFavorite(s, i) {
 }
 function favoriteActs(s, i) {
     const q = favItem(s, i);
-    return q ? [{ type: 'command', cmd: 'favorite', params: Object.assign(q, { on: isFavorite(s, i) !== true }), then: 'favorite-done', say: true }] : [];
+    if (!q) return [];
+    const a = { type: 'command', cmd: 'favorite', params: Object.assign(q, { on: isFavorite(s, i) !== true }), then: 'favorite-done', say: true };
+    if (q.kind === 'playlist') a.title = String(rowOf(s, i).it.title || '');   // (it can take long: tidal.js says which one)
+    return [a];
 }
 
 function collectionActs(s, i, shuffle) {

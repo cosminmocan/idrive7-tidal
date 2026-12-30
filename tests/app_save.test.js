@@ -145,8 +145,41 @@ test('favourites on a playlist: only when it is certainly somebody else\'s; on e
     assert.strictEqual(M.top(mixes).loading, true);
 });
 
+test('a list that came in part says so, until it is whole', () => {
+    const open = evs(M.initial(), START.concat([{ type: 'open-list', key: 'mixes', title: 'Mixes', kind: 'mixes', source: { cmd: 'mixes', params: {} } }]));
+    const got = (partial) => M.reduce(open, { type: 'list-loaded', key: 'mixes', offset: 0, total: 1, items: [{ id: 'abc', title: 'Mix', coverId: null }], partial: partial });
+    assert.ok(drawn(got(true)).cv.has('Incomplete  ·  1 of 1'), drawn(got(true)).cv.all());
+    assert.ok(!drawn(got(undefined)).cv.has(/Incomplete/));
+});
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(fn, what) { const end = Date.now() + 4000; while (Date.now() < end) { if (fn()) return; await sleep(20); } throw new Error('waited in vain for ' + what); }
+
+test('app: a playlist taken out, TIDAL slow: said so, not as a failure; the late answer is told and the list loads again', async () => {
+    const { kitApp } = require('./lib/kit_display');
+    const sock = path.join(os.tmpdir(), 'cmocan-out-' + process.pid + '.sock');
+    const svc = await createFakeService({ socketPath: sock, state: { login: 'logged-in' } });
+    const h = await kitApp({ socketPath: sock, kit: { pollMs: 100, slowMs: 300 } });
+    const s = () => h.app.state();
+    try {
+        await waitFor(() => s().screen === 'LIBRARY', 'the library');
+        h.app.act({ type: 'open-list', key: 'playlists', title: 'Playlists', kind: 'playlists', source: { cmd: 'playlists', params: {} } });
+        await waitFor(() => M.top(s()).items.length === 2, 'the playlists');
+        await h.frame();
+        let held = null;
+        const conn = svc.conns[0], write = conn.write.bind(conn), lists = () => svc.requests.filter((r) => r.cmd === 'playlists').length;
+        conn.write = (d) => { if (/"favorite":false/.test(d) && !/"state"/.test(d)) { held = d; return true; } return write(d); };
+        h.ccu({ knob: 1 }); h.ccu({ hold: true }); h.ccu({ knob: 9 }); h.ccu({ press: true });
+        await waitFor(() => held, 'the request');
+        await waitFor(() => s().message === 'No answer from TIDAL yet. Check Of a friend.', 'the note');
+        const n = lists();
+        write(held);
+        await waitFor(() => s().message === 'Removed from favourites' && lists() === n + 1, 'the late answer');
+        // no answer at all: the same words, never "did not answer"
+        const none = M.reduce(s(), { type: 'favorite-done', say: true, title: 'X', params: { kind: 'playlist', itemId: SAVED.uuid, on: false }, answer: { ok: false, error: 'timeout' } });
+        assert.deepStrictEqual([none.message, M.top(none).loading], ['No answer from TIDAL yet. Check X.', true]);
+    } finally { h.close(); await svc.close(); }
+});
 
 test('app: Save to a playlist with the controller; a slow answer: the driver goes on, the note comes on the screen he is on', async () => {
     const { kitApp } = require('./lib/kit_display');

@@ -15,7 +15,7 @@
  *   error {code, cmd, trackId} an error answer (contract codes) or the client's own (no-service, timeout, ...)
  *   login-requested           a login-start was sent;  login-started {url, userCode, expiresIn, now}: its answer
  *   tick {now}                the clock: a login code's expiry
- *   open-library, open-list {key, title, kind, source: {cmd, params}}, list-loaded {key, offset, total, items, stale, order},
+ *   open-library, open-list {key, title, kind, source: {cmd, params}}, list-loaded {key, offset, total, items, stale, order, partial},
  *   list-failed {key, code}   (both may carry params, the ones asked with: an answer for others than the list has now, a page
  *                             that does not follow its rows, changes nothing; a failure of a list not on the screen is
  *                             kept with it and leads nowhere: the list, or its next page, is asked for again when the user comes
@@ -75,6 +75,7 @@
  *                             list of that kind in the stack is loaded again when shown; an error puts the heart back
  *                             with a short note (FAV_NOTE; offline, busy, no answer: their own words; an old service's
  *                             bad-request: nothing), the screen staying (no-service and the login still lead away)
+ *                             title: the playlist's, for the note when no answer came
  *                             say (a row's menu): a note says what was done, or that an old service cannot
  * open-list on now playing (a tap on the artist or the album): back from that list goes to now playing again.
  * A new screen or another list puts the controller on the page (now playing: on PLAY / PAUSE in the bar).
@@ -382,6 +383,8 @@ function reloadLists(s, stale) {
 }
 /** the list a kind of favourite is in: 'tracks', 'videos', 'albums', 'artists' of the favourites, the playlists, the mixes */
 const reloadFavorites = (s, kind) => reloadLists(s, (q) => (kind === 'playlist' ? q.cmd === 'playlists' : kind === 'mix' ? q.cmd === 'mixes' : q.cmd === 'favorites' && isObj(q.params) && q.params.kind === kind + 's'));
+/** a change TIDAL has not confirmed: it may have been made all the same */
+const noAnswer = (title) => I.t('No answer from TIDAL yet. Check {0}.', title || I.t('Playlists'));
 function onPlaylistAdded(s, ev) {
     const a = isObj(ev.answer) ? ev.answer : { ok: false, error: 'bad-answer' }, title = typeof ev.title === 'string' ? ev.title : '';
     const say = (n, text) => assign(n, { message: text });
@@ -391,7 +394,7 @@ function onPlaylistAdded(s, ev) {
     // (without an answer it may be there all the same)
     const n = reloadLists(s, (q) => q.cmd === 'playlists' || (q.cmd === 'playlist' && isObj(q.params) && q.params.uuid === ev.uuid));
     if (a.ok) return say(n, I.t('Added to {0}', title));
-    if (NO_ANSWER.indexOf(a.error) >= 0) return say(n, I.t('No answer from TIDAL yet. Check {0}.', title));
+    if (NO_ANSWER.indexOf(a.error) >= 0) return say(n, noAnswer(title));
     return say(n, FAV_OWN_WORDS.indexOf(a.error) >= 0 ? ERRORS[a.error].message : I.t('Can\'t add to {0}', title));
 }
 function onFavoriteDone(s, ev) {
@@ -413,6 +416,8 @@ function onFavoriteDone(s, ev) {
     const code = typeof a.error === 'string' ? a.error : 'bad-answer';
     if (FAV_LEAVE.indexOf(code) >= 0) return onError(n, code, {});
     if (code === 'bad-request') return ev.say ? assign(n, { message: OLD_SERVICE_TEXT }) : n;   // an older service
+    // (a playlist: the service goes on, it may still come true)
+    if (q.kind === 'playlist' && ev.say && NO_ANSWER.indexOf(code) >= 0) return assign(reloadFavorites(n, q.kind), { message: noAnswer(ev.title) });
     return assign(n, { message: FAV_OWN_WORDS.indexOf(code) >= 0 ? ERRORS[code].message : FAV_NOTE });
 }
 
@@ -625,7 +630,7 @@ function step(s, ev) {
             const st = s.stack.slice();
             // asked for in an order, and the answer names none: a service from before, its list is in TIDAL's own
             const unsorted = !!f.source.params.order && ev.order !== f.source.params.order;
-            st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, reload: false, prev: null, sorting: null });
+            st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, partial: ev.partial === true, reload: false, prev: null, sorting: null });
             if (browsed) st[i].kind = ev.kind;
             if (unsorted) st[i].source = { cmd: f.source.cmd, params: sorted(f.source.params, {}) };
             // loaded again after a change (F1): the cursor kept, on the list
@@ -829,5 +834,5 @@ function area(s) {
     return a === 'progress' || a === 'scale' || a === 'buttons' || a === 'queue' ? 'bar' : a;
 }
 
-module.exports = { SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
+module.exports = { noAnswer: noAnswer, SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
     area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, CAPTION_MENUS: CAPTION_MENUS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
