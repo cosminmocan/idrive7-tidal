@@ -92,6 +92,9 @@ test('playlistAdd: TIDAL added nothing: "in it already" only when the track is t
     for (let i = 0; i < 240; i++) { d.tracks.push(Object.assign({}, d.tracks[0], { id: 6000 + i })); d.playlistTracks[OWN].push(6000 + i); }
     d.playlists.filter((p) => p.uuid === OWN)[0].numberOfTracks = 242;
     assert.strictEqual(await env.tidal.playlistAdd(OWN, 6239), false, 'on the third page');
+    const n = env.fake.requests(ITEMS).length;
+    assert.strictEqual(await env.tidal.playlistAdd(OWN, T1), false);
+    assert.strictEqual(env.fake.requests(ITEMS).length - n, 2, 'the POST, and only the page it is on');
     // looking for it fails: not told as "in it already"
     env.fake.fault({ path: ITEMS, method: 'GET', status: 500 });
     await rejects(env.tidal.playlistAdd(OWN, T1), 'tidal-error');
@@ -243,17 +246,21 @@ test('mixes: a saved one that is a daily one too comes once; other shapes of a s
     }).then((r) => assert.deepStrictEqual([r.items.length, r.total, r.partial], [2, 2, undefined], 'an answer: nothing more to come'));
 }));
 
-test('mixes: the saved ones too slow, on whichever page: the daily ones within 5 s, said to be a part', () => withEnv(async (env, d) => {
+test('mixes: the saved ones too slow, on whichever page: what came, well inside the app\'s 15 s, said to be a part; the next time all of them', () => withEnv(async (env, d) => {
     d.savedMixes = [];
     for (let i = 0; i < 60; i++) d.savedMixes.push({ id: 'dead' + i, title: 'S' + i });
-    for (const fault of [{ stall: true }, { skip: 1, stall: true }]) {
-        env.fake.fault(Object.assign({ path: '/api/v2/favorites/mixes' }, fault));
-        const from = Date.now(), r = await env.tidal.mixes(0, 50);
-        assert.ok(Date.now() - from < 5000, (Date.now() - from) + ' ms');
-        assert.deepStrictEqual([r.items.map((m) => m.title), r.partial], [['My Mix 1', 'Daily Discovery'], true]);
-    }
-    const whole = await env.tidal.mixes(0, 50);
-    assert.deepStrictEqual([whole.total, whole.partial], [62, undefined]);
-}));
+    const MIXES = '/api/v2/favorites/mixes', asked = () => env.fake.requests(MIXES).length;
+    // the second page comes after 9 s: the first one is shown, and the read that went on answers the next question
+    env.fake.fault({ path: MIXES, skip: 1, delayMs: 9000, status: 200, body: { totalNumberOfItems: 60, items: d.savedMixes.slice(50) } });
+    const from = Date.now(), r = await env.tidal.mixes(0, 100);
+    assert.ok(Date.now() - from < 10000, (Date.now() - from) + ' ms');
+    assert.deepStrictEqual([r.items.slice(0, 3).map((m) => m.title), r.total, r.partial], [['My Mix 1', 'Daily Discovery', 'S0'], 52, true]);
+    const whole = await env.tidal.mixes(0, 100);
+    assert.deepStrictEqual([whole.total, whole.partial, asked()], [62, undefined, 2]);
+    // read anew after that; a page that fails: the ones before it, and all of them the next time
+    env.fake.fault({ path: MIXES, skip: 1, status: 500 });
+    const some = await env.tidal.mixes(0, 100), all = await env.tidal.mixes(0, 100);
+    assert.deepStrictEqual([some.total, some.partial, all.total, all.partial], [52, true, 62, undefined]);
+}), { timeout: 30000 });
 
 run();

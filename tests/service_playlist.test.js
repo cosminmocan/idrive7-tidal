@@ -73,10 +73,11 @@ test('favorite: somebody else\'s playlist and a mix, out and in again; read with
 
 test('mixes: the saved ones did not come in time: the daily ones, and the next question asks TIDAL again; without internet the last whole list', () => withService(async (ask, env, d, h) => {
     d.savedMixes = d.otherMixes;
-    const mixes = () => ask({ cmd: 'mixes' }), slow = () => env.fake.fault({ path: '/api/v2/favorites/mixes', stall: true });
-    slow();
-    assert.deepStrictEqual(titles(await mixes()), ['My Mix 1', 'Daily Discovery']);
-    assert.deepStrictEqual(titles(await mixes()), ['My Mix 1', 'Daily Discovery', 'Artist radio']);
+    const mixes = () => ask({ cmd: 'mixes' }), slow = () => env.fake.fault({ path: '/api/v2/favorites/mixes', status: 500 });
+    env.fake.fault({ path: '/api/v2/favorites/mixes', status: 500 });
+    const part = await mixes(), whole = await mixes();
+    assert.deepStrictEqual([titles(part), part.partial], [['My Mix 1', 'Daily Discovery'], true]);
+    assert.deepStrictEqual([titles(whole), whole.partial], [['My Mix 1', 'Daily Discovery', 'Artist radio'], undefined]);
     const n = env.fake.log.length;
     await mixes();
     assert.strictEqual(env.fake.log.length, n, 'the whole list is kept');

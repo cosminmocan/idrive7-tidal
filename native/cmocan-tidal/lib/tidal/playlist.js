@@ -62,12 +62,11 @@ function createPlaylist(ctx, api) {
     function landed(uuid, trackId, end) {
         return itemsFrom(uuid, end).then((items) => items.some((w) => isTrack(w, trackId)));
     }
-    /** the last place of the track in the whole playlist, -1: it is not in it */
+    /** the first place of the track in the playlist, -1: it is not in it */
     function placeOf(uuid, trackId) {
-        let at = -1;
         const step = (offset, pages) => itemsFrom(uuid, offset).then((items) => {
-            items.forEach((w, i) => { if (isTrack(w, trackId)) at = offset + i; });
-            return items.length && pages > 1 ? step(offset + items.length, pages - 1) : at;
+            for (let i = 0; i < items.length; i++) if (isTrack(items[i], trackId)) return offset + i;
+            return items.length && pages > 1 ? step(offset + items.length, pages - 1) : -1;
         });
         return step(0, MAX_PAGES);
     }
