@@ -14,6 +14,10 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 - Sort your favourites: the new Sort button over favourite tracks, albums, artists and videos. Each list remembers how you
   sorted it.
 
+- Save a track to one of your playlists: Save to... in a track's menu. Favourites are the first choice there.
+- Keep playlists of others and mixes: hold one for Add to favourites or Remove from favourites. Saved mixes are under Mixes,
+  after the daily ones. Your own playlists can never be removed from the car.
+
 ### Bug fixes
 
 - A list that answers late, or fails after you went on, no longer replaces the screen you are on.
