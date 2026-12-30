@@ -365,11 +365,12 @@ function onFavoriteSet(s, ev) {
     if ((ev.kind !== 'track' && ev.kind !== 'video') || typeof ev.on !== 'boolean' || !playingIs(s, ev.kind, ev.itemId)) return s;
     return assign(s, { player: assign(s.player, { favorite: ev.on }), favPending: { kind: ev.kind, itemId: ev.itemId, on: ev.on, was: s.player.favorite } });
 }
-/** the lists in the stack that stale(source) says yes to: loaded again when shown, their rows kept meanwhile */
+/** the lists in the stack that stale(source) says yes to: loaded again when shown, their rows kept meanwhile. Not "Save to...":
+ *  a choice that is open must not move under the cursor (the next press would save to another playlist) */
 function reloadLists(s, stale) {
     let changed = false;
     const st = s.stack.map((f) => {
-        if (!f.source || !stale(f.source)) return f;
+        if (!f.source || f.kind === 'picker' || !stale(f.source)) return f;
         changed = true;
         return assign(f, { loading: true, total: null, error: null, reload: true });
     });

@@ -413,7 +413,8 @@ function createApp(ctx, kit) {
             case 'np-button': NPB.press(s, a.id).forEach(act); return;
             // `then` (F1's heart): the answer goes back to the model as that event, errors and all
             case 'command': {
-                const sent = command(a.cmd, a.params, !!a.then);
+                // (a playlist taken out: the service reads all of the account's playlists first)
+                const sent = command(a.cmd, a.params, !!a.then, a.cmd === 'favorite' && a.params.kind === 'playlist' ? SLOW_MS : undefined);
                 if (a.then) sent.then((r) => dispatch({ type: a.then, cmd: a.cmd, params: a.params, answer: r, say: a.say === true }));
                 return;
             }

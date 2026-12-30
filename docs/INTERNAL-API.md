@@ -99,10 +99,11 @@ tidal.artistAlbums(artistId, offset, limit, filter)   // filter absent or 'EPSAN
 tidal.artistVideos(artistId, offset, limit)           // -> { items: videos, total }; not-found
 tidal.similar(kind, id, offset, limit)    // kind 'album' | 'artist': the ones like it; TIDAL's 404 is an empty list
 tidal.playlists(offset, limit, true)      // only the account's own (users/<uid>/playlists); every playlist has own: true | false, or none
-tidal.playlistAdd(uuid, trackId)          // -> Promise<true (added) | false (it was in it)>; not-available: not an own one, refused
+tidal.playlistAdd(uuid, trackId)          // -> Promise<true (added) | false (it was in it)>; not-available: not an own one, refused, not added
                                           //    (lib/tidal/playlist.js; ETag, one retry on a 412, a lost answer looked into)
-tidal.setFavorite / isFavorite            // kinds 'playlist' (uuid) and 'mix' (id) too; a playlist is taken out only when TIDAL
-                                          //    names another creator (own, a folder, not known: not-available, nothing sent)
+tidal.setFavorite / isFavorite            // kinds 'playlist' (uuid) and 'mix' (id) too; a playlist is taken out only when it and the
+                                          //    account's whole listing both say it is somebody else's (else not-available, nothing sent)
+tidal.mixes(offset, limit)                // the saved ones after the daily ones; partial: true when those did not come in 4 s
 tidal.artistRadio(artistId)               // as radio(trackId): artists/<id>/radio, else the artist's mix; not-available
 
 tidal.streamUrl(trackId, quality)         // quality 'HIGH' -> Promise<{ url, codec: 'aac', quality: 'HIGH',

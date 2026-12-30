@@ -36,7 +36,7 @@ test('playlistAdd: at the end, with the ETag just read, duplicates skipped; true
         const w = writes(env);
         assert.deepStrictEqual(w.map((e) => [e.method, e.path]), [['POST', ITEMS]]);
         assert.deepStrictEqual(w[0].form, { onArtifactNotFound: 'SKIP', trackIds: String(T3), toIndex: '2', onDupes: 'SKIP' });
-        assert.strictEqual(w[0].query.countryCode, 'RO');
+        assert.deepStrictEqual([w[0].query.countryCode, w[0].query.limit], ['RO', '100']);
         assert.deepStrictEqual(d.playlistTracks[OWN], [T1, T2, T3]);
         return env.tidal.playlistAdd(OWN, T1);
     }).then((v) => {
@@ -86,6 +86,21 @@ test('playlistAdd: TIDAL took it but its answer never came: added, once; not tak
     }).then(() => assert.deepStrictEqual(d.playlistTracks[OWN], [T1, T2, T3, 5001, 5002]));
 }));
 
+test('playlistAdd: TIDAL added nothing: "in it already" only when the track is there, however far down; else not-available', () => withEnv(async (env, d) => {
+    await rejects(env.tidal.playlistAdd(OWN, 99999999), 'not-available');
+    assert.deepStrictEqual(d.playlistTracks[OWN], [T1, T2]);
+    for (let i = 0; i < 240; i++) { d.tracks.push(Object.assign({}, d.tracks[0], { id: 6000 + i })); d.playlistTracks[OWN].push(6000 + i); }
+    d.playlists.filter((p) => p.uuid === OWN)[0].numberOfTracks = 242;
+    assert.strictEqual(await env.tidal.playlistAdd(OWN, 6239), false, 'on the third page');
+    // looking for it fails: not told as "in it already"
+    env.fake.fault({ path: ITEMS, method: 'GET', status: 500 });
+    await rejects(env.tidal.playlistAdd(OWN, T1), 'tidal-error');
+    // (sent twice by itself: the second answer says "nothing added", the track is there since)
+    d.tracks.push(Object.assign({}, d.tracks[0], { id: 7001 }));
+    env.fake.fault({ path: ITEMS, method: 'POST', taken: true, status: 200, body: { addedItemIds: [] } });
+    assert.strictEqual(await env.tidal.playlistAdd(OWN, 7001), true);
+}));
+
 test('playlistAdd: refusals: not one of the account\'s own (nothing sent), TIDAL\'s 403, no such playlist, bad ids, logged out', () => withEnv((env) =>
     rejects(env.tidal.playlistAdd(THEIRS, T3), 'not-available')
         .then(() => assert.strictEqual(writes(env).length, 0))
@@ -114,7 +129,10 @@ test('taking a playlist out: somebody else\'s goes, by its trn alone; it can be 
         const q = writes(env)[1].query;
         assert.deepStrictEqual([q.folderId, q.uuids], ['root', THEIRS]);
         assert.ok(d.playlists.some((p) => p.uuid === THEIRS));
-        return env.tidal.setFavorite('playlist', EDITORIAL, false).then(() => { throw new Error('no creator: not known whose'); }, (e) => assert.strictEqual(e.code, 'not-available'));
+        return env.tidal.setFavorite('playlist', EDITORIAL, false);
+    }).then((v) => {
+        assert.strictEqual(v, false, 'TIDAL\'s own (EDITORIAL, listed as a favourite): it has no creator');
+        assert.deepStrictEqual(env.fake.removed, ['trn:playlist:' + THEIRS, 'trn:playlist:' + EDITORIAL]);
     })));
 
 test('NEVER removed: the user\'s own playlist, a folder, a playlist whose owner TIDAL does not say; nothing is sent', () => withEnv((env, d) => {
@@ -135,12 +153,58 @@ test('NEVER removed: the user\'s own playlist, a folder, a playlist whose owner 
         });
 }));
 
+test('taken out only when type, creator and the account\'s listing all say somebody else\'s; `own` false in the list exactly then', () => withEnv(async (env, d) => {
+    const X = '77777777-2222-4333-8444-555555555555', wrong = [];
+    for (const type of ['USER', 'EDITORIAL', 'ARTIST', 'PODCAST', undefined]) {
+        for (const creator of [{ id: UID }, { id: 777 }, { id: 0 }, { id: '777' }, {}, undefined]) {
+            for (const listed of ['USER_CREATED', 'USER_FAVORITE', 'SOMETHING', undefined]) {
+                d.playlists = d.playlists.slice(0, 1).concat(pl(X, 'X', creator, 1, { type: type }));
+                d.listedAs = {};
+                d.listedAs[X] = listed;
+                env.fake.removed.length = 0;
+                const said = (await env.tidal.playlists(0, 50)).items[1].own;
+                const code = await env.tidal.setFavorite('playlist', X, false).then(() => 'gone', (e) => e.code);
+                const id = creator && creator.id, theirs = listed === 'USER_FAVORITE' && ((type === 'USER' && id === 777) || (type === 'EDITORIAL' && (id === 777 || id === 0 || id === undefined)));
+                const own = theirs ? false : listed === 'USER_CREATED' || id === UID ? true : undefined;
+                if (code !== (theirs ? 'gone' : 'not-available') || env.fake.removed.length !== (theirs ? 1 : 0) || said !== own) wrong.push([type, creator, listed, said, code]);
+            }
+        }
+    }
+    assert.deepStrictEqual(wrong, []);
+}));
+
+test('the account\'s listing is read before a removal, all of it and fresh: created by the user on its second page, not in it, not readable to its end: nothing is sent', () => withEnv(async (env, d) => {
+    const LIST = '/api/v1/users/' + UID + '/playlistsAndFavoritePlaylists', refuse = (code) => rejects(env.tidal.setFavorite('playlist', THEIRS, false), code);
+    for (let i = 0; i < 60; i++) d.playlists.splice(1, 0, pl('99999999-2222-4333-8444-' + String(100000000000 + i), 'Other ' + i, { id: 777 }, 1));
+    assert.strictEqual(await env.tidal.isFavorite('playlist', THEIRS), true, 'known from now on');
+    d.listedAs = {};
+    d.listedAs[THEIRS] = 'USER_CREATED';
+    await refuse('not-available');
+    d.listedAs = {};
+    env.fake.fault({ path: LIST, skip: 1, status: 500 });
+    await refuse('tidal-error');
+    env.fake.fault({ path: LIST, status: 404 });
+    await refuse('not-available');
+    env.fake.fault({ path: LIST, skip: 1, status: 200, body: { totalNumberOfItems: 64, items: [] } });
+    await refuse('not-available');
+    env.fake.fault({ path: LIST, status: 200, body: { items: [{ type: 'USER_FAVORITE', playlist: d.playlists.filter((p) => p.uuid === THEIRS)[0] }] } });
+    await refuse('not-available');
+    const kept = d.playlists;
+    env.fake.fault({ path: '/api/v1/playlists/' + THEIRS, status: 200, body: kept.filter((p) => p.uuid === THEIRS)[0] });
+    d.playlists = kept.filter((p) => p.uuid !== THEIRS);
+    await refuse('not-available');
+    d.playlists = kept;
+    assert.strictEqual(writes(env).length, 0);
+    assert.strictEqual(await env.tidal.setFavorite('playlist', THEIRS, false), false);
+    assert.deepStrictEqual(env.fake.removed, ['trn:playlist:' + THEIRS]);
+}));
+
 test('playlists say whose they are: own true, false, or nothing when TIDAL does not say; own ones alone with `own`', () => withEnv((env) =>
     env.tidal.playlists(0, 50).then((r) => {
         const own = {};
         r.items.forEach((p) => { own[p.title] = p.own; });
         // (Road trip: creator 0, but TIDAL lists it as USER_CREATED)
-        assert.deepStrictEqual(own, { 'Road trip': true, 'Favourited editorial': undefined, Mine: true, 'Of a friend': false });
+        assert.deepStrictEqual(own, { 'Road trip': true, 'Favourited editorial': false, Mine: true, 'Of a friend': false });
         return env.tidal.playlists(0, 50, true);
     }).then((r) => {
         assert.deepStrictEqual(r.items.map((p) => [p.title, p.own]), [['Mine', true]]);
@@ -176,7 +240,20 @@ test('mixes: a saved one that is a daily one too comes once; other shapes of a s
         assert.deepStrictEqual([r.items[2].subTitle, r.items[2].coverId], ['One More Time', 'b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e']);
         env.fake.fault({ path: '/api/v2/favorites/mixes', status: 403 });
         return env.tidal.mixes(0, 50);
-    }).then((r) => assert.deepStrictEqual([r.items.length, r.total], [2, 2]));
+    }).then((r) => assert.deepStrictEqual([r.items.length, r.total, r.partial], [2, 2, undefined], 'an answer: nothing more to come'));
+}));
+
+test('mixes: the saved ones too slow, on whichever page: the daily ones within 5 s, said to be a part', () => withEnv(async (env, d) => {
+    d.savedMixes = [];
+    for (let i = 0; i < 60; i++) d.savedMixes.push({ id: 'dead' + i, title: 'S' + i });
+    for (const fault of [{ stall: true }, { skip: 1, stall: true }]) {
+        env.fake.fault(Object.assign({ path: '/api/v2/favorites/mixes' }, fault));
+        const from = Date.now(), r = await env.tidal.mixes(0, 50);
+        assert.ok(Date.now() - from < 5000, (Date.now() - from) + ' ms');
+        assert.deepStrictEqual([r.items.map((m) => m.title), r.partial], [['My Mix 1', 'Daily Discovery'], true]);
+    }
+    const whole = await env.tidal.mixes(0, 50);
+    assert.deepStrictEqual([whole.total, whole.partial], [62, undefined]);
 }));
 
 run();
