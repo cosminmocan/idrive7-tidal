@@ -20,6 +20,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 - A list that answers late, or fails after you went on, no longer replaces the screen you are on.
 - A long list whose next part failed while you were elsewhere loads on when you come back to it.
+- A row's menu closes when its list loads again and something else has come to that row: a choice is never made for another
+  item than the one it was opened on.
 
 ## App 0.1.5, service 0.1.6 (2026-12-29)
 
