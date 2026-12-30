@@ -18,6 +18,7 @@ const I = require('./i18n');
 const KB = require('./keyboard');
 const L = require('./listview');
 const M = require('./model');
+const NP = require('./nowplaying');
 const P = require('./pages');
 
 const FIELD = { x: KB.X, y: 50, w: KB.W, h: 54 };
@@ -37,7 +38,7 @@ function state(c, f) {
     if (!q) return { note: I.t('Type a name to search TIDAL') };
     if (q.length < M.MIN_QUERY) return { note: I.t('Type at least two letters') };
     if (f.loading) return { line: I.t('Searching...'), note: I.t('Searching...') };
-    if (f.error) return { line: I.t('The search failed'), note: I.t('The search failed ({0}). Try again in a moment.', f.error), warn: true };
+    if (f.error) return { line: I.t('The search failed'), note: f.error === 'rate-limited' ? I.t(NP.errorText(f.error)) : I.t('The search failed ({0}). Try again in a moment.', f.error), warn: true };
     const n = typeof f.total === 'number' ? f.total : f.items.length;
     return { line: I.n(n, k.one, k.many), note: I.t(k.none) };
 }
@@ -50,11 +51,13 @@ function field(c, f, h, zone) {
     const q = s.search.query;
     const st = state(c, f);
     let right = st.line || '', rc = st.warn ? c.p.warn : c.p.dim;
-    if (h.messageOn(c)) { right = s.message; rc = c.p.warn; }
-    const rw = right ? Math.min(420, c.cv.textWidth(right, 20, { literal: true }) + 10) : 0;
+    const done = h.messageOn(c) && !!s.noteDone;
+    if (h.messageOn(c)) { right = I.t(s.message); rc = done ? c.p.text : c.p.warn; }
+    const rw = right ? Math.min(420, c.cv.textWidth(right, 20, { literal: true }) + 10) + (done ? 26 : 0) : 0;
     const tw = q ? h.txt(c, q, x + 64, y + 38, 30, c.p.text, { w: FIELD.w - 64 - 40 - rw }) : 0;
     cv.fillRect(x + 64 + tw + (q ? 4 : 0), y + 10, 2.5, FIELD.h - 20, zone === 'keys' && h.onPage(c) ? c.p.focus : c.p.dim);
-    if (right) h.txt(c, right, x + FIELD.w - 18, y + 35, 20, rc, { align: 'right', w: 420 });
+    const used = right ? h.txt(c, right, x + FIELD.w - 18, y + 35, 20, rc, { align: 'right', w: 420 }) : 0;
+    if (done) h.icons.tick(cv, x + FIELD.w - 18 - used - 18, y + 28, 22, rc);
 }
 
 /** the keys: each a plate with its letter, a touch target as large as its cell; the highlight on the controller's */
