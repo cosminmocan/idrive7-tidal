@@ -107,7 +107,8 @@ tidal.setFavorite / isFavorite            // kinds 'playlist' (uuid) and 'mix' (
                                           //    account's whole listing both say it is somebody else's (else not-available, nothing sent)
 tidal.folders(offset, limit)              // the account's playlist folders (lib/tidal/folders.js), read only: { id, title, numberOfPlaylists }
 tidal.folder(folderId, offset, limit)     // the playlists in one
-tidal.mixes(offset, limit)                // the saved ones after the daily ones; partial: true when not all of those came in 8 s
+tidal.mixes(offset, limit)                // the saved ones after the daily ones; partial: true when not all of those came in 8 s; read anew each time
+// an answer for an account whose login is gone, or was followed by another one, never comes: login-expired or not-logged-in (lib/tidal.js forAccount)
 tidal.artistRadio(artistId)               // as radio(trackId): artists/<id>/radio, else the artist's mix; not-available
 
 tidal.streamUrl(trackId, quality)         // quality 'HIGH' -> Promise<{ url, codec: 'aac', quality: 'HIGH',

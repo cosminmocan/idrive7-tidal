@@ -855,7 +855,7 @@ one of the account's own, TIDAL refuses the change, or it did not add the track 
 `kind` `playlist` (`itemId` its uuid) and `mix` (`itemId` its id), with `on` and without as for the others; the lists
 `playlists` and `mixes` are asked from TIDAL again. The saved mixes come after the daily ones in `mixes`; when
 not all of them come within 8 seconds (or some cannot be read) the answer has the ones that did, and `partial` `true`: the app
-says that the list is incomplete, and the next request has the rest (the service reads on meanwhile).
+says that the list is incomplete, and the next request reads them all anew.
 
 TIDAL's call that takes a saved playlist out also deletes the user's own playlists and their folders. So the service reads the
 playlist and the account's whole listing of playlists first, and refuses (`not-available`, nothing sent) unless both say that it
