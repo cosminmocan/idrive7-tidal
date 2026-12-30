@@ -68,6 +68,7 @@ const W = 1600, H = 520;
 const POLL_MS = 1500;
 const TOAST_MS = 5000;
 const SAVE_MS = 60000;          // playlistAdd: several requests to TIDAL, one after the other; nobody waits for it on the screen
+const FIRST_WORD_MS = 15000;    // a playlist taken out without an answer yet: said so, and waited for on (SAVE_MS)
 const SLOW_MS = 15000;          // login-start, search, lists: TIDAL is behind them
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const VID = 1;                  // the video's id at the renderer (its own id space)
@@ -296,7 +297,7 @@ function createApp(ctx, kit) {
         loading[token] = true;
         ask(f.source.cmd, params, SLOW_MS).then((a) => {
             delete loading[token];
-            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, params: f.source.params, offset: offset, total: a.total, items: a.items, stale: a.stale === true, order: a.order });
+            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, params: f.source.params, offset: offset, total: a.total, items: a.items, stale: a.stale === true, order: a.order, partial: a.partial });
             else if (!a.ok) dispatch({ type: 'list-failed', key: f.key, params: f.source.params, code: a.error });
             else dispatch({ type: 'list-failed', key: f.key, params: f.source.params, code: 'bad-answer' });
         });
@@ -413,9 +414,11 @@ function createApp(ctx, kit) {
             case 'np-button': NPB.press(s, a.id).forEach(act); return;
             // `then` (F1's heart): the answer goes back to the model as that event, errors and all
             case 'command': {
-                // (a playlist taken out: the service reads all of the account's playlists first)
-                const sent = command(a.cmd, a.params, !!a.then, a.cmd === 'favorite' && a.params.kind === 'playlist' ? SLOW_MS : undefined);
-                if (a.then) sent.then((r) => dispatch({ type: a.then, cmd: a.cmd, params: a.params, answer: r, say: a.say === true }));
+                // a playlist taken out: the service reads all of the account's playlists first
+                const long = a.cmd === 'favorite' && a.params.kind === 'playlist';
+                const sent = command(a.cmd, a.params, !!a.then, long ? SAVE_MS : undefined);
+                const word = long ? setTimeout(() => { if (!stopped) dispatch({ type: 'notice', text: M.noAnswer(a.title) }); }, kit.slowMs || FIRST_WORD_MS) : null;
+                if (a.then) sent.then((r) => { clearTimeout(word); dispatch({ type: a.then, cmd: a.cmd, params: a.params, answer: r, say: a.say === true, title: a.title }); });
                 return;
             }
             // the queue view (F3): play the item at that place of the queue; a row's own target (the kit's tap)

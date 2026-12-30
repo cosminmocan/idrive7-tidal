@@ -75,6 +75,7 @@ function createTidal(o) {
         ctx.dropSession();
         covers.clear();
         favorite.clear();
+        library.forgetSaved();
         return Promise.resolve();
     }
 
@@ -104,7 +105,10 @@ function createTidal(o) {
         videoUrl: stream.videoUrl,
         cover: covers.cover,
         playlistAdd: playlist.playlistAdd,
-        setFavorite: favorite.setFavorite,
+        setFavorite: (kind, id, on) => {
+            const forget = () => { if (kind === 'mix') library.forgetSaved(); };     // (failed: it may have been done all the same)
+            return favorite.setFavorite(kind, id, on).then((v) => { forget(); return v; }, (e) => { forget(); throw e; });
+        },
         isFavorite: favorite.isFavorite,
         lyrics: lyrics.lyrics,
         // the raw GET the library is built on (tools/live-check.js records fixtures with it)

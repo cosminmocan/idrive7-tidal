@@ -299,7 +299,7 @@ function drawListPage(c) {
     if (f.kind === 'search') return drawSearch(c, f);
     const total = typeof f.total === 'number' && f.total > f.items.length ? f.total : f.items.length;
     const picker = f.kind === 'picker', where = f.items.length && !picker ? I.t('{0} of {1}', Math.min(f.sel, f.items.length - 1) + 1, total) : '';
-    caption(c, L.titleOf(f), [f.stale ? I.t('Not up to date (offline)') : '', where].filter(Boolean).join(DOT), true);
+    caption(c, L.titleOf(f), [f.stale ? I.t('Not up to date (offline)') : f.partial ? I.t('Incomplete') : '', where].filter(Boolean).join(DOT), true);
     if (!f.items.length) {
         if (f.loading) centredNote(c, I.t('Loading...'), 250);
         else if (f.error === 'bad-request') centredNote(c, I.t(M.OLD_SERVICE_TEXT), 250);   // a command an older service has not

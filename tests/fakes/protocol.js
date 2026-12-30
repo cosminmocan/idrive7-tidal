@@ -218,7 +218,7 @@ const ANSWER_FIELDS = {
     playlists: listAnswer(playlist),
     playlist: listAnswer(track),
     album: listAnswer(track),
-    mixes: listAnswer(mix),
+    mixes: (e, a) => { listAnswer(mix)(e, a); bool(e, a, 'partial', true); },
     mix: listAnswer(track),
     search: listAnswer(searchItem),
     artist: listAnswer(track),
