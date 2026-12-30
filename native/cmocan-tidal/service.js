@@ -367,7 +367,8 @@ function createService(opts) {
             if (r.order) a.order = r.order;   // (a service from before contract 7 ignores it: the app sees that here)
             a.items.forEach(remember);
             entry.pending = null;
-            if (v && v.partial) a.partial = true;
+            // (short: TIDAL gives no more of it; it is kept as any other)
+            if (v && (v.partial || v.short)) a.partial = true;
             // a part (the saved mixes, a page of moods and genres did not all come): asked again the next time, and a whole one from before stays for no internet
             if (v && v.partial) { if (!entry.value) entry.value = a; entry.at = -Infinity; return a; }
             entry.value = a; entry.at = mono();

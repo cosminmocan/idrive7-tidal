@@ -27,7 +27,7 @@ const { ownOf } = require('./playlist');
 const MAX_PAGES = 10;
 const MAX_LIMIT = 100;
 const MAX_SAVED_MIXES = 500;
-const SAVED_MIXES_MS = 8000;  // the app waits 15 s for the whole answer: the daily ones must not be lost to these
+const SAVED_MIXES_MS = 8000;  // the app waits 15 s for the whole answer: the daily ones must not be lost to these (browse.js: the same)
 const PLAYLISTS_PAGE = 50; // tidalapi: playlistsAndFavoritePlaylists "is limited to 50 by TIDAL"
 const UUID = /^[0-9A-Za-z-]{1,64}$/;
 const MIX_ID = /^[0-9A-Za-z_-]{1,64}$/;
@@ -374,4 +374,4 @@ function createLibrary(ctx, api, o) {
 }
 
 module.exports = { createLibrary: createLibrary, ORDERS: ORDERS, mapTrack: track, mapVideo: video, mapMedia: media, mapAlbum: album, mapPlaylist: playlist, mapMix: mix, mapArtist: artist, mapOwned: owned,
-    modules: modules, paging: paging, slice: slice, bad: bad, needLogin: loggedOut };
+    modules: modules, paging: paging, slice: slice, bad: bad, needLogin: loggedOut, SAVED_MIXES_MS: SAVED_MIXES_MS };
