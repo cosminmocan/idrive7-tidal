@@ -119,6 +119,18 @@ test('model: row-menu opens it on the row (the controller in it: area menu, menu
     assert.strictEqual(ev(s, { type: 'row-menu-cursor', sel: 1 }).rowMenu.sel, 1);
 });
 
+test('a list loaded again under an open menu: it stays on its item, and is gone when another item is at that row', () => {
+    const two = [Object.assign({}, PLAYLIST, { own: false }), Object.assign({}, PLAYLIST, { uuid: '4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e', title: 'Other', own: false })];
+    [[EIGHT.slice(3), 'tracks'], [two, 'playlists'], [[ALBUM, Object.assign({}, ALBUM, { id: 9 })], 'albums'], [[{ id: 'm1', title: '1' }, { id: 'm2', title: '2' }], 'mixes']].forEach((x) => {
+        const s = menuOn(list(x[0], x[1]), 0), again = (items) => ev(s, { type: 'list-loaded', key: 'k', offset: 0, total: items.length, items: items });
+        assert.deepStrictEqual([!!s.rowMenu, again(x[0].slice(1)).rowMenu, again([]).rowMenu], [true, null, null], x[1]);
+        assert.ok(again(x[0].slice(0, 1)).rowMenu, 'the item is where it was');
+    });
+    // a track and a video can have the same number
+    const s = menuOn(list([TRACK]), 0);
+    assert.strictEqual(ev(s, { type: 'list-loaded', key: 'k', offset: 0, total: 1, items: [Object.assign({}, TRACK, { kind: 'video' })] }).rowMenu, null);
+});
+
 test('model: back closes the menu, not the list; a scroll, another row, another list or screen close it too', () => {
     const s = menuOn(list(EIGHT), 3);
     const b = ev(s, { type: 'back' });

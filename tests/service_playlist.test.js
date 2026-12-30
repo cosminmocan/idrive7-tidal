@@ -71,6 +71,24 @@ test('favorite: somebody else\'s playlist and a mix, out and in again; read with
     for (const bad of [{ kind: 'mix', itemId: 1 }, { kind: 'mix', itemId: 'a,b' }, { kind: 'track', itemId: OWN }]) assert.strictEqual((await ask(Object.assign({ cmd: 'favorite', on: true }, bad))).error, 'bad-request', JSON.stringify(bad));
 }));
 
+test('the login lost and another account\'s, while a list of the first one is on its way: it is not answered with, nor kept', () => withService(async (ask, env, d) => {
+    assert.strictEqual(titles(await ask({ cmd: 'mixes' })).length, 2);
+    env.fake.fault({ path: /playlistsAndFavoritePlaylists/, delayMs: 3500, status: 200, body: { totalNumberOfItems: 1, items: [{ type: 'USER_CREATED', playlist: pl(OWN, 'Secret of A', UID, 1) }] } });
+    const late = ask({ cmd: 'playlists' });
+    env.fake.fault({ path: /albums/, status: 401, body: { status: 401, subStatus: 11003 } });
+    env.fake.fault({ path: '/auth/v1/oauth2/token', status: 400, body: { error: 'invalid_grant' } });
+    assert.strictEqual((await ask({ cmd: 'album', albumId: 17927863 })).error, 'login-expired');
+    assert.strictEqual((await ask({ cmd: 'mixes' })).error, 'not-logged-in', 'what was kept is not for nobody either');
+    Object.assign(d, { userId: 555, savedMixes: d.otherMixes });
+    await ask({ cmd: 'login-start' });
+    env.fake.approve();
+    const login = async () => (await ask({ cmd: 'status' })).state.login;
+    for (const end = Date.now() + 8000; (await login()) !== 'logged-in'; await new Promise((r) => setTimeout(r, 50))) { env.clock.t += 5000; assert.ok(Date.now() < end, 'not logged in'); }
+    const both = await Promise.all([ask({ cmd: 'playlists' }), late]);
+    assert.deepStrictEqual([titles(both[0])[0], both[1].error], ['Road trip', 'not-logged-in']);
+    assert.deepStrictEqual([titles(await ask({ cmd: 'playlists' }))[0], titles(await ask({ cmd: 'mixes' })).length], ['Road trip', 3]);
+}), { timeout: 20000 });
+
 test('mixes: the saved ones did not come in time: the daily ones, and the next question asks TIDAL again; without internet the last whole list', () => withService(async (ask, env, d, h) => {
     d.savedMixes = d.otherMixes;
     const mixes = () => ask({ cmd: 'mixes' }), slow = () => env.fake.fault({ path: '/api/v2/favorites/mixes', status: 500 });

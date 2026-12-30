@@ -17,8 +17,8 @@
  * The mixes and a mix's tracks come whole in one page (TIDAL's /pages): the module pages them itself, with total.
  * Contract 7: a playlist says whether it is the account's own (`own`, playlist.js; absent when TIDAL does not say), and the
  * saved mixes (v2 favorites/mixes) come after the daily ones; when TIDAL refuses those, the daily ones alone; when not
- * all of them are there within SAVED_MIXES_MS, or a page of them fails, the ones that came, with `partial: true`; the reading goes
- * on, and the next question gets what it found.
+ * all of them are there within SAVED_MIXES_MS, or a page of them fails, the ones that came, with `partial: true`; the next
+ * question reads them anew.
  * An item that cannot be read is dropped; a track that cannot be streamed is kept with streamReady false.
  */
 const E = require('./errors');
@@ -28,7 +28,6 @@ const MAX_PAGES = 10;
 const MAX_LIMIT = 100;
 const MAX_SAVED_MIXES = 500;
 const SAVED_MIXES_MS = 8000;  // the app waits 15 s for the whole answer: the daily ones must not be lost to these
-const SAVED_KEEP_MS = 60000;  // a reading that ended after nobody waited for it any more is good for the next question
 const PLAYLISTS_PAGE = 50; // tidalapi: playlistsAndFavoritePlaylists "is limited to 50 by TIDAL"
 const UUID = /^[0-9A-Za-z-]{1,64}$/;
 const MIX_ID = /^[0-9A-Za-z_-]{1,64}$/;
@@ -244,32 +243,22 @@ function createLibrary(ctx, api, o) {
         return { items: items.slice(pg.offset, pg.offset + pg.limit), total: items.length };
     }
 
-    let reading = null;     // the saved mixes on their way: { items, whole, over, at, ended: Promise }
-    /** the saved mixes read anew, a page after the other; what came so far is in items */
-    function readSaved() {
-        const r = { items: [], whole: false, over: false, at: 0, ended: null };
-        const end = (whole) => { r.whole = whole; r.over = true; r.at = ctx.mono(); };
-        r.ended = paged('favorites/mixes', {}, { offset: 0, limit: MAX_SAVED_MIXES }, plain, (x) => { const m = mix(x); if (m) r.items.push(m); return m; }, undefined, true).then(() => end(true), (e) => {
-            ctx.log('tidal: saved mixes not read: ' + e.message);
-            // a refusal is TIDAL's answer; anything else may be different the next time
-            end([401, 403, 404].indexOf(e.status) >= 0 && e.code !== 'rate-limited');
-        });
-        return r;
-    }
-    /** { items, partial }: waits SAVED_MIXES_MS at most */
+    /** the saved mixes, a page after the other, for SAVED_MIXES_MS at most: { items, partial } (partial: some did not come) */
     function savedMixes() {
-        if (!reading || (reading.over && (!reading.whole || ctx.mono() - reading.at > SAVED_KEEP_MS))) reading = readSaved();
-        const r = reading;
-        let timer = null;
-        const late = new Promise((resolve) => { timer = setTimeout(resolve, SAVED_MIXES_MS); });
-        return Promise.race([r.ended, late]).then(() => {
-            clearTimeout(timer);
-            if (r.over && reading === r) reading = null;
-            return { items: r.items.slice(), partial: !r.whole };
+        const items = [];
+        let first = true, over = false, timer = null;
+        const late = new Promise((resolve) => { timer = setTimeout(() => resolve(false), SAVED_MIXES_MS); });
+        // (over: no further page is asked)
+        const pick = (json) => { first = false; return over ? {} : plain(json); };
+        const whole = paged('favorites/mixes', {}, { offset: 0, limit: MAX_SAVED_MIXES }, pick, (x) => { const m = mix(x); if (m) items.push(m); return m; }, undefined, true).then(() => true, (e) => {
+            if (e.code === 'login-expired' || e.code === 'not-logged-in') throw e;
+            ctx.log('tidal: saved mixes not read: ' + e.message);
+            // TIDAL refusing the first page: there are none to be had; anything else may be different the next time
+            return first && [401, 403, 404].indexOf(e.status) >= 0 && e.code !== 'rate-limited';
         });
+        const end = () => { over = true; clearTimeout(timer); };
+        return Promise.race([whole, late]).then((all) => { end(); return { items: items.slice(), partial: !all }; }, (e) => { end(); throw e; });
     }
-    /** a mix saved or taken out, a logout: what is on its way is from before */
-    function forgetSaved() { reading = null; }
 
     function mixes(offset, limit) {
         const pg = paging(offset, limit);
@@ -375,7 +364,7 @@ function createLibrary(ctx, api, o) {
             (json) => (isObj(json[k]) ? plain(json[k]) : { items: [] }), SEARCH[k]);
     }
 
-    return { favorites: favorites, playlists: playlists, playlist: playlistTracks, album: albumTracks, mixes: mixes, forgetSaved: forgetSaved, mix: mixTracks, track: oneTrack,
+    return { favorites: favorites, playlists: playlists, playlist: playlistTracks, album: albumTracks, mixes: mixes, mix: mixTracks, track: oneTrack,
         video: oneVideo, search: search, artist: artistTracks,
         artistAlbums: artistAlbums, artistVideos: artistVideos, similar: similar };
 }

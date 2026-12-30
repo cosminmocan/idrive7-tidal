@@ -7,6 +7,8 @@
  * - a 401 causes one refresh and one retry; any number of requests that need a refresh at once share one;
  * - a refresh TIDAL refuses (400/401) deletes the session: 'login-expired'; not when the answer is about our request
  *   or the client (invalid_client, ...) or is not TIDAL's at all (no JSON): the login itself may be good;
+ * - a request is for the account that was logged in when it was asked for (ctx.account): after a login's end, or another
+ *   login, it is not sent, and not answered: 'not-logged-in' ('login-expired' while nobody is, TIDAL having refused the login);
  * - after a 429 (or TIDAL's abuse 403) nothing is sent until TIDAL's wait is over (tidalapi's backoff).
  *
  *   get(path, params, { v2 }) -> Promise<JSON>       v2: at api.tidal.com/v2 (contract 7: playlist folders, saved mixes)
@@ -49,7 +51,7 @@ function createApi(ctx) {
                 return undefined;
             }
             if ((res.status === 400 || res.status === 401) && j && NOT_THE_LOGIN.indexOf(j.error) < 0) {
-                if (ctx.session === s) ctx.dropSession();
+                if (ctx.session === s) ctx.dropSession(true);
                 throw E.tidalError('login-expired', 'TIDAL refused the saved login: ' + res.status + ' ' + ((j && (j.error_description || j.error)) || ''), { status: res.status });
             }
             throw E.fromAnswer(res, 'the token refresh');
@@ -66,11 +68,12 @@ function createApi(ctx) {
     function send(path, params, retried, o) {
         const w = o.w;
         const s = ctx.session;
-        if (!s) return Promise.reject(E.tidalError('not-logged-in', 'not logged in'));
+        if (!s || ctx.account !== o.account) return Promise.reject(ctx.gone(o.account));
         const token = { tokenType: s.tokenType || 'Bearer', accessToken: s.accessToken };
         const q = { countryCode: s.countryCode };
         Object.keys(params || {}).forEach((k) => { if (params[k] !== undefined && params[k] !== null) q[k] = params[k]; });
         return H.apiRequest(ctx, w ? w.method : 'GET', path, q, token, w ? w.form : null, { v2: o.v2, headers: w ? w.headers : undefined }).then((res) => {
+            if (ctx.account !== o.account) throw ctx.gone(o.account);
             if (res.status >= 200 && res.status < 300) {
                 if (!w && res.json === null) throw E.tidalError('tidal-error', 'not JSON from ' + path, { status: res.status });
                 return { json: res.json, headers: res.headers || {} };
@@ -92,6 +95,7 @@ function createApi(ctx) {
     function call(path, params, o) {
         const s = ctx.session;
         if (!s) return Promise.reject(E.tidalError('not-logged-in', 'not logged in'));
+        o.account = ctx.account;
         const wait = backoffUntil - ctx.mono();
         if (wait > 0) return Promise.reject(E.tidalError('rate-limited', 'waiting as TIDAL asked', { retryAfter: Math.ceil(wait / 1000) }));
         let first = Promise.resolve();

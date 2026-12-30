@@ -250,17 +250,52 @@ test('mixes: the saved ones too slow, on whichever page: what came, well inside 
     d.savedMixes = [];
     for (let i = 0; i < 60; i++) d.savedMixes.push({ id: 'dead' + i, title: 'S' + i });
     const MIXES = '/api/v2/favorites/mixes', asked = () => env.fake.requests(MIXES).length;
-    // the second page comes after 9 s: the first one is shown, and the read that went on answers the next question
+    // the second page comes after 9 s: the first one is shown; the next question reads all of it anew
     env.fake.fault({ path: MIXES, skip: 1, delayMs: 9000, status: 200, body: { totalNumberOfItems: 60, items: d.savedMixes.slice(50) } });
     const from = Date.now(), r = await env.tidal.mixes(0, 100);
     assert.ok(Date.now() - from < 10000, (Date.now() - from) + ' ms');
     assert.deepStrictEqual([r.items.slice(0, 3).map((m) => m.title), r.total, r.partial], [['My Mix 1', 'Daily Discovery', 'S0'], 52, true]);
     const whole = await env.tidal.mixes(0, 100);
-    assert.deepStrictEqual([whole.total, whole.partial, asked()], [62, undefined, 2]);
-    // read anew after that; a page that fails: the ones before it, and all of them the next time
-    env.fake.fault({ path: MIXES, skip: 1, status: 500 });
-    const some = await env.tidal.mixes(0, 100), all = await env.tidal.mixes(0, 100);
-    assert.deepStrictEqual([some.total, some.partial, all.total, all.partial], [52, true, 62, undefined]);
+    assert.deepStrictEqual([whole.total, whole.partial, asked()], [62, undefined, 4]);
+    // a page that fails or is refused: the ones before it, and all of them the next time
+    for (const status of [500, 403, 404]) {
+        env.fake.fault({ path: MIXES, skip: 1, status: status });
+        const some = await env.tidal.mixes(0, 100), all = await env.tidal.mixes(0, 100);
+        assert.deepStrictEqual([some.total, some.partial, all.total, all.partial], [52, true, 62, undefined], String(status));
+    }
+    // the login lost on the second page: that is said, nothing else
+    env.fake.fault({ path: MIXES, skip: 1, status: 401, body: { status: 401, subStatus: 11003 } });
+    env.fake.fault({ path: '/auth/v1/oauth2/token', status: 400, body: { error: 'invalid_grant' } });
+    await rejects(env.tidal.mixes(0, 100), 'login-expired');
+    assert.strictEqual(env.tidal.loggedIn(), false);
 }), { timeout: 30000 });
+
+/** the login lost (TIDAL refuses it, or a logout) and another account logged in, on its phone's approval */
+async function anotherLogin(env, how) {
+    if (how === 'logout') await env.tidal.logout();
+    else {
+        env.fake.fault({ path: /albums/, status: 401, body: { status: 401, subStatus: 11003 } });
+        env.fake.fault({ path: '/auth/v1/oauth2/token', status: 400, body: { error: 'invalid_grant' } });
+        await rejects(env.tidal.album(17927863, 0, 5), 'login-expired');
+    }
+    env.fake.data.userId = 555;
+    await env.tidal.loginStart();
+    env.fake.approve();
+    env.clock.t += 20000;
+    assert.strictEqual((await env.tidal.loginPoll()).state, 'authorized');
+}
+for (const how of ['refused', 'logout']) test('another account logs in while an answer for the last one is on its way (' + how + '): it never comes, whatever was asked; what was kept is not used', () => withEnv(async (env, d) => {
+    d.savedMixes = [{ id: 'aaaa', title: 'Of A' }];
+    assert.strictEqual(await env.tidal.isFavorite('mix', 'aaaa'), true);
+    const SLOW = [[/favorites\/mixes$/, () => env.tidal.mixes(0, 50)], [/playlistsAndFavoritePlaylists/, () => env.tidal.playlists(0, 50)], [/favorites\/tracks/, () => env.tidal.favorites('tracks', 0, 50)],
+        [/mixes\/add/, () => env.tidal.setFavorite('mix', 'aaaabbbbcccc', true)], [/tracks\/17927864$/, () => env.tidal.track(17927864)]];
+    const late = SLOW.map((x) => { env.fake.fault({ path: x[0], delayMs: 900, status: 200, body: { totalNumberOfItems: 0, items: [], id: 17927864, title: 'x' } }); return x[1]().then(() => 'an answer', (e) => e.code); });
+    await new Promise((r) => setTimeout(r, 100));
+    await anotherLogin(env, how);
+    assert.deepStrictEqual(await Promise.all(late), SLOW.map(() => 'not-logged-in'));
+    d.savedMixes = [{ id: 'bbbb', title: 'Of B' }];
+    assert.deepStrictEqual((await env.tidal.mixes(0, 50)).items.map((m) => m.title).slice(2), ['Of B']);
+    assert.deepStrictEqual([await env.tidal.isFavorite('mix', 'aaaa'), await env.tidal.isFavorite('mix', 'bbbb')], [false, true]);
+}), { timeout: 20000 });
 
 run();
