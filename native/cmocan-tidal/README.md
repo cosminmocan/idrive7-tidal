@@ -48,7 +48,7 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   before has ended.
 - **Ahead of play** (C1, `trackdata.js`): the track playing is loaded whole into memory, then the next two of the play order, one
   after the other; 24 MB (10 minutes) a track and 48 MB in all at most (a longer track goes through a window of 8 MB). A break is tried
-  again for as long as the player has something to play. When nothing has been heard for 5 s because nothing comes, or the next track has no
+  again for as long as the player has something to play. When nothing has been heard for 5 s because nothing comes, or only a trickle (under 64 KB), or the next track has no
   address for lack of internet, the queue goes on with its next track that is in memory or kept; with none it waits 2 minutes
   and ends in `offline`.
 - **Songs kept in the car** (C1, contract 8, `saved.js`; `prefs.keepSongs`, off by default): a track played to its end for the

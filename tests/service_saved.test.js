@@ -247,10 +247,10 @@ async function stalling(ms) {
     await new Promise((r) => srv.listen(0, '127.0.0.1', r));
     return { url: 'http://127.0.0.1:' + srv.address().port + '/x', close: () => new Promise((r) => srv.close(r)) };
 }
-/** track 1 kept in the state folder of a service that plays with QUEUED; track 2 from `slow` */
-async function withKept(slow, skipMs, fn) {
+/** track 1 kept in the state folder of a service that plays with `player` (QUEUED); track 2 from `slow` */
+async function withKept(slow, skipMs, fn, player) {
     const files = await createFileServer({ size: 5000 });
-    const h = await setup(files, { service: { playerArgs: ['-e', QUEUED[1]], playerBin: process.execPath, localSkipMs: skipMs }, tidal: { streamUrl: (id, q) => ({ url: id === 2 ? slow.url : files.url('t' + id), codec: 'aac', quality: q }) } });
+    const h = await setup(files, { service: { playerArgs: ['-e', player || QUEUED[1]], playerBin: process.execPath, localSkipMs: skipMs }, tidal: { streamUrl: (id, q) => ({ url: id === 2 ? slow.url : files.url('t' + id), codec: 'aac', quality: q }) } });
     try {
         await playOut(h, 1, 2);
         await until(() => bins(h).length === 1, 8000, 'kept');
@@ -320,6 +320,39 @@ test('chosen with next, its first byte comes late: it is waited for three times 
         await until(() => st(h).then((p) => p.queueIndex === 1 && p.state === 'playing'), 8000, 'track 2 plays');
         assert.ok(!said(h, /no internet/), 'not left');
     });
+});
+
+/** a server that sends 100 bytes every 100 ms, a tenth of what QUEUED plays; or, with `ms`, nothing for so long, then 5000 bytes and 0.4 s later the rest */
+async function trickling(ms) {
+    const srv = require('http').createServer((req, res) => {
+        let n = 0;
+        const t = setInterval(() => { if (n === 0) res.writeHead(200, { 'Content-Length': '30000' }); res.write(pattern(n, n + 100)); n += 100; }, 100);
+        if (ms) { clearInterval(t); setTimeout(() => { res.writeHead(200, { 'Content-Length': '30000' }); res.write(pattern(0, 5000)); setTimeout(() => res.end(pattern(5000, 30000)), 400); }, ms); }
+        res.on('close', () => clearInterval(t));
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    return { url: 'http://127.0.0.1:' + srv.address().port + '/x', close: () => new Promise((r) => srv.close(r)) };
+}
+/** as the real player: nothing is heard before `prebuffer` seconds are there (QUEUED plays every byte at once) */
+const PREBUFFER = QUEUED[1].replace('if (pos + 0.05 <= got / S)', 'if (pos + 0.05 <= got / S && (pos > 0 || over || got / S >= 1.5))');
+
+test('a signal so weak that only a trickle comes: on to a kept track after localSkipMs of silence', async () => {
+    await withKept(await trickling(0), 1000, async (h) => {
+        await h.req({ cmd: 'play', tracks: [2, 1], index: 0 });
+        const t0 = Date.now();
+        await until(() => st(h).then((p) => p.queueIndex === 1), 8000, 'on to track 1');
+        const t = Date.now() - t0;
+        assert.ok(t > 900 && t < 4000, 'after ' + t);
+        assert.ok(said(h, /track 2: no internet, on to track 1/));
+    }, PREBUFFER);
+});
+
+test('a first byte that comes late, the rest soon after: the song chosen is not left', async () => {
+    await withKept(await trickling(1600), 1000, async (h) => {
+        await h.req({ cmd: 'play', tracks: [2, 1], index: 0 });
+        await until(() => st(h).then((p) => p.queueIndex === 0 && p.state === 'playing' && p.position > 0.5), 8000, 'track 2 plays');
+        assert.ok(!said(h, /no internet/), 'not left');
+    }, PREBUFFER);
 });
 
 test('a long mix and a player that reads slowly: only the window is in memory; the tracks after it are still loaded ahead', async () => {
