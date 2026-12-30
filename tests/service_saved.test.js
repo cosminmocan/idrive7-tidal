@@ -355,6 +355,24 @@ test('a first byte that comes late, the rest soon after: the song chosen is not 
     }, PREBUFFER);
 });
 
+test('a slow connection that does load the song is not left, though nothing is heard for longer than localSkipMs', async () => {
+    // 200 kB a second, the sound begins at 400 kB: 2 s of silence, 1 s allowed
+    const srv = require('http').createServer((req, res) => {
+        res.writeHead(200, { 'Content-Length': '600000' });
+        let n = 0;
+        const t = setInterval(() => { res.write(pattern(n, n + 20000)); n += 20000; if (n === 600000) { clearInterval(t); res.end(); } }, 100);
+        res.on('close', () => clearInterval(t));
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    await withKept({ url: 'http://127.0.0.1:' + srv.address().port + '/x', close: () => new Promise((r) => srv.close(r)) }, 1000, async (h) => {
+        await h.req({ cmd: 'play', tracks: [2, 1], index: 0 });
+        const t0 = Date.now();
+        await until(() => st(h).then((p) => p.queueIndex === 0 && p.state === 'playing'), 8000, 'track 2 plays');
+        assert.ok(Date.now() - t0 > 1500, 'silent for longer than localSkipMs: ' + (Date.now() - t0));
+        assert.ok(!said(h, /no internet/), 'not left');
+    }, PREBUFFER.replace('>= 1.5', '>= 40'));
+});
+
 test('a long mix and a player that reads slowly: only the window is in memory; the tracks after it are still loaded ahead', async () => {
     const size = 160 * 1024 * 1024, small = await createFileServer({ size: SIZE });
     // (a server of its own process: its buffers are not the service's)
