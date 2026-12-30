@@ -490,8 +490,9 @@ function reduce(s, ev) {
     // (the search page's list changes with the text typed: the same page, the controller stays where it is)
     const typed = a && b && a.kind === 'search' && b.kind === 'search';
     if (n.screen !== s.screen || n.stack.length !== s.stack.length || (a && b && a.key !== b.key && !typed)) {
-        // come back to a list that failed while another screen was on: asked for again (not from its own error page)
-        if (n.screen === 'LIST' && s.screen !== 'ERROR' && b.error && !b.items.length && b.kind !== 'search') n = withTop(n, assign(b, { loading: true, error: null }));
+        // come back to a list that failed while another screen was on: asked for again (not from the page its own failure
+        // led to: that would go in a circle)
+        if (n.screen === 'LIST' && ['LIST', 'LIBRARY', 'NOW_PLAYING'].indexOf(s.screen) >= 0 && b.error && !b.items.length && b.kind !== 'search') n = withTop(n, assign(b, { loading: true, error: null }));
         return assign(n, { focus: arrive(n, s) });
     }
     return n;
@@ -594,7 +595,7 @@ function step(s, ev) {
             st[i] = assign(s.stack[i], { loading: false, error: typeof ev.code === 'string' ? ev.code : 'error' });
             const n = assign(s, { stack: st });
             // an order TIDAL does not take: the list as TIDAL has it, and a note (the choice is kept: it may work next time)
-            if (st[i].error === 'tidal-error' && s.stack[i].source.params.order) {
+            if (st[i].error === 'tidal-error' && !st[i].items.length && s.stack[i].source.params.order) {
                 st[i] = reloaded(s.stack[i], sorted(s.stack[i].source.params, {}));
                 return s.screen === 'LIST' && i === s.stack.length - 1 ? assign(n, { message: NO_SORT_TEXT }) : n;
             }

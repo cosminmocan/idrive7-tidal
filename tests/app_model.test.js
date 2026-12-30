@@ -359,6 +359,10 @@ test('a list that failed after the user went on: the screen stays, and the list 
     assert.deepStrictEqual([seen.screen, M.top(seen).loading, M.top(seen).error], ['LIST', true, null], 'come back to it: asked for again');
     const shown = go(opened, { type: 'list-failed', key: 'fav-tracks', code: 'tidal-error' }, { type: 'back' });
     assert.deepStrictEqual([shown.screen, M.top(shown).loading, M.top(shown).error], ['LIST', false, 'tidal-error'], 'back from its own error page: not a circle');
+    // TIDAL out of reach though the car is online: the offline page goes with the next status, the list is not asked for in a circle
+    const off = go(opened, { type: 'list-failed', key: 'fav-tracks', code: 'offline' });
+    const on = go(off, LOGGED_IN);
+    assert.deepStrictEqual([off.screen, on.screen, M.top(on).loading, M.top(on).error], ['OFFLINE', 'LIST', false, 'offline']);
     const under = go(opened, { type: 'open-list', key: 'album:1', title: 'B', kind: 'tracks', source: { cmd: 'album', params: { albumId: 1 } } });
     assert.strictEqual(go(under, { type: 'list-failed', key: 'fav-tracks', code: 'tidal-error' }).screen, 'LIST', 'a list under the one shown');
     assert.strictEqual(go(opened, { type: 'list-failed', key: 'fav-tracks', code: 'tidal-error' }).screen, 'ERROR', 'the list shown: as before');

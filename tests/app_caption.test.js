@@ -141,6 +141,9 @@ test('sort: an order TIDAL refuses: the list as TIDAL has it and a note, not an 
     s = M.reduce(s, { type: 'list-failed', key: 'fav-tracks', params: { kind: 'tracks', order: 'ALBUM' }, code: 'tidal-error' });
     assert.deepStrictEqual([s.screen, s.message, paramsOf(s), M.top(s).loading], ['LIST', 'TIDAL could not sort this list', { kind: 'tracks' }, true]);
     assert.strictEqual(M.reduce(s, { type: 'list-failed', key: 'fav-tracks', params: { kind: 'tracks' }, code: 'tidal-error' }).screen, 'ERROR', 'then as any list');
+    // a later page that fails: the list stays sorted
+    const some = evs(favs(3), [{ type: 'sort', order: 'ALBUM' }, { type: 'list-loaded', key: 'fav-tracks', offset: 0, total: 90, items: rows(50) }, { type: 'list-failed', key: 'fav-tracks', code: 'tidal-error' }]);
+    assert.deepStrictEqual([paramsOf(some).order, M.top(some).items.length], ['ALBUM', 50]);
 });
 
 /* ---------- the artist's radio ---------- */
