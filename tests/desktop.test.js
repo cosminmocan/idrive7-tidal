@@ -215,6 +215,48 @@ t.test('Save to... in a track\'s menu: the track is in the user\'s own playlist,
     await shot('saved');
 }, slow);
 
+t.test('a folder of the playlists and a mood: each opens the next, a playlist in one plays; push left goes up again', async () => {
+    const paths = (re) => d.desktop.fake.log.filter((r) => re.test(r.path)).map((r) => r.method + ' ' + r.path.replace(/^.*\/v[12]\//, ''));
+    const seen = async (re, what) => { for (const end = Date.now() + 20000; !paths(re).length; await sleep(100)) assert(Date.now() < end, what); await d.settle(); };
+    await tap(BAR.home);
+    await tap(row(4));
+    await seen(/playlists\/folders$/, 'the folders were not asked for');
+    await shot('playlists-folders');
+    const playlists = await look();
+    await tap([1780, 108]);
+    await until(playlists, false, 'the Folders button did nothing');
+    await d.settle();
+    await shot('folders');
+    const folders = await look();
+    await tap(row(1));
+    await until(folders, false, 'the folder did not open');
+    await d.settle();
+    await shot('folder');
+    await d.push('W');
+    await until(folders, true, 'not back at the folders');
+    await d.push('W');
+    await until(playlists, true, 'not back at the playlists');
+    await d.push('W');
+    await d.settle();
+    // Moods & genres: the eighth row
+    await d.turn(4);
+    await d.press();
+    await seen(/pages\/moods$/, 'the moods were not asked for');
+    await shot('moods');
+    await tap(row(1));                      // Moods & Activities
+    await tap(row(1));                      // Party
+    await seen(/pages\/mood_party$/, 'the mood was not asked for');
+    await shot('mood');
+    await tap(row(1));                      // Party Playlists, all sixty of them
+    await seen(/pages\/show\/more\/party$/, 'show more was not asked for');
+    await tap(row(2));
+    await seen(/playlists\/eeeeeeee[^/]*\/items$/, 'the playlist was not asked for');
+    await tap(row(1));
+    await d.wait('player.queueLength', 50);  // what the list has loaded (what played before is shorter)
+    await d.wait('player.state', 'playing');
+    assert.deepStrictEqual(paths(/my-collection/).filter((x) => !/^GET /.test(x)), []);
+}, slow);
+
 t.test('the end: nothing is left running, no folder left, no error on the page', async () => {
     const errors = d.page.errors, pids = [d.desktop.emuPid, d.page.pid], sock = d.sock;
     await d.close();

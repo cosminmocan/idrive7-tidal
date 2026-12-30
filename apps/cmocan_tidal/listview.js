@@ -20,6 +20,8 @@
  *   albumsActs, similarActs(state, i)   contract 7: the albums of an artist row, the albums like an album row, else []
  *   Moods and genres (contract 7, `browse`): a list of kind 'pages', its rows { page, title, of }: a press opens that page; of: what is in
  *                          a section, its word at the right
+ *   FOLDERS                the 'open-list' act of the account's playlist folders (contract 7): a list of kind 'folders', its rows
+ *                          { id, title, numberOfPlaylists }; a press lists the playlists in it. Folders are only looked into
  *   openAlbumsOf, openSinglesOf, openVideosOf(id, name), openSimilar(kind, id, title)   the 'open-list' acts of an artist's
  *                          albums, singles and EPs, videos; of the albums like an album, the artists like an artist
  *   saveActs(state, i)     "Save to..." of a track row (contract 7): [{ type: 'open-list', kind: 'picker', ... }], else []. That list's
@@ -38,7 +40,7 @@
  *   artistRadio({ id, name })   that artist's radio act
  *   needMore(frame)        the next page to ask for ({ key, cmd, params }) when the selection, or the last row shown,
  *                          nears the end of what is loaded (every list command is paged: favorites, playlists, playlist,
- *                          album, mixes, mix, search, artist, artistAlbums, artistVideos, similar, browse), else null
+ *                          album, mixes, mix, search, artist, artistAlbums, artistVideos, similar, browse, folders, folder), else null
  * Rows are 70 high from y 92 (docs/ui-redesign.md, section 3: six on a screen); search's results: 78 high from y 114
  * (its keyboard's rows, keyboard.js).
  * Node 8.9.4 syntax.
@@ -50,7 +52,7 @@ const SO = require('./sort');
 const Y0 = 92, ROW_H = 70, VISIBLE = 6;
 const SEARCH_Y0 = 114, SEARCH_ROW_H = 78, SEARCH_VISIBLE = 5;
 const PAGED = { favorites: true, playlists: true, playlist: true, album: true, mixes: true, mix: true, search: true, artist: true,
-    artistAlbums: true, artistVideos: true, similar: true, browse: true };
+    artistAlbums: true, artistVideos: true, similar: true, browse: true, folders: true, folder: true };
 const PAGE = 50, MAX_PLAY = 1000;
 const ON = ['playing', 'paused', 'buffering', 'loading'];
 
@@ -76,7 +78,7 @@ const LIBRARY = [
 ];
 
 /** a list's or a queue's title: My music's own lists in the language in use, any other is TIDAL's */
-function titleOf(f) { const r = LIBRARY.filter((x) => x.act.key && x.act.key === f.key)[0]; return r ? I.t(r.label) : f.title; }
+function titleOf(f) { const r = LIBRARY.filter((x) => x.act.key && x.act.key === f.key)[0]; return r ? I.t(r.label) : f.kind === 'folders' ? I.t('Folders') : f.title; }
 function frameOf(s) { return s.stack.length ? s.stack[s.stack.length - 1] : null; }
 /** what the list's items are: search's results are of the kind searched for (videos are rows as tracks are) */
 function kindOf(f) {
@@ -145,6 +147,7 @@ function itemActs(s, f, i) {
     }
     const k = kindOf(f);
     if (k === 'pages') return [openPage(it)];
+    if (k === 'folders') return [{ type: 'open-list', key: 'folder:' + it.id, title: String(it.title || ''), kind: 'playlists', source: { cmd: 'folder', params: { folderId: it.id } } }];
     if (k === 'albums') return [openAlbum(it.id, it.title)];
     if (k === 'playlists') return [{ type: 'open-list', key: 'playlist:' + it.uuid, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'playlist', params: { uuid: it.uuid } } }];
     // an artist found by search: the artist's tracks (the contract's `artist`), a track list as any other
@@ -152,6 +155,8 @@ function itemActs(s, f, i) {
     if (f.kind === 'mixes') return [{ type: 'open-list', key: 'mix:' + it.id, title: String(it.title || ''), kind: 'tracks', source: { cmd: 'mix', params: { mixId: it.id } } }];
     return [];
 }
+
+const FOLDERS = { type: 'open-list', key: 'folders', title: 'Folders', kind: 'folders', source: { cmd: 'folders', params: {} } };
 
 /** row i of the list shown: { f, it, kind }, or null; kind: 'tracks' (one that can be played), 'albums', 'playlists', ... */
 function rowOf(s, i) {
@@ -196,6 +201,8 @@ function pickActs(s, f, i) {
 function favItem(s, i) {
     const f = frameOf(s), r = rowOf(s, i);
     if (s.screen === 'LIST' && f && f.kind === 'picker') return i === 0 ? { kind: 'track', itemId: f.track.id } : null;
+    // (in a folder nothing is changed: the list of playlists has every one of them)
+    if (r && r.kind === 'playlists' && r.f.source.cmd === 'folder') return null;
     if (r && r.kind === 'playlists') return r.it.own === false && typeof r.it.uuid === 'string' ? { kind: 'playlist', itemId: r.it.uuid } : null;
     if (r && r.kind === 'mixes') return typeof r.it.id === 'string' && r.it.id ? { kind: 'mix', itemId: r.it.id } : null;
     if (!r || !hasId(r.it)) return null;
@@ -223,7 +230,7 @@ function favoriteActs(s, i) {
 
 function collectionActs(s, i, shuffle) {
     const r = rowOf(s, i);
-    if (!r || r.kind === 'tracks' || r.kind === 'pages' || r.it.numberOfTracks === 0) return [];
+    if (!r || r.kind === 'tracks' || r.kind === 'pages' || r.kind === 'folders' || r.it.numberOfTracks === 0) return [];
     return itemActs(s, r.f, i).map((a) => ({ type: 'play-list', key: a.key, title: a.title, source: a.source, shuffle: shuffle === true }));
 }
 function shuffleActs(s) {
@@ -242,7 +249,8 @@ function libraryRows(s) {
     return r;
 }
 
-function count(n) { return typeof n === 'number' && isFinite(n) && n >= 0 ? I.n(n, '{0} track', '{0} tracks') : ''; }
+const isNum = (n) => typeof n === 'number' && isFinite(n) && n >= 0;
+function count(n) { return isNum(n) ? I.n(n, '{0} track', '{0} tracks') : ''; }
 
 function rows(s) {
     if (s.screen === 'LIBRARY') return libraryRows(s).map((r, i) => ({ label: r.label, sub: '', right: r.value || '', icon: r.icon, kind: 'menu', index: i, acts: [r.act] }));
@@ -269,6 +277,9 @@ function rows(s) {
             const sec = sectionOf(o);
             base.icon = sec ? sec.icon : 'grid';
             base.right = sec ? I.t(sec.label) : '';
+        } else if (k === 'folders') {
+            base.icon = 'folder';
+            base.right = isNum(o.numberOfPlaylists) ? I.n(o.numberOfPlaylists, '{0} playlist', '{0} playlists') : '';
         } else if (k === 'albums') {
             base.sub = joinArtists(o.artists);
             base.right = count(o.numberOfTracks);
@@ -350,4 +361,4 @@ function needMore(f) {
 module.exports = { titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, lastActs: lastActs, albumActs: albumActs, artistActs: artistActs, albumsActs: albumsActs, similarActs: similarActs, saveActs: saveActs, openAlbumsOf: openAlbumsOf, openSinglesOf: openSinglesOf, openVideosOf: openVideosOf, openSimilar: openSimilar, favItem: favItem, isFavorite: isFavorite,
     favoriteActs: favoriteActs, collectionActs: collectionActs, shuffleActs: shuffleActs, playAll: playAll, albumOf: albumOf, artistOf: artistOf, radioActs: radioActs, artistRadio: artistRadio, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
     playingId: playingId, joinArtists: joinArtists, kindOf: kindOf, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_ROW_H: SEARCH_ROW_H,
-    SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, MAX_PLAY: MAX_PLAY, PAGED: PAGED };
+    SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, MAX_PLAY: MAX_PLAY, PAGED: PAGED, FOLDERS: FOLDERS };

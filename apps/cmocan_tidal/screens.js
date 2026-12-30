@@ -114,6 +114,9 @@ const ICON = {
         cv.strokeRoundRect(x - s * 0.5, y - s * 0.36, s, s * 0.72, s * 0.12, 2.2, c);
         cv.quad([[x - s * 0.12, y - s * 0.18], [x + s * 0.2, y], [x + s * 0.2, y], [x - s * 0.12, y + s * 0.18]], c);
     },
+    folder(cv, x, y, s, c) {
+        cv.stroke([[x - s * 0.46, y + s * 0.36], [x - s * 0.46, y - s * 0.34], [x - s * 0.14, y - s * 0.34], [x - s * 0.02, y - s * 0.2], [x + s * 0.46, y - s * 0.2], [x + s * 0.46, y + s * 0.36], [x - s * 0.46, y + s * 0.36]], 2.4, c);
+    },
     /** an artist: a head over shoulders */
     person(cv, x, y, s, c) {
         cv.arc(x, y - s * 0.2, s * 0.2, s * 0.2 + 2.4, 0, 360, c);
@@ -273,7 +276,7 @@ function drawRows(c, rows, cur, y0, vis, focusOn) {
         if (focused) focusPlate(c, 'row:' + i, LAY.x, y + 3, LAY.w, rh - 6, 10);
         else c.cv.fillRect(LAY.x + 8, y + rh - 1, LAY.w - 16, 1, c.p.hair);
         if (row.kind === 'menu') menuRow(c, y, row, focused);
-        else if (row.kind === 'pages') menuRow(c, y, row, focused, true);
+        else if (row.kind === 'pages' || row.kind === 'folders') menuRow(c, y, row, focused, true);
         else if (row.kind === 'favorite') favoriteRow(c, y, row);
         else mediaRow(c, y, row);
         const ty = Math.max(y, y0), th = Math.min(y + rh, y0 + h) - ty;

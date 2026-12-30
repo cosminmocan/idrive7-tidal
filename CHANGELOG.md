@@ -17,6 +17,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 - Keep playlists of other people and of TIDAL, and mixes: hold one for Add to favourites or Remove from favourites. (Not yet
   playlists made by an artist.) Saved mixes are under Mixes, after the daily ones. Your own playlists can never be removed from the car.
 - Moods & genres, in My music under Videos: TIDAL's playlists, albums and tracks for a mood or a genre.
+- Folders: when you keep playlists in folders, a button over Playlists opens them. (Only to look and play: folders are changed
+  on the phone.)
 - Nothing changes in the car: the app can also be tried on a computer, `make desktop` (docs/DESKTOP.md).
 
 ### Bug fixes

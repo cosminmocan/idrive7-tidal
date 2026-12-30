@@ -288,6 +288,12 @@ function createApp(ctx, kit) {
         const q = L.isFavorite(s, row) === null ? L.favItem(s, row) : null;
         if (q) ask('favorite', q, SLOW_MS).then((r) => { if (r.ok) dispatch({ type: 'favorite-known', kind: q.kind, itemId: q.itemId, favorite: r.favorite }); });
     }
+    /** the account's playlists opened: whether it has folders. No answer: as it was known; a service from before knows none */
+    function askFolders() {
+        ask('folders', { limit: 1 }, SLOW_MS).then((r) => {
+            if (r.ok || r.error === 'bad-request') dispatch({ type: 'folders-known', count: !r.ok ? 0 : typeof r.total === 'number' ? r.total : Array.isArray(r.items) ? r.items.length : 0 });
+        });
+    }
     function load(f, offset) {
         const params = {};
         Object.keys(f.source.params || {}).forEach((k) => { params[k] = f.source.params[k]; });
@@ -388,7 +394,7 @@ function createApp(ctx, kit) {
         switch (a.type) {
             case 'play-list': playList(a); return;
             case 'row-menu': dispatch(a); if (s.rowMenu) askFavorite(s.rowMenu.row); return;
-            case 'open-list': dispatch(a); if (a.kind === 'picker') askFavorite(0); return;
+            case 'open-list': dispatch(a); if (a.kind === 'picker') askFavorite(0); else if (a.key === 'playlists') askFolders(); return;
             case 'playlist-add': saveTo(a); return;
             case 'caption-press': CB.press(s, a.id).forEach(act); return;
             case 'play': {

@@ -7,6 +7,7 @@
  *   more      an artist's tracks: a menu with what else TIDAL has of the artist: its radio, albums, singles and
  *             EPs, similar artists, videos
  *   shuffle   a track list with something to play: all of it, shuffled
+ *   folders   the account's playlists, when it has folders (contract 7): the folders
  *
  * A button's menu is rowmenu.js's, under the button; its items are here.
  *
@@ -29,6 +30,7 @@ const BUTTONS = {
     sort: { label: 'Sort: {0}', icon: 'sort' },
     more: { label: 'More', icon: 'more' },
     shuffle: { label: 'Shuffle', icon: 'shuffle' },
+    folders: { label: 'Folders', icon: 'folder' },
 };
 const MENUS = {
     sort: SO.LABELS,
@@ -42,6 +44,7 @@ const PRESS = {
     sort: (s) => { const items = SO.ORDERS[M.top(s).source.params.kind]; return [{ type: 'caption-menu', btn: 'sort', items: items.slice(), sel: items.indexOf(orderOn(s)) }]; },
     more: (s) => [{ type: 'caption-menu', btn: 'more', items: M.CAPTION_MENUS.more.slice() }],
     shuffle: L.shuffleActs,
+    folders: () => [L.FOLDERS],
 };
 const MORE = {
     radio: L.artistRadio, albums: (a) => L.openAlbumsOf(a.id, a.name), singles: (a) => L.openSinglesOf(a.id, a.name),

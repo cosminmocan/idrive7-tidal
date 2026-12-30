@@ -61,7 +61,7 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     'queue', 'jump', 'playNext', 'playLast', 'radio',
     'favorite', 'lyrics',
     // contract 7
-    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse'];
+    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse', 'folders', 'folder'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
@@ -116,6 +116,8 @@ const PARAMS = {
     artistAlbums: (r) => isInt(r.artistId) && r.artistId >= 1 && (r.filter === undefined || r.filter === 'EPSANDSINGLES') && paging(r),
     artistVideos: (r) => isInt(r.artistId) && r.artistId >= 1 && paging(r),
     playlistAdd: (r) => typeof r.uuid === 'string' && UUID.test(r.uuid) && isInt(r.trackId) && r.trackId >= 1,
+    folders: paging,
+    folder: (r) => typeof r.folderId === 'string' && ID_TEXT.test(r.folderId) && paging(r),
     browse: (r) => (r.page === undefined || (typeof r.page === 'string' && PAGE_ID.test(r.page))) && paging(r),
     similar: (r) => ['album', 'artist'].indexOf(r.kind) >= 0 && isInt(r.itemId) && r.itemId >= 1 && paging(r),
 };
@@ -302,7 +304,7 @@ function createService(opts) {
     pb.restore(st.load('queue', { tracks: [], index: -1, position: 0 }));
 
     /* ---------- the heart (F1, favorite.js): the command, status.player.favorite; a change: that list asked again ---------- */
-    const fav = createFavorite({ tidal: tidal, log: log, now: mono, forget: (kind) => (kind === 'playlists' || kind === 'mixes' ? forgetLists(kind) : forgetLists('favorites', kind)) });
+    const fav = createFavorite({ tidal: tidal, log: log, now: mono, forget: (kind) => (kind === 'playlists' ? forgetPlaylists() : kind === 'mixes' ? forgetLists(kind) : forgetLists('favorites', kind)) });
 
     /* ---------- status ---------- */
     function player() { return fav.player(pb.status()); }
@@ -334,10 +336,12 @@ function createService(opts) {
         artistAlbums: (r) => tidal.artistAlbums(r.artistId, r.offset || 0, r.limit || 50, r.filter),
         artistVideos: (r) => tidal.artistVideos(r.artistId, r.offset || 0, r.limit || 50),
         browse: (r) => tidal.browse(r.page, r.offset || 0, r.limit || 50),
+        folders: (r) => tidal.folders(r.offset || 0, r.limit || 50),
+        folder: (r) => tidal.folder(r.folderId, r.offset || 0, r.limit || 50),
         similar: (r) => tidal.similar(r.kind, r.itemId, r.offset || 0, r.limit || 50),
     };
     // what a list is asked with, besides its command and kind: each is part of the cache's key (cmd and kind first: forgetLists)
-    const LIST_PARAMS = ['uuid', 'albumId', 'mixId', 'artistId', 'query', 'order', 'filter', 'itemId', 'own', 'page'];
+    const LIST_PARAMS = ['uuid', 'albumId', 'mixId', 'artistId', 'query', 'order', 'filter', 'itemId', 'own', 'page', 'folderId'];
     /**
      * A list: from the cache inside cacheMs; else from TIDAL (one request for calls at once). With no lease, or TIDAL
      * unreachable, the last one fetched comes back marked stale; with none, offline.
@@ -384,6 +388,8 @@ function createService(opts) {
             if (e.pending) cache.delete(key); else e.at = -Infinity;
         });
     }
+    /** a playlist saved, taken out or grown: every list that has or counts playlists */
+    function forgetPlaylists() { ['playlists', 'folders', 'folder'].forEach((cmd) => forgetLists(cmd)); }
     /** playNext and playLast: the item is there (TIDAL asked once for one not seen), then put(id, kind) */
     function enqueue(r, put) {
         needLogin();
@@ -433,7 +439,7 @@ function createService(opts) {
         // error: TIDAL may have taken it)
         playlistAdd: (r) => {
             needLogin();
-            const forget = () => { forgetLists('playlists'); forgetLists('playlist'); };
+            const forget = () => { forgetPlaylists(); forgetLists('playlist'); };
             return tidal.playlistAdd(r.uuid, r.trackId).then((added) => {
                 if (added) forget();
                 log('playlist: track ' + r.trackId + (added ? ' added' : ' was in it'));
