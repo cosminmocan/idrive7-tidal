@@ -47,6 +47,7 @@
     { "path": "lib/tidal/login.js", "from": "lib/tidal/login.js", "mode": "0644" },
     { "path": "lib/tidal/radio.js", "from": "lib/tidal/radio.js", "mode": "0644" },
     { "path": "lib/tidal/lyrics.js", "from": "lib/tidal/lyrics.js", "mode": "0644" },
+    { "path": "lib/tidal/playlist.js", "from": "lib/tidal/playlist.js", "mode": "0644" },
     { "path": "lib/tidal/session.js", "from": "lib/tidal/session.js", "mode": "0644" },
     { "path": "lib/tidal/stream.js", "from": "lib/tidal/stream.js", "mode": "0644" },
     { "path": "cacert.pem", "from": "cacert.pem", "mode": "0644" },

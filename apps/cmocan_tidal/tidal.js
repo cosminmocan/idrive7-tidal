@@ -67,6 +67,8 @@ const HMI_IFACE = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';
 const W = 1600, H = 520;
 const POLL_MS = 1500;
 const TOAST_MS = 5000;
+const SAVE_MS = 60000;          // playlistAdd: several requests to TIDAL, one after the other; nobody waits for it on the screen
+const FIRST_WORD_MS = 15000;    // a playlist taken out without an answer yet: said so, and waited for on (SAVE_MS)
 const SLOW_MS = 15000;          // login-start, search, lists: TIDAL is behind them
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const VID = 1;                  // the video's id at the renderer (its own id space)
@@ -279,14 +281,19 @@ function createApp(ctx, kit) {
         const idle = !M.trackOn(s);
         if (idle) audio.userPlay();
         command(cmd, { itemId: a.itemId, kind: a.kind }).then((r) => {
-            if (r.ok) { if (!idle) dispatch({ type: 'notice', text: done }); } else if (r.error === 'bad-request') {
+            if (r.ok) { if (!idle) dispatch({ type: 'notice', text: done, done: true }); } else if (r.error === 'bad-request') {
                 dispatch({ type: 'notice', text: s.player && s.player.queueLength >= L.MAX_PLAY ? I.t('The queue is full') : I.t(M.OLD_SERVICE_TEXT) });
             }
         });
     }
-    /** a row's menu opened: whether that row is a favourite, when not known (its item then says Add or Remove) */
-    function askFavorite() {
-        const m = s.rowMenu, q = m && L.isFavorite(s, m.row) === null ? L.favItem(s, m.row) : null;
+    /** a track into one of the account's own playlists (contract 7): the note says so when TIDAL has answered */
+    function saveTo(a) {
+        dispatch({ type: 'notice', text: I.t('Saving...') });
+        ask('playlistAdd', { uuid: a.uuid, trackId: a.trackId }, SAVE_MS).then((r) => dispatch({ type: 'playlist-added', uuid: a.uuid, title: a.title, answer: r }));
+    }
+    /** a row's menu opened, or "Save to...": whether that row is a favourite, when not known (its item then says Add or Remove) */
+    function askFavorite(row) {
+        const q = L.isFavorite(s, row) === null ? L.favItem(s, row) : null;
         if (q) ask('favorite', q, SLOW_MS).then((r) => { if (r.ok) dispatch({ type: 'favorite-known', kind: q.kind, itemId: q.itemId, favorite: r.favorite }); });
     }
     function load(f, offset) {
@@ -298,7 +305,10 @@ function createApp(ctx, kit) {
         loading[token] = true;
         ask(f.source.cmd, params, SLOW_MS).then((a) => {
             delete loading[token];
-            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, params: f.source.params, offset: offset, total: a.total, items: a.items, stale: a.stale === true, order: a.order });
+            // a change meanwhile: this answer may be from before it, the list is asked for again (model.js reloadLists)
+            const now = s.stack.filter((x) => x.key === f.key).pop();
+            if (now && now.asked !== f.asked) { after(); return; }
+            if (a.ok && Array.isArray(a.items)) dispatch({ type: 'list-loaded', key: f.key, params: f.source.params, offset: offset, total: a.total, items: a.items, stale: a.stale === true, order: a.order, partial: a.partial });
             else if (!a.ok) dispatch({ type: 'list-failed', key: f.key, params: f.source.params, code: a.error });
             else dispatch({ type: 'list-failed', key: f.key, params: f.source.params, code: 'bad-answer' });
         });
@@ -388,7 +398,9 @@ function createApp(ctx, kit) {
         if (['play', 'radio', 'jump', 'control'].indexOf(a.type) >= 0) gathering++;    // a list still loading to be played gives way
         switch (a.type) {
             case 'play-list': playList(a); return;
-            case 'row-menu': dispatch(a); askFavorite(); return;
+            case 'row-menu': dispatch(a); if (s.rowMenu) askFavorite(s.rowMenu.row); return;
+            case 'open-list': dispatch(a); if (a.kind === 'picker') askFavorite(0); return;
+            case 'playlist-add': saveTo(a); return;
             case 'caption-press': CB.press(s, a.id).forEach(act); return;
             case 'play': {
                 audio.userPlay();
@@ -413,8 +425,11 @@ function createApp(ctx, kit) {
             case 'np-button': NPB.press(s, a.id).forEach(act); return;
             // `then` (F1's heart): the answer goes back to the model as that event, errors and all
             case 'command': {
-                const sent = command(a.cmd, a.params, !!a.then);
-                if (a.then) sent.then((r) => dispatch({ type: a.then, cmd: a.cmd, params: a.params, answer: r, say: a.say === true }));
+                // a playlist taken out: the service reads all of the account's playlists first
+                const long = a.cmd === 'favorite' && a.params.kind === 'playlist', who = s.account;
+                const sent = command(a.cmd, a.params, !!a.then, long ? SAVE_MS : undefined);
+                const word = long ? setTimeout(() => { if (!stopped && who === s.account) dispatch({ type: 'notice', text: M.noAnswer(a.title) }); }, kit.slowMs || FIRST_WORD_MS) : null;
+                if (a.then) sent.then((r) => { clearTimeout(word); dispatch({ type: a.then, cmd: a.cmd, params: a.params, answer: r, say: a.say === true, title: a.title }); });
                 return;
             }
             // the queue view (F3): play the item at that place of the queue; a row's own target (the kit's tap)

@@ -20,7 +20,10 @@
  *   albumsActs, similarActs(state, i)   contract 7: the albums of an artist row, the albums like an album row, else []
  *   openAlbumsOf, openSinglesOf, openVideosOf(id, name), openSimilar(kind, id, title)   the 'open-list' acts of an artist's
  *                          albums, singles and EPs, videos; of the albums like an album, the artists like an artist
- *   favoriteActs(state, i) add row i (a track, video, album or artist) to the favourites or take it out: [{ type: 'command',
+ *   saveActs(state, i)     "Save to..." of a track row (contract 7): [{ type: 'open-list', kind: 'picker', ... }], else []. That list's
+ *                          rows: the track's favourites item, then the account's own playlists; a press on one closes the list
+ *                          ('picker-done') and saves ('playlist-add' { uuid, trackId, title }, or the `favorite` command)
+ *   favoriteActs(state, i) add row i (a track, video, album or artist; contract 7: somebody else's playlist, a mix) to the favourites or take it out: [{ type: 'command',
  *                          cmd: 'favorite', params: { kind, itemId, on }, then: 'favorite-done', say: true }], else []
  *   collectionActs(state, i, shuffle)   play all of row i (an album, playlist, mix or artist): [{ type: 'play-list', key,
  *                          title, source, shuffle }], else []
@@ -138,7 +141,7 @@ function itemActs(s, f, i) {
 /** row i of the list shown: { f, it, kind }, or null; kind: 'tracks' (one that can be played), 'albums', 'playlists', ... */
 function rowOf(s, i) {
     const f = frameOf(s), it = s.screen === 'LIST' && f ? f.items[i] : null;
-    if (!isObj(it) || (isTracks(f) && (!hasId(it) || offItem(s, f, it)))) return null;
+    if (!isObj(it) || f.kind === 'picker' || (isTracks(f) && (!hasId(it) || offItem(s, f, it)))) return null;
     return { f: f, it: it, kind: kindOf(f) };
 }
 /** "Play next" for row i of the screen shown (F3): a track or a video of a list, one that can be played */
@@ -162,9 +165,24 @@ function artistActs(s, i) { const r = rowOf(s, i); return r && (r.kind === 'trac
 function albumsActs(s, i) { const r = rowOf(s, i); return r && r.kind === 'artists' && hasId(r.it) ? [openAlbumsOf(r.it.id, r.it.name)] : []; }
 function similarActs(s, i) { const r = rowOf(s, i); return r && r.kind === 'albums' && hasId(r.it) ? [openSimilar('album', r.it.id, r.it.title)] : []; }
 
-/** row i as the `favorite` command names it, { kind, itemId }, or null (playlists and mixes have none) */
+function saveActs(s, i) {
+    const r = rowOf(s, i), it = r && r.it;
+    if (!r || r.kind !== 'tracks' || isVideo(it)) return [];
+    return [{ type: 'open-list', key: 'save:' + it.id, title: I.t('Save "{0}" to', it.title || ''), kind: 'picker', source: { cmd: 'playlists', params: { own: true } }, track: { id: it.id, title: it.title, favorite: isFavorite(s, i) } }];
+}
+function pickActs(s, f, i) {
+    const p = f.items[i - 1], done = { type: 'picker-done', key: f.key };
+    if (i === 0) return [done].concat(favoriteActs(s, 0));
+    return isObj(p) ? [done, { type: 'playlist-add', uuid: p.uuid, trackId: f.track.id, title: String(p.title || '') }] : [];
+}
+
+/** row i as the `favorite` command names it, { kind, itemId }, or null (an own playlist, or one that may be, has none: taking
+ *  it out would delete it) */
 function favItem(s, i) {
-    const r = rowOf(s, i);
+    const f = frameOf(s), r = rowOf(s, i);
+    if (s.screen === 'LIST' && f && f.kind === 'picker') return i === 0 ? { kind: 'track', itemId: f.track.id } : null;
+    if (r && r.kind === 'playlists') return r.it.own === false && typeof r.it.uuid === 'string' ? { kind: 'playlist', itemId: r.it.uuid } : null;
+    if (r && r.kind === 'mixes') return typeof r.it.id === 'string' && r.it.id ? { kind: 'mix', itemId: r.it.id } : null;
     if (!r || !hasId(r.it)) return null;
     const kind = r.kind === 'tracks' ? (isVideo(r.it) ? 'video' : 'track') : r.kind === 'albums' ? 'album' : r.kind === 'artists' ? 'artist' : null;
     return kind ? { kind: kind, itemId: r.it.id } : null;
@@ -173,14 +191,19 @@ function favItem(s, i) {
 function isFavorite(s, i) {
     const q = favItem(s, i);
     if (!q) return null;
-    const known = s.favKnown[q.kind + ':' + q.itemId], src = frameOf(s).source;
+    const known = s.favKnown[q.kind + ':' + q.itemId], f = frameOf(s), src = f.source;
     if (M.playingIs(s, q.kind, q.itemId) && typeof s.player.favorite === 'boolean') return s.player.favorite;
     if (typeof known === 'boolean') return known;
+    // (somebody else's playlist among the account's own list: a saved one)
+    if ((f.kind === 'picker' && f.track.favorite) || (q.kind === 'playlist' && src.cmd === 'playlists')) return true;
     return src.cmd === 'favorites' && src.params.kind === q.kind + 's' ? true : null;
 }
 function favoriteActs(s, i) {
     const q = favItem(s, i);
-    return q ? [{ type: 'command', cmd: 'favorite', params: Object.assign(q, { on: isFavorite(s, i) !== true }), then: 'favorite-done', say: true }] : [];
+    if (!q) return [];
+    const a = { type: 'command', cmd: 'favorite', params: Object.assign(q, { on: isFavorite(s, i) !== true }), then: 'favorite-done', say: true };
+    if (q.kind === 'playlist') a.title = String(rowOf(s, i).it.title || '');   // (it can take long: tidal.js says which one)
+    return [a];
 }
 
 function collectionActs(s, i, shuffle) {
@@ -210,6 +233,11 @@ function rows(s) {
     if (s.screen === 'LIBRARY') return libraryRows(s).map((r, i) => ({ label: r.label, sub: '', right: r.value || '', icon: r.icon, kind: 'menu', index: i, acts: [r.act] }));
     const f = frameOf(s);
     if (s.screen !== 'LIST' || !f) return [];
+    if (f.kind === 'picker') {
+        const has = isFavorite(s, 0) === true;
+        return [{ label: I.t(has ? 'Remove from favourites' : 'Add to favourites'), icon: has ? 'heartFilled' : 'heart', kind: 'favorite', index: 0 }].concat(f.items.map((it, i) =>
+            ({ label: String(it.title || ''), sub: '', right: count(it.numberOfTracks), kind: 'picker', item: it, index: i + 1, coverId: typeof it.coverId === 'string' ? it.coverId : null })));
+    }
     const on = playingId(s), k = kindOf(f);
     return f.items.map((it, i) => {
         const o = isObj(it) ? it : {};
@@ -237,7 +265,7 @@ function rowActs(s, i) {
     if (s.screen === 'LIBRARY') { const r = libraryRows(s)[i]; return r ? [r.act] : []; }
     const f = frameOf(s);
     if (s.screen !== 'LIST' || !f) return [];
-    return itemActs(s, f, i);
+    return f.kind === 'picker' ? pickActs(s, f, i) : itemActs(s, f, i);
 }
 
 const artistRadio = (a) => ({ type: 'radio', artistId: a.id, title: String(a.name || '') });
@@ -300,7 +328,7 @@ function needMore(f) {
     return { key: f.key, cmd: f.source.cmd, params: params };
 }
 
-module.exports = { titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, lastActs: lastActs, albumActs: albumActs, artistActs: artistActs, albumsActs: albumsActs, similarActs: similarActs, openAlbumsOf: openAlbumsOf, openSinglesOf: openSinglesOf, openVideosOf: openVideosOf, openSimilar: openSimilar, favItem: favItem, isFavorite: isFavorite,
+module.exports = { titleOf: titleOf, rows: rows, rowActs: rowActs, nextActs: nextActs, lastActs: lastActs, albumActs: albumActs, artistActs: artistActs, albumsActs: albumsActs, similarActs: similarActs, saveActs: saveActs, openAlbumsOf: openAlbumsOf, openSinglesOf: openSinglesOf, openVideosOf: openVideosOf, openSimilar: openSimilar, favItem: favItem, isFavorite: isFavorite,
     favoriteActs: favoriteActs, collectionActs: collectionActs, shuffleActs: shuffleActs, playAll: playAll, albumOf: albumOf, artistOf: artistOf, radioActs: radioActs, artistRadio: artistRadio, skips: skips, cursor: cursor, visible: visible, move: move, range: range, needMore: needMore, mmss: mmss,
     playingId: playingId, joinArtists: joinArtists, kindOf: kindOf, Y0: Y0, ROW_H: ROW_H, VISIBLE: VISIBLE, SEARCH_Y0: SEARCH_Y0, SEARCH_ROW_H: SEARCH_ROW_H,
     SEARCH_VISIBLE: SEARCH_VISIBLE, PAGE: PAGE, MAX_PLAY: MAX_PLAY, PAGED: PAGED };

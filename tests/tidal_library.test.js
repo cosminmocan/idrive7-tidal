@@ -220,8 +220,8 @@ test('playlists: the user\'s own and favourite ones, as contract playlist object
         assert.deepStrictEqual(c[0].query, { countryCode: 'RO', offset: '0', limit: '50' });
         assert.strictEqual(r.total, 2);
         assert.deepStrictEqual(r.items, [
-            { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', title: 'Road trip', numberOfTracks: 3, coverId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' },
-            { uuid: '4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e', title: 'Favourited editorial', numberOfTracks: 50, coverId: null },
+            { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', title: 'Road trip', numberOfTracks: 3, coverId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d', own: true },
+            { uuid: '4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e', title: 'Favourited editorial', numberOfTracks: 50, coverId: null, own: false },
         ]);
     })));
 

@@ -751,6 +751,71 @@ Albums like an album, or artists like an artist (`kind` says which `itemId` is):
 {"id": 63, "ok": true, "total": 0, "items": []}
 ```
 
+#### `playlists`, contract 7
+
+A playlist object says whether it is one of the account's own: `own` `true` or `false`; absent when it is not
+certain whose it is (an artist's playlist, a type or listing TIDAL has not used before) (and from a service before contract 7). With `own` `true` in the request the answer has only the account's own
+playlists, each with `own` `true` (`users/<id>/playlists`): what `playlistAdd` can add to. A service from before ignores
+the field and answers with all of them, none with `own`: the app then says that the service needs an update.
+
+```json request
+{"id": 64, "cmd": "playlists", "own": true, "offset": 0, "limit": 50}
+```
+
+```json answer playlists
+{"id": 64, "ok": true, "total": 1, "items": [
+  {"uuid": "36ea71a8-445e-41a4-82ab-6628c581535d", "title": "Road trip", "numberOfTracks": 42, "coverId": null, "own": true}]}
+```
+
+#### `playlistAdd`
+
+Puts a track (`trackId`) at the end of one of the account's own playlists (`uuid`). `added` `false`: it was in it already
+(the service has looked), nothing changed. When the playlist was changed elsewhere meanwhile the service reads it again and tries once more. When
+TIDAL's answer is lost the service looks whether the track arrived before it answers with the error. `not-available`: not
+one of the account's own, TIDAL refuses the change, or it did not add the track (it has it no longer). It can take longer than other commands: an app waits up to a minute.
+
+```json request
+{"id": 65, "cmd": "playlistAdd", "uuid": "36ea71a8-445e-41a4-82ab-6628c581535d", "trackId": 17927864}
+```
+
+```json answer playlistAdd
+{"id": 65, "ok": true, "added": true}
+```
+
+```json answer playlistAdd
+{"id": 66, "ok": false, "error": "not-available", "message": "not one of the account's own playlists"}
+```
+
+#### `favorite`, contract 7
+
+`kind` `playlist` (`itemId` its uuid) and `mix` (`itemId` its id), with `on` and without as for the others; the lists
+`playlists` and `mixes` are asked from TIDAL again. The saved mixes come after the daily ones in `mixes`; when
+not all of them come within 8 seconds (or some cannot be read) the answer has the ones that did, and `partial` `true`: the app
+says that the list is incomplete, and the next request reads them all anew.
+
+TIDAL's call that takes a saved playlist out also deletes the user's own playlists and their folders. So the service reads the
+playlist and the account's whole listing of playlists first, and refuses (`not-available`, nothing sent) unless both say that it
+is somebody else's: of type `USER` with another user as its creator, or `EDITORIAL` (TIDAL's own), and listed as a favourite.
+The user's own, a folder, an artist's playlist, and one of any other type stay; so does every one while the listing cannot be
+read to its end (then that error, or `not-available`). An app offers it only for a playlist with `own` `false`.
+
+```json request
+{"id": 67, "cmd": "favorite", "kind": "playlist", "itemId": "4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e", "on": false}
+```
+
+```json request
+{"id": 68, "cmd": "favorite", "kind": "mix", "itemId": "0123456789abcdef0123456789abcd", "on": true}
+```
+
+```json answer mixes
+{"id": 70, "ok": true, "partial": true, "total": 1, "items": [
+  {"id": "0123456789abcdef0123456789abcd", "title": "My Mix 1", "subTitle": "Daft Punk", "coverId": null}]}
+```
+
+```json answer favorite
+{"id": 69, "ok": false, "error": "not-available", "message": "not taken out: the account's own playlist"}
+```
+
 #### `exit`
 
 Ends the service (playback stops). It starts again with the app's next connection.

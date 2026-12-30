@@ -138,7 +138,8 @@ function createFakeTidal(cfg) {
                 needLogin(); needNet();
                 return ((lib().favorites || {})[kind + 's'] || []).some((x) => x.id === id);
             }),
-            playlists: (offset, limit) => call('playlists', [offset, limit], () => { needLogin(); needNet(); return page(lib().playlists, offset, limit); }),
+            playlists: (offset, limit, own) => call('playlists', [offset, limit].concat(own ? [own] : []), () => { needLogin(); needNet(); return page((lib().playlists || []).filter((p) => !own || p.own), offset, limit); }),
+            playlistAdd: (uuid, id) => call('playlistAdd', [uuid, id], () => { needLogin(); needNet(); const l = (lib().playlist || {})[uuid]; if (!l) throw err('not-found'); if (l.some((t) => t.id === id)) return false; l.push(track(id)); return true; }),
             playlist: (uuid, offset, limit) => call('playlist', [uuid, offset, limit], () => {
                 needLogin(); needNet();
                 const l = (lib().playlist || {})[uuid]; if (!l) throw err('not-found');

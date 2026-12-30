@@ -47,7 +47,7 @@ function bar(s) { return ['Back', NP.playPause(s.player) === 'pause' ? 'Pause' :
 
 const ERROR_TEXT = {
     'not-found': 'TIDAL does not have this any more.',
-    'rate-limited': 'TIDAL asked to wait a moment. Try again shortly.',
+    'rate-limited': M.WAIT_TEXT,
     'tidal-error': 'TIDAL could not answer this time. Try again in a moment.',
 };
 const NEW_CODE = { label: 'New code', act: { type: 'login-new' } };

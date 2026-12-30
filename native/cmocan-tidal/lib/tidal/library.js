@@ -15,12 +15,19 @@
  *
  * A list is fetched in pages of at most pageSize until `limit` items, the end of the list, or MAX_PAGES requests.
  * The mixes and a mix's tracks come whole in one page (TIDAL's /pages): the module pages them itself, with total.
+ * Contract 7: a playlist says whether it is the account's own (`own`, playlist.js; absent when TIDAL does not say), and the
+ * saved mixes (v2 favorites/mixes) come after the daily ones; when TIDAL refuses those, the daily ones alone; when not
+ * all of them are there within SAVED_MIXES_MS, or a page of them fails, the ones that came, with `partial: true`; the next
+ * question reads them anew.
  * An item that cannot be read is dropped; a track that cannot be streamed is kept with streamReady false.
  */
 const E = require('./errors');
+const { ownOf } = require('./playlist');
 
 const MAX_PAGES = 10;
 const MAX_LIMIT = 100;
+const MAX_SAVED_MIXES = 500;
+const SAVED_MIXES_MS = 8000;  // the app waits 15 s for the whole answer: the daily ones must not be lost to these
 const PLAYLISTS_PAGE = 50; // tidalapi: playlistsAndFavoritePlaylists "is limited to 50 by TIDAL"
 const UUID = /^[0-9A-Za-z-]{1,64}$/;
 const MIX_ID = /^[0-9A-Za-z_-]{1,64}$/;
@@ -124,7 +131,8 @@ function playlist(p) {
 /** a mix's pictures are addresses; when one is a resources.tidal.com image, its id is a cover id */
 function mixCover(m) {
     const imgs = isObj(m.images) ? m.images : {};
-    const urls = ['SMALL', 'MEDIUM', 'LARGE'].map((k) => (isObj(imgs[k]) ? imgs[k].url : null)).filter((u) => typeof u === 'string');
+    const urls = ['SMALL', 'MEDIUM', 'LARGE'].map((k) => imgs[k]).concat(Array.isArray(m.mixImages) ? m.mixImages : [])
+        .map((i) => (isObj(i) ? i.url : null)).filter((u) => typeof u === 'string');
     for (let i = 0; i < urls.length; i++) {
         const r = RESOURCE_IMAGE.exec(urls[i]);
         if (r) return r.slice(1, 6).join('-').toLowerCase();
@@ -136,8 +144,10 @@ function mix(m) {
     if (!isObj(m)) return null;
     const id = typeof m.id === 'number' ? String(m.id) : text(m.id);
     if (!id) return null;
-    const out = { id: id, title: titleOf(m) };
-    if (text(m.subTitle)) out.subTitle = text(m.subTitle);
+    // (a saved mix, v2, may have its words in titleTextInfo and subTitleTextInfo)
+    const words = (k) => text(m[k]) || (isObj(m[k + 'TextInfo']) ? text(m[k + 'TextInfo'].text) : '');
+    const out = { id: id, title: words('title') || 'Untitled' }, sub = words('subTitle') || (isObj(m.subtitleTextInfo) ? text(m.subtitleTextInfo.text) : '');
+    if (sub) out.subTitle = sub;
     out.coverId = mixCover(m);
     return out;
 }
@@ -165,7 +175,7 @@ function createLibrary(ctx, api, o) {
     const pageSize = Math.max(1, (o && o.pageSize) || 50);
 
     /** one list from as many pages as needed; pick(json) -> { items: raw[], total } */
-    function paged(path, params, pg, pick, map, maxPage) {
+    function paged(path, params, pg, pick, map, maxPage, v2) {
         const size = Math.min(pageSize, maxPage || pageSize);
         const out = [];
         let total;
@@ -173,7 +183,7 @@ function createLibrary(ctx, api, o) {
         function step(off) {
             const want = Math.min(size, pg.limit - (off - pg.offset));
             pages++;
-            return api.get(path, Object.assign({}, params, { offset: off, limit: want })).then((json) => {
+            return api.get(path, Object.assign({}, params, { offset: off, limit: want }), { v2: v2 }).then((json) => {
                 const p = pick(isObj(json) ? json : {}) || {};
                 const raw = Array.isArray(p.items) ? p.items.slice(0, want) : [];
                 if (typeof p.total === 'number' && isFinite(p.total) && p.total >= 0) total = Math.floor(p.total);
@@ -200,10 +210,17 @@ function createLibrary(ctx, api, o) {
         return needLogin() || paged(me() + 'favorites/' + kind, { order: by, orderDirection: NEWEST_FIRST.indexOf(by) >= 0 ? 'DESC' : 'ASC' }, pg, unwrap('item'), FAVORITES[kind]);
     }
 
-    function playlists(offset, limit) {
+    /** a playlist with whose it is; listedAs: the type of TIDAL's wrapper around it (USER_CREATED, USER_FAVORITE) */
+    function owned(p, listedAs) {
+        const out = playlist(p), own = out && ctx.session ? ownOf(p, ctx.session.userId, listedAs) : undefined;
+        return out && own !== undefined ? Object.assign(out, { own: own }) : out;
+    }
+    /** the account's playlists, its own and the saved ones; own: only its own (what a track can be saved to) */
+    function playlists(offset, limit, own) {
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
-        return needLogin() || paged(me() + 'playlistsAndFavoritePlaylists', {}, pg, unwrap('playlist'), playlist, PLAYLISTS_PAGE);
+        if (own) return needLogin() || paged(me() + 'playlists', {}, pg, plain, (p) => owned(p, 'USER_CREATED'), PLAYLISTS_PAGE);
+        return needLogin() || paged(me() + 'playlistsAndFavoritePlaylists', {}, pg, plain, (w) => (isObj(w) ? owned(w.playlist, w.type || null) : null), PLAYLISTS_PAGE);
     }
 
     function playlistTracks(uuid, offset, limit) {
@@ -226,15 +243,37 @@ function createLibrary(ctx, api, o) {
         return { items: items.slice(pg.offset, pg.offset + pg.limit), total: items.length };
     }
 
+    /** the saved mixes, a page after the other, for SAVED_MIXES_MS at most: { items, partial } (partial: some did not come) */
+    function savedMixes() {
+        const items = [];
+        let first = true, over = false, timer = null;
+        const late = new Promise((resolve) => { timer = setTimeout(() => resolve(false), SAVED_MIXES_MS); });
+        // (over: no further page is asked)
+        const pick = (json) => { first = false; return over ? {} : plain(json); };
+        const whole = paged('favorites/mixes', {}, { offset: 0, limit: MAX_SAVED_MIXES }, pick, (x) => { const m = mix(x); if (m) items.push(m); return m; }, undefined, true).then(() => true, (e) => {
+            if (e.code === 'login-expired' || e.code === 'not-logged-in') throw e;
+            ctx.log('tidal: saved mixes not read: ' + e.message);
+            // TIDAL refusing the first page: there are none to be had; anything else may be different the next time
+            return first && [401, 403, 404].indexOf(e.status) >= 0 && e.code !== 'rate-limited';
+        });
+        const end = () => { over = true; clearTimeout(timer); };
+        return Promise.race([whole, late]).then((all) => { end(); return { items: items.slice(), partial: !all }; }, (e) => { end(); throw e; });
+    }
+
     function mixes(offset, limit) {
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
-        return needLogin() || api.get('pages/my_collection_my_mixes', { deviceType: 'BROWSER' }).then((json) => {
-            const items = [];
+        if (!ctx.session) return needLogin();
+        const saved = savedMixes();
+        return Promise.all([api.get('pages/my_collection_my_mixes', { deviceType: 'BROWSER' }), saved]).then((r) => {
+            const json = r[0], items = [];
             modules(json).filter((m) => m.type === 'MIX_LIST' && isObj(m.pagedList)).forEach((m) => {
                 (Array.isArray(m.pagedList.items) ? m.pagedList.items : []).forEach((x) => { const v = mix(x); if (v) items.push(v); });
             });
-            return slice(items, pg);
+            const daily = {};
+            items.forEach((m) => { daily[m.id] = true; });
+            const out = slice(items.concat(r[1].items.filter((m) => !daily[m.id])), pg);
+            return r[1].partial ? Object.assign(out, { partial: true }) : out;
         });
     }
 
@@ -314,7 +353,7 @@ function createLibrary(ctx, api, o) {
     }
 
     // kind -> TIDAL's type (also the answer's section, in lower case) and the item's mapping
-    const SEARCH = { tracks: track, albums: album, artists: artist, playlists: playlist, videos: video };
+    const SEARCH = { tracks: track, albums: album, artists: artist, playlists: owned, videos: video };
     function search(query, offset, limit, kind) {
         if (typeof query !== 'string' || !query.trim() || query.length > 200) return bad('query must be 1 to 200 characters');
         const k = kind === undefined ? 'tracks' : kind;

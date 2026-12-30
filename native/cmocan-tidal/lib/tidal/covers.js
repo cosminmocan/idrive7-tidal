@@ -65,7 +65,11 @@ function createCovers(ctx, o) {
     function fetch(id) {
         const url = ctx.baseUrls.images + id.split('-').join('/') + '/' + SIZE + '.jpg';
         return ctx.netx.request({ method: 'GET', url: url, maxBytes: MAX_COVER_BYTES, timeoutMs: C.TIMEOUT_MS, headers: { 'User-Agent': C.USER_AGENT } }).then((res) => {
-            if (res.status !== 200) throw E.fromAnswer(res, 'the cover ' + id);
+            if (res.status !== 200) {
+                const e = E.fromAnswer(res, 'the cover ' + id);
+                if (e.code === 'rate-limited') ctx.log(E.limitLine(e, 'a cover', 'its wait is'));
+                throw e;
+            }
             if (!isJpeg(res.body)) throw E.tidalError('tidal-error', 'the cover ' + id + ' is not a JPEG', { status: res.status });
             keep(id, res.body);
             return res.body;
