@@ -234,6 +234,25 @@ test('429 is rate-limited with TIDAL\'s wait, and nothing is sent until the wait
     }).then(() => assert.strictEqual(apiCalls(env, ME(env)).length, 2));
 }));
 
+test('a rate limit is in the log: its status, what was asked without any id, and the wait', () => {
+    const lines = [];
+    return withEnv({ loggedIn: true, tidal: { log: (l) => lines.push(l) } }, (env) => {
+        env.fake.fault({ path: /favorites/, status: 429, headers: { 'Retry-After': '30' }, body: '' });
+        return rejects(env.tidal._get('users/192837465/favorites/tracks', {}), 'rate-limited').then(() => {
+            env.clock.t += 31000;
+            env.fake.fault({ path: /playlists/, status: 429, body: '' });
+            return rejects(env.tidal._get('playlists/4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e/items', {}), 'rate-limited');
+        }).then(() => {
+            env.clock.t += 61000;
+            env.fake.fault({ path: /mix/, status: 403, body: 'abuse detected' });
+            return rejects(env.tidal._get('mixes/00fedcba9876543210fedcba987654/items', {}), 'rate-limited');
+        }).then(() => rejects(env.tidal._get('pages/moods', {}), 'rate-limited')).then(() => assert.deepStrictEqual(lines, [
+            'tidal: rate limit: 429 for GET users/<id>/favorites/tracks; nothing is asked for 30 s (as TIDAL says)',
+            'tidal: rate limit: 429 for GET playlists/<id>/items; nothing is asked for 60 s (TIDAL does not say how long)',
+            'tidal: rate limit: 403 for GET mixes/<id>/items; nothing is asked for 1800 s (TIDAL does not say how long)']));
+    });
+});
+
 test('429 without Retry-After waits 60 s; TIDAL\'s abuse 403 waits 30 minutes', () => withEnv({ loggedIn: true }, (env) => {
     env.fake.fault({ path: '/api/v1/' + ME(env), status: 429, body: '' });
     return rejects(env.tidal._get(ME(env), {}), 'rate-limited').then((e) => {
