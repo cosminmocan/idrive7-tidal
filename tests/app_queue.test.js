@@ -187,7 +187,7 @@ test('nav: a finger held on a track row selects it and opens its menu (Play next
     const al = list([ALBUM], 'albums'), da = drawn(al), ra = da.info.hits.filter((h) => h.row === 0)[0];
     assert.deepStrictEqual(N.input(al, da.info, { hold: { x: ra.x + 300, y: ra.y + 20 } }).map((a) => a.type), ['cursor', 'row-menu']);
     const on2 = ev(s, { type: 'cursor', sel: 2, top: 0 });
-    assert.deepStrictEqual(N.input(on2, null, { hold: true }), [{ type: 'row-menu', row: 2, items: ['next', 'last', 'radio', 'album', 'artist', 'favorite'] }]);
+    assert.deepStrictEqual(N.input(on2, null, { hold: true }), [{ type: 'row-menu', row: 2, items: ['next', 'last', 'radio', 'album', 'artist', 'save'] }]);
     const m = ev(on2, N.input(on2, null, { hold: true })[0]);
     assert.deepStrictEqual(N.input(m, null, { press: true }), [{ type: 'row-menu-close' }, { type: 'play-next', itemId: TRACK.id, kind: 'track', title: TRACK.title }]);
     // elsewhere a long press is the press it was before
