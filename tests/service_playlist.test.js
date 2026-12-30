@@ -88,4 +88,40 @@ test('mixes: the saved ones did not come in time: the daily ones, and the next q
     assert.deepStrictEqual([a.stale, titles(a).length], [true, 3]);
 }));
 
+test('folders: read through all of TIDAL\'s pages, their playlists too; a folder that is gone; nothing but reading', () => withService(async (ask, env, d) => {
+    assert.deepStrictEqual((await ask({ cmd: 'folders' })).items, [{ id: FOLDER, title: 'Car', numberOfPlaylists: 1 }]);
+    for (let i = 0; i < 70; i++) { d.folders.push({ id: 'f' + i, name: 'F' + i, playlists: [] }); d.playlists.push(pl('99999999-2222-4333-8444-' + String(100000000000 + i), 'In it ' + i, 777, 1)); }
+    d.folders[1].playlists = d.playlists.slice(-70).map((p) => p.uuid);
+    d.folders.push({ id: 'nameless', name: '', playlists: [] });
+    env.fake.pageMax = 30;
+    const a = await ask({ cmd: 'folders', offset: 50, limit: 50 }), b = await ask({ cmd: 'folder', folderId: 'f0', limit: 100 });
+    assert.deepStrictEqual([a.total, a.items.length, b.total, b.items.length, b.items[69].title, b.items[0].own], [72, 22, 70, 70, 'In it 69', false]);
+    assert.strictEqual(a.items[21].title, 'Untitled');
+    assert.strictEqual((await ask({ cmd: 'folder', folderId: 'gone' })).error, 'not-found');
+    for (const bad of [{ cmd: 'folder' }, { cmd: 'folder', folderId: '../x' }, { cmd: 'folder', folderId: 5 }, { cmd: 'folders', limit: 0 }]) assert.strictEqual((await ask(bad)).error, 'bad-request', JSON.stringify(bad));
+    assert.ok(env.fake.log.every((e) => e.method === 'GET'));
+    // a cursor that leads nowhere new: what came
+    env.fake.fault({ path: /playlists\/folders$/, status: 200, times: 9, body: { items: [{ trn: 'trn:folder:x', name: 'Same', data: { id: 'x', totalNumberOfItems: 2 } }, null, { data: null }], cursor: 'again' } });
+    const c = await ask({ cmd: 'folders', limit: 3 });
+    assert.deepStrictEqual([c.items[0], c.total], [{ id: 'x', title: 'Same', numberOfPlaylists: 2 }, 2]);
+}));
+
+test('a playlist found in a folder: the user\'s own, an artist one or one the account lists as created is NEVER removed, whatever the folder says of it; nor the folder', () => withService(async (ask, env, d) => {
+    const LISTED = 'dddddddd-7777-4888-9999-aaaaaaaaaaaa';
+    d.playlists.push(Object.assign(pl(ARTISTS, 'My artist playlist', 5551234, 0), { type: 'ARTIST' }), pl(LISTED, 'Says 777', 777, 0));
+    d.listedAs = {};
+    d.listedAs[ARTISTS] = d.listedAs[LISTED] = 'USER_CREATED';
+    d.folders[0].playlists = [OWN, ARTISTS, LISTED, THEIRS];
+    const inIt = async () => (await ask({ cmd: 'folder', folderId: FOLDER })).items.map((p) => [p.title, p.own]);
+    // (the folder's list has no word of who created it: LISTED passes for somebody else's there, not for the removal)
+    assert.deepStrictEqual(await inIt(), [['Mine', true], ['Of a friend', false], ['My artist playlist', undefined], ['Says 777', false]]);
+    for (const id of [OWN, ARTISTS, LISTED, FOLDER]) assert.strictEqual((await ask({ cmd: 'favorite', kind: 'playlist', itemId: id, on: false })).error, 'not-available', id);
+    assert.deepStrictEqual([env.fake.removed, env.fake.log.filter((e) => e.method !== 'GET').length, d.folders.length], [[], 0, 1]);
+    // somebody else's can be taken out, and the folder's list follows
+    assert.strictEqual((await ask({ cmd: 'favorite', kind: 'playlist', itemId: THEIRS, on: false })).favorite, false);
+    assert.deepStrictEqual([env.fake.removed, (await inIt()).length], [['trn:playlist:' + THEIRS], 3]);
+    await ask({ cmd: 'playlistAdd', uuid: OWN, trackId: 17927865 });
+    assert.strictEqual((await ask({ cmd: 'folder', folderId: FOLDER })).items[0].numberOfTracks, 2);
+}));
+
 run();
