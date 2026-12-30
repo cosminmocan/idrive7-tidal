@@ -48,6 +48,7 @@
       "options": [["fit", "Best fit (the whole picture)"], ["fill", "Fill (the screen filled, the picture's edges cut)"], ["zoom", "Zoom (half way between)"]] },
     { "key": "videoHeight", "label": "Video size (from the next video)", "type": "choice", "default": "720",
       "options": [["480", "480p"], ["720", "720p"], ["1080", "1080p"]] },
-    { "key": "normalize", "label": "Even volume", "type": "bool", "default": false }
+    { "key": "normalize", "label": "Even volume", "type": "bool", "default": false },
+    { "key": "keepSongs", "label": "Keep songs you play often in the car, up to 2 GB (off: they are deleted)", "type": "bool", "default": false }
   ]
 }

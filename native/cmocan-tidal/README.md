@@ -38,14 +38,23 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   `trackPeakAmplitude` times the gain is at most 1.0, within -30..+12 dB (`gain.js`). Off, no gain known, or a video:
   no `MGU_GAIN_DB`. It applies from the next player on (the next track, or a seek).
 - **Seek** (`seek {position}`, contract 3): the track's player is ended and a new one started for the same track
-  with `MGU_START_MS=<position in ms>`; the download starts again at the file's first byte (with the stream address
-  the track already has; one that expired meanwhile is asked for again, and a break continues with Range as ever)
+  with `MGU_START_MS=<position in ms>`; it gets the file again from its first byte, from memory (a track too long for that:
+  downloaded again, with the address it has)
   and the player throws away the sound before the position. `status.player.position` is the position at once and
   the state is `loading` until the new player plays; a paused track stays `paused` at the new position. A position
   at the track's end or past it starts the next track (after the last one playback ends); when the service does not
   know the length yet, the player says `end` at once and the same happens. With nothing playing (idle, stopped,
   `error`) seek is `bad-request`. Several seeks in a row end with one player: each new one starts only once the one
-  before has ended. The cost is the download of the part skipped (3 minutes of AAC 320 are 7 MB).
+  before has ended.
+- **Ahead of play** (C1, `trackdata.js`): the track playing is loaded whole into memory, then the next two of the play order, one
+  after the other; 24 MB (10 minutes) a track and 48 MB in all at most (a longer track goes through a window of 8 MB). A break is tried
+  again for as long as the player has something to play. When nothing has been heard for 5 s because nothing comes, or the next track has no
+  address for lack of internet, the queue goes on with its next track that is in memory or kept; with none it waits 2 minutes
+  and ends in `offline`.
+- **Songs kept in the car** (C1, contract 8, `saved.js`; `prefs.keepSongs`, off by default): a track played to its end for the
+  second time is written, once, encrypted, to `state/saved/`. At most 2 GB, and 1 GB of the storage always stays free
+  (`df`, looked at at the start and before each song); too little: `saved songs: not enough storage available` in the log. Never on
+  a memory filesystem. The one not played for longest goes first. All gone with `keepSongs` off, a logout, another account.
 - **Shuffle and repeat** (`mode {shuffle, repeat}`, contract 5, F2; `playback.js`): a play order over the queue. Shuffle
   on puts the item playing first and the rest in a random order after it (nothing restarts); off brings back the order
   the queue was made in, at the item playing; a `play` with shuffle on keeps the chosen item first. `prev` goes back

@@ -20,6 +20,12 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 - Moods & genres, in My music under Videos: TIDAL's playlists, albums and tracks for a mood or a genre.
 - Folders: when you keep playlists in folders, a button over Playlists opens them. (Only to look and play: folders are changed
   on the phone.)
+- Music goes on where there is no signal: the song playing and the next two are loaded ahead. When there is still no internet
+  after that, the queue goes on with its next song that is in the car.
+- Songs you play often can be kept in the car: turn on "Keep songs" in Settings. A song played to its end twice is kept and
+  plays without internet, from any list or from the new Available offline in My music. At most 2 GB is used, and 1 GB of the
+  car's storage always stays free; the song not played for longest makes room. They are encrypted, and gone when you turn it off or
+  log out. Videos are not kept.
 - Nothing changes in the car: the app can also be tried on a computer, with sound and video,
   `make desktop` (docs/DESKTOP.md).
 

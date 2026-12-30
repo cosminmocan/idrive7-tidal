@@ -29,6 +29,8 @@
  *   schedule({ log, delayMs, setTimeout, clearTimeout, ...probe's }) -> { cancel(), done }   the probe once, after
  *       delayMs (an unref'd timer), each line to log; done: a Promise of the lines logged
  *
+ *   space(dir) -> Promise<{ kind, avail (bytes) } | null>   the room for the kept songs (saved.js)
+ *
  * Node 8.9.4.
  */
 
@@ -248,4 +250,13 @@ function schedule(opts) {
     return { done: done, cancel: () => { cancelled = true; try { ct(timer); } catch (e) { /* none */ } finish([]); } };
 }
 
-module.exports = { probe: probe, schedule: schedule, size: size, parseMounts: parseMounts, parseDf: parseDf, pack: pack };
+/** the room on the storage `dir` is on: { kind: 'ram'|'flash'|'?', avail (bytes) }, or null when it cannot be told */
+function space(dir, opts) {
+    const o = opts || {}, fs = o.fs || require('fs');
+    return runDf(o.execFile || require('child_process').execFile, [dir], o.timeoutMs || TIMEOUT_MS).then((out) => {
+        const row = parseDf(out)[0], mounts = safe(() => parseMounts(fs.readFileSync('/proc/mounts', 'utf8')), null);
+        return row && mounts ? { kind: kindOf(mountOf(mounts, safe(() => fs.realpathSync(dir), dir))), avail: row.avail * 1024 } : null;
+    });
+}
+
+module.exports = { probe: probe, space: space, schedule: schedule, size: size, parseMounts: parseMounts, parseDf: parseDf, pack: pack };

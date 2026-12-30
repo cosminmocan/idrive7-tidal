@@ -675,20 +675,29 @@ test('7. the access token expires mid-session: one refresh, playback goes on', a
     const refreshes = X.fake.counts.refresh;
     await app.play(1);
     await app.until(playing(B, 1, 1), 20000, 'B playing');
+    // C is loaded ahead while B plays (C1): it needs no token any more
+    await waitFor(() => fileRequests(kf, C).length === 1, 10000, 'C loaded ahead');
     X.fake.expireAccessTokens();
     await app.until(playing(C, 2, 1), 30000, 'C playing after B');
     await app.until((s) => s.player && s.player.state === 'idle', 20000, 'C played to its end');
+    assert.strictEqual(X.fake.counts.refresh, refreshes, 'C from memory: nothing asked');
+    // A is not here: its address is refused with the old token
+    await app.play(0);
+    await app.until(playing(A, 0, 1), 20000, 'A playing');
+    await app.request('stop');
+    await app.until((s) => s.player && s.player.state === 'idle', 10000, 'stopped');
     assert.strictEqual(X.fake.counts.refresh, refreshes + 1, 'one refresh');
     // F4: the address comes from playbackinfopostpaywall (urlpostpaywall only when that fails)
-    const asked = X.fake.log.slice(kf).filter((e) => e.path === '/api/v1/tracks/' + C + '/playbackinfopostpaywall');
+    const asked = X.fake.log.slice(kf).filter((e) => e.path === '/api/v1/tracks/' + A + '/playbackinfopostpaywall');
     assert.strictEqual(asked.length, 2, 'refused once (401), then asked again with the new token');
     const lists = await app.openList('pls-7', 'Playlists', 'playlists', 'playlists', {});
     assert(lists.items.length >= 1 && !lists.error, 'the API works with the new token');
     assert.strictEqual(X.fake.counts.refresh, refreshes + 1, 'still one refresh');
     const ps = playersSince(k);
-    assert.deepStrictEqual(ps.map((x) => x.id), [B, C]);
+    assert.deepStrictEqual(ps.map((x) => x.id), [B, C, A]);
     await checkWav(ps[0], { whole: true });
     await checkWav(ps[1], { whole: true });
+    await checkWav(ps[2]);
 }, { timeout: 90000 });
 
 test('8. the app goes silent: playback stops after the 90 s watch (and not at 85 s)', async () => {
@@ -766,8 +775,8 @@ test('10. seek: forward, back, to the last seconds and to 3 minutes; each player
     assert.deepStrictEqual(ps.slice(0, 4).map((p) => p.startMs), [0, 15000, 4000, 20250]);
     assert.strictEqual(ps[4].id, E);
     const reqs = fileRequests(kf, D);
-    assert.strictEqual(reqs.length, 4, 'D fetched once for each player');
-    reqs.forEach((r) => assert(!r.headers.range, 'each from the first byte: ' + r.headers.range));
+    assert.strictEqual(reqs.length, 1, 'D fetched once for all its players: a seek plays it from memory (C1)');
+    assert(!reqs[0].headers.range, 'from the first byte: ' + reqs[0].headers.range);
     await checkWav(ps[0]);
     await checkWav(ps[1], { from: 15 });
     await checkWav(ps[2], { from: 4 });

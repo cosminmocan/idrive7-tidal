@@ -137,6 +137,9 @@ const UNKNOWN_ERROR = { screen: null, message: 'Something went wrong' };
 const FAV_NOTE = 'Can\'t change favourites';
 const OLD_SERVICE_TEXT = 'The TIDAL service needs an update';
 const WAIT_TEXT = 'TIDAL asked to wait a moment. Try again shortly.';   // rate-limited: a list, the queue, the error page
+// the list of the songs kept in the car, empty
+const SAVED_TEXT = 'No songs are kept in the car yet.';
+const SAVED_HOW = 'With "Keep songs" on in Settings, a song played to its end twice is kept.';
 const FAV_OWN_WORDS = ['offline', 'rate-limited', 'busy', 'timeout', 'disconnected'];
 /** goes with a message that reports something done; a new one each time, so that reduce() knows it from the last note's */
 const DONE = () => ({});
@@ -637,6 +640,8 @@ function step(s, ev) {
         case 'folders-known': return s.service.login === 'logged-in' && isNum(ev.count) ? assign(s, { folders: ev.count }) : s;
         case 'open-list':
             if (typeof ev.key !== 'string' || !isObj(ev.source) || typeof ev.source.cmd !== 'string') return s;
+            // (from the page that says there is no internet: the lists that work without)
+            if (s.screen === 'OFFLINE') s = assign(s, { offlineBrowse: true, back: null });
             if (s.screen === 'NOW_PLAYING') {
                 // (the list left there already is this one: shown again, not twice in the stack)
                 const f = top(s), here = f && f.key === ev.key;
@@ -861,5 +866,6 @@ function area(s) {
     return a === 'progress' || a === 'scale' || a === 'buttons' || a === 'queue' ? 'bar' : a;
 }
 
-module.exports = { noAnswer: noAnswer, SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
+module.exports = {
+    SAVED_TEXT: SAVED_TEXT, SAVED_HOW: SAVED_HOW, noAnswer: noAnswer, SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
     area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, WAIT_TEXT: WAIT_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, CAPTION_MENUS: CAPTION_MENUS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

@@ -3,8 +3,11 @@
  * playback.js - what plays: the queue, one player per track, the track's bytes from TIDAL to the player's stdin.
  * Runs in the root service; the bytes come through netx (in the car: the client child, the internet uid).
  * Model: aurelm-emby's and aurelm-tvhplayer's playback.js (aurelmarius, GPL-3.0-or-later): a new stream and a new
- * player per item, a broken stream opened again for 2 minutes with growing waits. Unlike theirs, a track is a
- * file, so a break is continued from the byte it stopped at (HTTP Range), not started again.
+ * player per item, a broken stream opened again with growing waits. Unlike theirs, a track is a file: it is loaded
+ * whole into memory (trackdata.js), a break continued from the byte it stopped at, and then the next two (AHEAD),
+ * so a stretch without internet is not heard. A track kept in the car (saved.js, o.saved) plays from there. With
+ * no internet, once the player has run dry, the queue goes on with the next track that is here; with none, it waits
+ * outageMs and ends in `offline`.
  *
  *   const pb = createPlayback({ tidal, netx, startPlayer(id, onEvent, startMs, { kind, baseMs, gain }) -> player.js process,
  *                               quality() -> 'HIGH', videoHeight() -> 480|720|1080,
@@ -20,7 +23,7 @@
                            next/prev: status shows the new item at once (loading); it is fetched and played once no
                            further next/prev came for SKIP_WAIT_MS (the skip wait, O1; see skipTo)
  *   pb.seek(seconds) -> false when nothing plays. A new player for the same track, started at the position
- *                           (startMs -> MGU_START_MS): the download starts again at the file's first byte and the
+ *                           (startMs -> MGU_START_MS): it gets the file again from its first byte (from memory) and the
  *                           player throws away the sound before the position (docs/PROTOCOL.md, seek). Paused stays
  *                           paused. At the track's end or past it: the next track. A video starts again at the HLS
  *                           segment holding the position (baseMs -> MGU_BASE_MS: that segment's start).
@@ -39,6 +42,7 @@
  *   pb.playLast(id, kind) -> the same at the queue's end: last in the play order and in the made order
  *   pb.status()             the contract's status.player (plus `skipped`: the tracks passed over, and why; `video`:
  *                           the picture { file, width, height } once the video player says it is open, else null)
+ *   pb.ahead()              status.cache.ahead: [{ id, kind, bytes, complete }]
  *   pb.active()             loading, playing, buffering or paused
  *   pb.players()            { running, exits, lastExit }
  *   pb.close() -> Promise   ends the player and the download
@@ -62,6 +66,7 @@
  * Node 8.9.4.
  */
 const hls = require('./lib/tidal/hls');
+const { createTrackData } = require('./trackdata');
 
 const WAITS = [1000, 2000, 4000, 8000, 10000];
 const OUTAGE_MS = 120000;
@@ -69,6 +74,10 @@ const STREAM_TIMEOUT_MS = 15000;
 const PREV_RESTART_S = 3;
 const SKIP_WAIT_MS = 400;                // next/prev: the new item starts once no further next/prev came for this long
 const SKIPPED_KEPT = 10;
+const AHEAD = 2;                         // tracks loaded ahead of the one playing
+const MAX_TRACK = 24 * 1024 * 1024;      // a longer one (10 minutes at 320 kbit/s) is not held whole
+const BUDGET = 48 * 1024 * 1024;         // for all of them; the unit's MemoryLimit is 256M
+const LOCAL_SKIP_MS = 5000;              // the player has run dry and nothing comes for this long: a track that is here
 const MAX_START_MS = 24 * 3600 * 1000;   // the player's limit for MGU_START_MS; no track is that long
 const SEGMENT_TRIES = 2;                 // a video segment the server refuses this many times is skipped
 const PLAYLIST_TRIES = 3;
@@ -93,7 +102,10 @@ function createPlayback(opts) {
     const outageMs = o.outageMs || OUTAGE_MS;
     const streamTimeoutMs = o.streamTimeoutMs || STREAM_TIMEOUT_MS;
     const segmentTries = o.segmentTries || SEGMENT_TRIES;
-    const tidal = o.tidal, netx = o.netx;
+    const tidal = o.tidal, netx = o.netx, saved = o.saved || null;
+    const aheadTracks = o.aheadTracks === undefined ? AHEAD : o.aheadTracks;
+    const maxTrack = o.maxTrack || MAX_TRACK, budget = o.aheadBudget || BUDGET, skipMs = o.localSkipMs || LOCAL_SKIP_MS;
+    const held = new Map();               // track id -> its data in memory: the track on and the next ones
 
     let tracks = [], kinds = [], index = -1;
     let slots = [], made = [], history = [], nextSlot = 0;   // the play order's bookkeeping (F2): see the header
@@ -146,7 +158,8 @@ function createPlayback(opts) {
         if (why === 'seek') log('seek: ' + kind + ' ' + id + ' to ' + secs(f.position) + ' s' + (f.hls ? seekWhere(f.hls, position) : ''));
         else log(why + ': ' + kind + ' ' + id + ' (' + (i + 1) + ' of ' + tracks.length + ')');
         const info = (o.trackInfo && o.trackInfo(id, kind)) || null;
-        const c = { gen: ++gen, id: id, kind: kind, index: i, info: info, state: f.paused ? 'paused' : 'loading', position: position,
+        const c = { gen: ++gen, id: id, kind: kind, index: i, why: why, data: null, quiet: now(),   // quiet: since when nothing is heard, null while it plays
+            info: info, state: f.paused ? 'paused' : 'loading', position: position,
             startMs: Math.min(Math.round(position * 1000), MAX_START_MS), baseMs: 0,
             duration: typeof f.duration === 'number' ? f.duration : (info && info.duration ? info.duration : null),
             quality: f.quality || null, url: null, codec: null, said: false, error: null, player: null, stream: null, timer: null, paused: !!f.paused, over: false, ended: false, playerError: null,
@@ -155,24 +168,32 @@ function createPlayback(opts) {
         ended = false;
         idle = { state: 'idle', error: null };
         saveQueue();
+        plan();
         return c;
     }
     /** the fetching and the player for c */
     function begin(c, from) {
         const f = from || {};
         c.begun = true;
-        const id = c.id;
         if (c.kind === 'video') return startVideo(c, f);
         const quality = f.quality || (o.quality ? o.quality() : 'HIGH');
         // a seek plays the address the track has, and its gain (F4); one that expired meanwhile is asked for again by the download
-        const url = f.url ? Promise.resolve({ url: f.url, quality: quality, gain: f.gain }) : Promise.resolve().then(() => tidal.streamUrl(id, quality));
-        Promise.all([url, killChain]).then((r) => {
+        // an address that does not come: as with no internet
+        const stuck = () => {
+            if (!live(c) || c.over || (!c.paused && now() - c.quiet > patience(c, 0) && goLocal(c, 'no internet'))) return;
+            c.timer = setTimeout(stuck, Math.min(1000, skipMs));
+        };
+        if (byItself(c)) stuck();
+        const data = obtain(c, f, quality).then((d) => { if (live(c)) clearTimeout(c.timer); return d; }, (e) => { if (live(c)) clearTimeout(c.timer); throw e; });
+        Promise.all([data, killChain]).then((r) => {
             if (!live(c)) return;
-            c.quality = r[0].quality || quality;
-            c.url = r[0].url;
-            c.gain = r[0].gain || null;   // TIDAL's replay gain (tidal.streamUrl), for the player's MGU_GAIN_DB
+            const d = r[0];
+            c.quality = d.quality || quality;
+            c.url = d.url;
+            c.gain = d.gain || null;   // TIDAL's replay gain (tidal.streamUrl), for the player's MGU_GAIN_DB
             spawn(c);
-            download(c, r[0].url);
+            if (c.player) feed(c, d);
+            plan();
         }, (e) => notStarted(c, e));
     }
     /** the stream address (or a video's playlists) could not be had: not available is skipped, the rest is an error */
@@ -184,6 +205,8 @@ function createPlayback(opts) {
             if (skipped.length > SKIPPED_KEPT) skipped.shift();
             return advance(c, null, 'skip');
         }
+        // chosen by the user: said; come to by itself: the next one that is here
+        if (e && e.code === 'offline' && byItself(c) && goLocal(c, 'no internet')) return;
         fail(c, (e && e.code) || 'tidal-error', e && e.message);
     }
     function spawn(c) {
@@ -197,10 +220,15 @@ function createPlayback(opts) {
             pl.lastExit = x.error ? x.error : (x.signal ? x.signal : 'code ' + x.code);
             if (live(c)) c.video = null;
             if (!live(c) || c.over) return;
-            if (c.ended) return advance(c);
+            if (c.ended) { heard(c); return advance(c); }
             if (c.playerError) return fail(c, c.playerError, 'the player said ' + c.playerError);
             fail(c, 'internal', 'the player ended (' + pl.lastExit + ')');
         });
+    }
+    /** a track played to its end, not only its last part (saved.js counts it) */
+    function heard(c) {
+        if (!saved || c.kind !== 'track' || !c.said || (c.duration && c.startMs > c.duration * 500)) return;
+        saved.played(c.id, c.data, c.info || (o.trackInfo && o.trackInfo(c.id, c.kind)) || null);
     }
     function onEvent(c, ev) {
         if (!live(c)) return;
@@ -214,6 +242,7 @@ function createPlayback(opts) {
             if (!ok) log(what(c) + ': no picture (' + String(ev.message || ev.state).slice(0, 100) + '), the sound plays alone');
         } else if (ev.ev === 'tick') {
             if (typeof ev.pos === 'number' && ev.pos >= 0) c.position = ev.pos;
+            if (ev.state === 'playing') c.quiet = null; else if (c.quiet === null) c.quiet = now();
             if (c.paused) c.state = 'paused';
             // a player started by a seek says buffering while it throws away the sound before the position: still loading
             else if (ev.state === 'buffering' && c.startMs && !c.said) c.state = 'loading';
@@ -234,6 +263,7 @@ function createPlayback(opts) {
         log(what(c) + ': ' + code + (message && message !== code ? ' (' + message + ')' : ''));
         c.state = 'error'; c.error = code; c.video = null;
         endTrack(c);
+        if (!(c.data && c.data.complete)) letGo(c.id);
     }
     /** c ended (or was skipped: why 'skip'): repeat one plays it again, else the next place (repeat all: after the last, the first) */
     function advance(c, from, why) {
@@ -250,84 +280,118 @@ function createPlayback(opts) {
         cur = null;
         idle = { state: 'idle', error: null };
         saveQueue();
+        plan();
     }
 
-    /* ---------- the download: TIDAL -> the player's stdin ---------- */
-    function download(c, firstUrl) {
-        let url = firstUrl, offset = 0, refreshed = false, breakAt = null, tries = 0;
-        let full = false, brokeWhileFull = false;
-        function broke(why) {
-            if (!live(c) || c.over) return;
-            if (breakAt === null) breakAt = now();
-            if (now() - breakAt > outageMs) return fail(c, 'offline', 'the download broke ' + Math.round((now() - breakAt) / 1000) + ' s ago: ' + why);
-            const wait = waits[Math.min(tries, waits.length - 1)];
-            tries++;
-            log('track ' + c.id + ': download broke at byte ' + offset + ' (' + why + '); again in ' + wait + ' ms');
-            c.timer = setTimeout(open, wait);
+    /* ---------- the bytes: a track's data (trackdata.js) -> the player's stdin ---------- */
+    /** the track's data: held already (loaded ahead, or a seek), kept in the car (saved.js), else from TIDAL (f: an address known) */
+    function obtain(c, f, quality) {
+        const h = held.get(c.id);
+        if (h && !h.error && h.url !== null && h.whole()) { h.adopt(); return Promise.resolve(h); }
+        if (h && !h.error && h.complete && h.whole()) return Promise.resolve(h);
+        if (h) letGo(c.id);
+        const net = () => {
+            const d = hold(c.id, { quality: quality, url: f.url || null, gain: f.gain || null });
+            return d.address.then(() => d);
+        };
+        if (!saved || !saved.has(c.id)) return net();
+        return saved.load(c.id).then((d) => {
+            if (!live(c)) throw codeError('tidal-error', 'not wanted any more');
+            if (!d) return net();
+            log('track ' + c.id + ': from the car');
+            held.set(c.id, d);
+            return d;
+        });
+    }
+    function hold(id, x) {
+        const d = createTrackData(Object.assign({ id: id, tidal: tidal, netx: netx, log: log, now: now, waits: waits, streamTimeoutMs: streamTimeoutMs, maxBytes: maxTrack }, x));
+        held.set(id, d);
+        d.on(() => { if ((d.complete || d.error) && held.get(id) === d) plan(); });
+        return d;
+    }
+    function letGo(id) { const d = held.get(id); held.delete(id); if (d) d.close(); }
+    function feed(c, d) {
+        let pos = 0, full = false, ended = false, dry = null;   // dry: since when there is nothing to give
+        c.data = d;
+        const stop = () => { d.off(go); clearTimeout(c.timer); };
+        function go() {
+            if (!live(c) || c.over) return stop();
+            clearTimeout(c.timer);
+            if (d.error) { stop(); return fail(c, d.error.code, d.error.message); }
+            while (!full) {
+                const b = d.read(pos);
+                if (!b) break;
+                dry = null;
+                pos += b.length;
+                d.pin();
+                const upTo = pos;
+                if (!c.player.stdin.write(b, () => { d.unpin(); d.consumed(upTo); })) { full = true; c.player.stdin.once('drain', () => { full = false; go(); }); }
+            }
+            if (full) return;
+            if (d.complete) {
+                if (!ended) { ended = true; stop(); try { c.player.stdin.end(); } catch (e) { /* gone */ } }
+                return;
+            }
+            // the player has all there is, and no more comes (a connection can hang without breaking, so it is looked at again):
+            // once its own queue is played too (c.quiet), another track that is here, or in the end an error. Paused, it waits; so does a track chosen by the user
+            // that has not begun
+            if (dry === null) dry = now();
+            c.timer = setTimeout(go, Math.min(1000, skipMs));
+            if (c.quiet !== null && now() - Math.max(dry, c.quiet) > patience(c, pos) && !c.paused && (pos > 0 || byItself(c)) && goLocal(c, 'no internet')) return stop();
+            if (d.brokeAt === null) return;
+            const broken = now() - Math.max(dry, d.brokeAt);
+            if (broken > outageMs) { stop(); fail(c, 'offline', 'the download broke ' + Math.round(broken / 1000) + ' s ago: ' + d.brokeWhy); }
         }
-        function open() {
-            if (!live(c) || c.over) return;
-            const headers = offset > 0 ? { Range: 'bytes=' + offset + '-' } : {};
-            Promise.resolve().then(() => netx.openStream({ url: url, headers: headers, timeoutMs: streamTimeoutMs })).then((r) => {
-                if (!live(c) || c.over) { destroy(r.stream); return; }
-                const status = r.status;
-                if (status === 403 || status === 401 || status === 410) {
-                    destroy(r.stream);
-                    if (refreshed) return fail(c, 'tidal-error', 'the stream address was refused again (' + status + ')');
-                    refreshed = true;
-                    log('track ' + c.id + ': the stream address expired (' + status + '), asking for a new one');
-                    return Promise.resolve().then(() => tidal.streamUrl(c.id, c.quality)).then((u) => { url = u.url; if (live(c)) c.url = u.url; open(); },
-                        (e) => fail(c, (e && e.code) || 'tidal-error', e && e.message));
-                }
-                if (status === 429 || status >= 500) { destroy(r.stream); return broke('HTTP ' + status); }
-                if (status !== 200 && status !== 206) { destroy(r.stream); return fail(c, 'tidal-error', 'HTTP ' + status); }
-                // where this answer starts: a server that ignores Range sends it all again
-                let skip = 0;
-                if (offset > 0) {
-                    let start = 0;
-                    const m = status === 206 ? /^bytes (\d+)-/.exec(r.headers['content-range'] || '') : null;
-                    if (m) start = Number(m[1]);
-                    if (start > offset) { destroy(r.stream); return fail(c, 'tidal-error', 'the server continued at ' + start + ', not ' + offset); }
-                    skip = offset - start;
-                }
-                const s = r.stream;
-                c.stream = s;
-                s.on('data', (d) => {
-                    if (c.stream !== s) return;
-                    if (skip) { if (d.length <= skip) { skip -= d.length; return; } d = d.slice(skip); skip = 0; }
-                    offset += d.length;
-                    breakAt = null; tries = 0;
-                    refreshed = false;   // this address worked: a later expiry (a long pause) may ask again
-                    if (!c.player.stdin.write(d) && !full) {
-                        full = true;
-                        s.pause();
-                        c.player.stdin.once('drain', () => {
-                            full = false;
-                            if (c.stream === s) s.resume();
-                            else if (brokeWhileFull) { brokeWhileFull = false; broke('broken while the player was full'); }
-                        });
-                    }
-                });
-                s.on('end', () => {
-                    if (c.stream !== s) return;
-                    c.stream = null;
-                    log('track ' + c.id + ': downloaded, ' + offset + ' bytes');
-                    try { c.player.stdin.end(); } catch (e) { /* gone */ }
-                });
-                s.on('error', (e) => {
-                    if (c.stream !== s) return;
-                    c.stream = null;
-                    // a connection that went quiet while the player had enough: continued when it wants more
-                    if (full) { brokeWhileFull = true; return; }
-                    broke(e && e.message);
-                });
-            }, (e) => {
-                if (!live(c) || c.over) return;
-                if (e && (e.code === 'not-logged-in' || e.code === 'login-expired')) return fail(c, e.code, e.message);
-                broke(e && e.message);
-            });
+        d.on(go);
+        go();
+    }
+
+    /* ---------- ahead of the player: the next AHEAD tracks, in memory (C1) ---------- */
+    /** the tracks after the one on, in play order */
+    function coming() {
+        const ids = [];
+        if (!cur || md.repeat === 'one') return ids;
+        for (let n = 1; n <= aheadTracks && n < tracks.length; n++) {
+            const j = index + n;
+            if (j >= tracks.length && md.repeat !== 'all') break;
+            if (kindAt(j % tracks.length) === 'track') ids.push(tracks[j % tracks.length]);
         }
-        open();
+        return ids;
+    }
+    /** what is not wanted any more goes; the next one is fetched once the track on is here whole, one after the other */
+    function plan() {
+        const ids = coming(), c = cur;
+        Array.from(held.keys()).forEach((id) => { if (!(c && c.kind === 'track' && c.id === id) && ids.indexOf(id) < 0) letGo(id); });
+        if (!c || !c.begun || c.over || !c.data || !c.data.complete) return;
+        for (let i = 0; i < ids.length; i++) {
+            const d = held.get(ids[i]);
+            if (d ? d.complete || d.error : saved && saved.has(ids[i])) continue;
+            if (d) return;
+            let used = 0;
+            held.forEach((x) => { used += x.size(); });
+            const room = Math.min(maxTrack, budget - used);
+            if (room <= 0) return;
+            hold(ids[i], { quality: c.quality || 'HIGH', ahead: true, maxBytes: room });
+            return;
+        }
+    }
+    /** come to by the queue, not chosen by the user */
+    /** how long c may stay silent before a kept track plays instead; one come to with next and not begun: longer, the user wants that one */
+    const patience = (c, pos) => (c.why === 'next' && pos === 0 ? 3 * skipMs : skipMs);
+    const byItself = (c) => ['queue', 'next', 'repeat'].indexOf(c.why) >= 0;
+    /** no internet: the next track of the queue that is here (in memory or kept in the car). -> false: there is none */
+    function goLocal(c, why) {
+        for (let n = 1; n < tracks.length; n++) {
+            let j = c.index + n;
+            if (j >= tracks.length) { if (md.repeat !== 'all') return false; j %= tracks.length; }
+            const id = tracks[j], d = held.get(id);
+            if (kindAt(j) !== 'track' || id === c.id || !((d && d.complete && d.whole()) || (saved && saved.has(id)))) continue;
+            log(what(c) + ': ' + why + ', on to track ' + id + ', which is here');
+            played(c.index);
+            startTrack(j, 'queue', { paused: c.paused });
+            return true;
+        }
+        return false;
     }
 
     /* ---------- a video: its HLS playlists, then its segments -> the player's stdin ---------- */
@@ -515,6 +579,7 @@ function createPlayback(opts) {
         index = was === null ? -1 : slots.indexOf(was);
         if (cur) cur.index = index;
         saveQueue();
+        plan();
     }
     /** the play order with place i first (none: -1) and the rest shuffled (Fisher-Yates over the random source) */
     function shuffled(i) {
@@ -539,13 +604,14 @@ function createPlayback(opts) {
         tracks.splice(i, 0, id); kinds.splice(i, 0, kind === 'video' ? 'video' : 'track'); slots.splice(i, 0, sl);
         if (index >= i) { index++; if (cur) cur.index = index; }
         saveQueue();
+        plan();
     }
     /** next and (F3) jump: to place i, through the skip wait; the place left goes into the history */
     function moveTo(i, why) { played(index); skipTo(i, why); }
     function mode(r) {
         const q = r || {};
         const before = md.shuffle + ' ' + md.repeat;
-        if (REPEATS.indexOf(q.repeat) >= 0) md.repeat = q.repeat;
+        if (REPEATS.indexOf(q.repeat) >= 0 && q.repeat !== md.repeat) { md.repeat = q.repeat; plan(); }
         if (typeof q.shuffle === 'boolean' && q.shuffle !== md.shuffle) {
             md.shuffle = q.shuffle;
             if (tracks.length) reorder(md.shuffle ? shuffled(index) : made);
@@ -577,6 +643,7 @@ function createPlayback(opts) {
         c.index = at;
         log('play: ' + what(c) + ' plays on (' + (at + 1) + ' of ' + tracks.length + ')');
         saveQueue();
+        plan();
         return true;
     }
     function pause() {
@@ -594,6 +661,7 @@ function createPlayback(opts) {
         const c = cur;
         if (c && c.paused && c.state === 'paused') {
             c.paused = false;
+            c.quiet = now();
             c.state = c.player ? 'playing' : 'loading';
             log('resume: ' + what(c));
             if (c.player) c.player.ctl('resume');
@@ -652,6 +720,7 @@ function createPlayback(opts) {
         cur = null;
         idle = { state: 'idle', error: null };
         saveQueue();
+        plan();
     }
     /* ---------- the queue in play order (contract 5: queue, jump, playNext) ---------- */
     /** the queue in play order (F2: tracks, kinds and index are kept in it), a page of it */
@@ -709,11 +778,14 @@ function createPlayback(opts) {
         if (cur) endTrack(cur);
         gen++;
         cur = null;
+        plan();
         return killChain;
     }
     return {
         play: play, pause: pause, resume: resume, next: next, prev: prev, seek: seek, stop: stop, restore: restore, status: status, close: close,
         mode: mode,
+        // status.cache.ahead: the next tracks held in memory
+        ahead: () => coming().map((id) => held.get(id)).filter((d) => d && !d.error).map((d) => ({ id: d.id, kind: 'track', bytes: d.bytes, complete: d.complete })),
         active: () => !!(cur && ACTIVE.indexOf(cur.state) >= 0),
         players: () => ({ running: pl.running > 0, exits: pl.exits, lastExit: pl.lastExit }),
         queue: () => ({ tracks: tracks.slice(), index: index, position: cur ? cur.position : 0 }),
