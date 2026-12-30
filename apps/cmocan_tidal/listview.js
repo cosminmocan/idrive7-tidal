@@ -40,6 +40,7 @@
  */
 const I = require('./i18n');
 const M = require('./model');
+const SO = require('./sort');
 
 const Y0 = 92, ROW_H = 70, VISIBLE = 6;
 const SEARCH_Y0 = 114, SEARCH_ROW_H = 78, SEARCH_VISIBLE = 5;
@@ -90,6 +91,8 @@ const hasId = (t) => isObj(t) && typeof t.id === 'number';
  */
 function playAct(f, keep, index) {
     const a = { type: 'play', tracks: keep.map((t) => t.id), index: index, queue: { key: f.key, title: f.title, tracks: keep } };
+    // (a favourites list: how it is sorted, so that sorting it anew later does not pass for what plays)
+    if (SO.orderOf(f)) a.queue.order = SO.orderOf(f);
     if (keep.some(isVideo)) a.kinds = keep.map((t) => (isVideo(t) ? 'video' : 'track'));
     if (isVideo(keep[index])) a.watch = true;
     return a;

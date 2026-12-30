@@ -15,10 +15,11 @@
  *   error {code, cmd, trackId} an error answer (contract codes) or the client's own (no-service, timeout, ...)
  *   login-requested           a login-start was sent;  login-started {url, userCode, expiresIn, now}: its answer
  *   tick {now}                the clock: a login code's expiry
- *   open-library, open-list {key, title, kind, source: {cmd, params}}, list-loaded {key, offset, total, items, stale},
+ *   open-library, open-list {key, title, kind, source: {cmd, params}}, list-loaded {key, offset, total, items, stale, order},
  *   list-failed {key, code}   (both may carry params, the ones asked with: an answer for others than the list has now, a page
  *                             that does not follow its rows, changes nothing; a failure of a list not on the screen is
- *                             kept with it and leads nowhere: asked for again when the user comes back to it), open-now-playing, played {queue}, back, dismiss, cursor {sel, top}
+ *                             kept with it and leads nowhere: the list, or its next page, is asked for again when the user comes
+ *                             back to it; order: how a sorted list came, none from a service that cannot sort), open-now-playing, played {queue}, back, dismiss, cursor {sel, top}
  *   open-search               the search page (task S3): what was typed, a keyboard, the kinds, the results
  *   key {key, at}             a key of its keyboard: a character, 'DEL' or 'CLEAR' (at: the key's index, where the
  *                             controller then is)
@@ -56,7 +57,8 @@
  *   caption-menu {btn, items, sel}   the same slot for the menu of a button in the caption (captionbar.js): rowMenu { key, btn,
  *                             top, items, sel }, sel: the item the controller starts on
  *   sort {order}              the favourites list shown sorted so (sort.js): asked for again from its first row, its key stays;
- *                             sort { <kind>: order } keeps it for the next time the list is opened
+ *                             sort { <kind>: order } keeps it for the next time the list is opened, once it came so. When it
+ *                             does not come, the rows that were there (the frame's prev) are shown again, with a note
  *   sort-known {orders}       the choices kept from before (sort.js load)
  *   row-menu-cursor {sel}     row-menu-close    (back closes it too, and so does anything that moves the list or
  *                             leaves it: another row, a scroll, another list or screen)
@@ -423,14 +425,25 @@ function sorted(params, orders) {
 function onSort(s, ev) {
     const f = top(s), was = s.screen === 'LIST' ? SO.orderOf(f) : null;
     if (!was || !SO.has(f.source.params.kind, ev.order)) return s;
+    const n = assign(s, { focus: assign(s.focus, { area: 'page', cap: null }) });
+    if (ev.order === was) return n;
     const o = {};
     o[f.source.params.kind] = ev.order;
-    const n = assign(s, { sort: assign(s.sort, o), focus: assign(s.focus, { area: 'page', cap: null }) });
-    return ev.order === was ? n : withTop(n, reloaded(f, sorted(f.source.params, n.sort)));
+    // (what can be read now, should the new order not come; sorted twice before an answer: the rows before the first)
+    return withTop(n, assign(reloaded(f, sorted(f.source.params, o)), { prev: f.prev || (f.items.length ? f : null), sorting: ev.order }));
+}
+/** a list in an order of its own did not come: the rows there were before, else the list as TIDAL has it, and why */
+function onSortFailed(s, i, code) {
+    const f = s.stack[i], st = s.stack.slice();
+    const own = FAV_OWN_WORDS.indexOf(code) >= 0 ? ERRORS[code].message : NO_SORT_TEXT;
+    st[i] = f.prev || reloaded(f, sorted(f.source.params, {}));
+    const n = assign(s, { stack: st });
+    if (FAV_LEAVE.indexOf(code) >= 0) return onError(n, code, {});
+    return s.screen === 'LIST' && i === s.stack.length - 1 ? assign(n, { message: own }) : n;
 }
 /** list f asked for again from its first row, with other parameters */
 function reloaded(f, params) {
-    return assign(f, { source: { cmd: f.source.cmd, params: params }, items: [], total: null, loading: true, error: null, stale: false, reload: false, sel: 0, top: 0 });
+    return assign(f, { source: { cmd: f.source.cmd, params: params }, items: [], total: null, loading: true, error: null, stale: false, reload: false, prev: null, sorting: null, sel: 0, top: 0 });
 }
 
 function newFrame(ev, s) {
@@ -492,7 +505,9 @@ function reduce(s, ev) {
     if (n.screen !== s.screen || n.stack.length !== s.stack.length || (a && b && a.key !== b.key && !typed)) {
         // come back to a list that failed while another screen was on: asked for again (not from the page its own failure
         // led to: that would go in a circle)
-        if (n.screen === 'LIST' && ['LIST', 'LIBRARY', 'NOW_PLAYING'].indexOf(s.screen) >= 0 && b.error && !b.items.length && b.kind !== 'search') n = withTop(n, assign(b, { loading: true, error: null }));
+        // (with rows: only a later page failed; without its error it is asked for again, listview.js needMore)
+        const again = n.screen === 'LIST' && ['LIST', 'LIBRARY', 'NOW_PLAYING'].indexOf(s.screen) >= 0 && b.error;
+        if (again && (b.items.length || b.kind !== 'search')) n = withTop(n, assign(b, { loading: !b.items.length, error: null }));
         return assign(n, { focus: arrive(n, s) });
     }
     return n;
@@ -515,11 +530,13 @@ function onFocus(s, ev) {
     return changed.length ? assign(n, { focus: assign(s.focus, o) }) : n;
 }
 
-/** the list that plays, on the playing track (push right on now playing) */
+/** the list that plays, on the playing track (push right on now playing); one that is gone or sorted anew since: nothing */
 function showQueue(s) {
     const q = s.queue, i = q ? frameIndex(s, q.key) : -1;
     if (i < 0) return s;
     const f = s.stack[i], id = s.player && s.player.track ? s.player.track.id : null;
+    // sorted another way since: not the order that plays any more
+    if (q.order && q.order !== SO.orderOf(f)) return s;
     let j = -1;
     if (id != null) for (let k = 0; k < f.items.length; k++) if (isObj(f.items[k]) && f.items[k].id === id) { j = k; break; }
     const st = s.stack.slice(0, i + 1);
@@ -576,7 +593,10 @@ function step(s, ev) {
             if (!sameParams(f, ev) || (more && (f.loading || ev.offset !== f.items.length))) return s;
             const items = more ? f.items.concat(ev.items) : ev.items.slice();
             const st = s.stack.slice();
-            st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, reload: false });
+            // asked for in an order, and the answer names none: a service from before, its list is in TIDAL's own
+            const unsorted = !!f.source.params.order && ev.order !== f.source.params.order;
+            st[i] = assign(f, { items: items, total: isNum(ev.total) ? ev.total : items.length, loading: false, error: null, stale: ev.stale === true, reload: false, prev: null, sorting: null });
+            if (unsorted) st[i].source = { cmd: f.source.cmd, params: sorted(f.source.params, {}) };
             // loaded again after a change (F1): the cursor kept, on the list
             if (f.reload && !more) {
                 const sel = Math.max(0, Math.min(f.sel, items.length - 1));
@@ -586,19 +606,22 @@ function step(s, ev) {
             if (!more && f.sel === 0 && !playable(s, st[i], 0)) {
                 for (let j = 1; j < items.length; j++) if (playable(s, st[i], j)) { st[i] = assign(st[i], { sel: j, top: 0 }); break; }
             }
-            return assign(s, { stack: st });
+            const n = assign(s, { stack: st });
+            if (unsorted) return s.screen === 'LIST' && i === s.stack.length - 1 ? assign(n, { message: OLD_SERVICE_TEXT }) : n;
+            if (!f.sorting) return n;
+            const kept = {};
+            kept[f.source.params.kind] = f.sorting;
+            return assign(n, { sort: assign(s.sort, kept) });
         }
         case 'list-failed': {
             const i = frameIndex(s, ev.key);
             if (i < 0 || !sameParams(s.stack[i], ev)) return s;
-            const st = s.stack.slice();
-            st[i] = assign(s.stack[i], { loading: false, error: typeof ev.code === 'string' ? ev.code : 'error' });
+            const st = s.stack.slice(), was = s.stack[i];
+            st[i] = assign(was, { loading: false, error: typeof ev.code === 'string' ? ev.code : 'error' });
+            // an order TIDAL does not take, or that was never fetched while there is no internet: another order can be read
+            // (one kept from before stays kept: it may work next time)
+            if (!was.items.length && (was.prev || (was.source.params.order && ['tidal-error', 'offline'].indexOf(st[i].error) >= 0))) return onSortFailed(s, i, st[i].error);
             const n = assign(s, { stack: st });
-            // an order TIDAL does not take: the list as TIDAL has it, and a note (the choice is kept: it may work next time)
-            if (st[i].error === 'tidal-error' && !st[i].items.length && s.stack[i].source.params.order) {
-                st[i] = reloaded(s.stack[i], sorted(s.stack[i].source.params, {}));
-                return s.screen === 'LIST' && i === s.stack.length - 1 ? assign(n, { message: NO_SORT_TEXT }) : n;
-            }
             // not the list on the screen: the user went on, the screen stays (the login and a missing service concern every screen)
             if ((s.screen !== 'LIST' || i !== s.stack.length - 1) && FAV_LEAVE.indexOf(st[i].error) < 0) return n;
             // a search that failed while typing says so on its page (the keyboard stays); what leads elsewhere
@@ -613,7 +636,7 @@ function step(s, ev) {
             // the list it was started from: now playing's caption, its next track, push right back to it
             const q = ev.queue;
             if (!isObj(q) || typeof q.key !== 'string' || !Array.isArray(q.tracks)) return s;
-            return assign(s, { queue: { key: q.key, title: typeof q.title === 'string' ? q.title : '', tracks: q.tracks.filter(isObj) } });
+            return assign(s, { queue: { key: q.key, title: typeof q.title === 'string' ? q.title : '', tracks: q.tracks.filter(isObj), order: typeof q.order === 'string' ? q.order : null } });
         }
         case 'show-library': {
             if (s.service.login !== 'logged-in') return s;

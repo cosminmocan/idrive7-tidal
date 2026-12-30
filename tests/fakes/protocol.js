@@ -207,7 +207,7 @@ const listAnswer = (itemFn) => (e, a) => { list(e, a, 'items', itemFn); int(e, a
 const ANSWER_FIELDS = {
     status: (e, a) => status(e, a.state),
     'login-start': (e, a) => { if (str(e, a, 'url')) need(e, /^https:\/\//.test(a.url), 'url must start with https://'); nestr(e, a, 'userCode'); int(e, a, 'expiresIn', 1); },
-    favorites: (e, a) => list(e, a, 'items', (x, it) => (it.name !== undefined ? artist(x, it) : it.numberOfTracks !== undefined ? album(x, it) : track(x, it))),
+    favorites: (e, a) => { oneOf(e, a, 'order', FAVORITE_ORDERS.tracks.concat(FAVORITE_ORDERS.albums), true); list(e, a, 'items', (x, it) => (it.name !== undefined ? artist(x, it) : it.numberOfTracks !== undefined ? album(x, it) : track(x, it))); },
     playlists: listAnswer(playlist),
     playlist: listAnswer(track),
     album: listAnswer(track),

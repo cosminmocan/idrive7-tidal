@@ -94,6 +94,7 @@ test('favorites sorted (contract 7): each order is its own list in the cache; a 
         await h.req({ cmd: 'favorite', kind: 'track', itemId: 9000, on: true });
         const a = await ask('NAME');
         assert.deepStrictEqual([asked().length, a.items[0].id], [4, 9000], 'the list fetched with an order too');
+        assert.deepStrictEqual([(await ask('NAME')).order, (await ask('NAME')).order, (await ask()).order], ['NAME', 'NAME', undefined], 'the answer says which order it is in, from the cache too');
         for (const bad of [{ kind: 'tracks', order: 'RELEASE_DATE' }, { kind: 'artists', order: 'ALBUM' }, { kind: 'tracks', order: 1 }]) assert.strictEqual((await h.req(Object.assign({ cmd: 'favorites' }, bad))).error, 'bad-request', JSON.stringify(bad));
     } finally { await h.close(); }
 });
