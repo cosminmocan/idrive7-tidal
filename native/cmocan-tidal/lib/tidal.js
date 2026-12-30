@@ -36,6 +36,7 @@ const createRadio = require('./tidal/radio').createRadio;
 const createFavorite = require('./tidal/favorite').createFavorite;
 const createPlaylist = require('./tidal/playlist').createPlaylist;
 const createBrowse = require('./tidal/browse').createBrowse;
+const createFolders = require('./tidal/folders').createFolders;
 const createLyrics = require('./tidal/lyrics').createLyrics;
 
 function createTidal(o) {
@@ -70,6 +71,7 @@ function createTidal(o) {
     const playlist = createPlaylist(ctx, api);
     const favorite = createFavorite(ctx, api, playlist);
     const browse = createBrowse(ctx, api);
+    const folders = createFolders(ctx, api);
     const lyrics = createLyrics(ctx, api);
 
     function logout() {
@@ -103,6 +105,8 @@ function createTidal(o) {
         artistVideos: library.artistVideos,
         similar: library.similar,
         browse: browse.browse,
+        folders: folders.folders,
+        folder: folders.folder,
         radio: radio.track,
         artistRadio: radio.artist,
         streamUrl: stream.streamUrl,

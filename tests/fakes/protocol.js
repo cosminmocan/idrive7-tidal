@@ -235,7 +235,7 @@ const ANSWER_FIELDS = {
     similar: listAnswer((e, v) => (v.name !== undefined ? artist(e, v) : album(e, v))),
     folders: listAnswer(folder),
     folder: listAnswer(playlist),
-    browse: (e, a) => { if (oneOf(e, a, 'kind', PAGE_KINDS)) listAnswer({ pages: page, tracks: track, albums: album, artists: artist, playlists: playlist, mixes: mix }[a.kind])(e, a); },
+    browse: (e, a) => { if (oneOf(e, a, 'kind', PAGE_KINDS)) listAnswer({ pages: page, tracks: track, albums: album, artists: artist, playlists: playlist, mixes: mix }[a.kind])(e, a); bool(e, a, 'partial', true); },
     cover: (e, a) => { oneOf(e, a, 'mime', ['image/jpeg']); if (nestr(e, a, 'data')) need(e, /^[A-Za-z0-9+/]+=*$/.test(a.data), 'data must be base64'); },
     prefs: (e, a) => { if (need(e, isObj(a.prefs), 'prefs must be an object')) prefsOut(e, a.prefs); },
     // contract 5
@@ -339,7 +339,7 @@ function sampleParams(cmd) {
         favorite: { kind: 'track', itemId: 17927864, on: true }, mode: { shuffle: false, repeat: 'off' }, queue: { offset: 0, limit: 50 },
         jump: { index: 0 }, playNext: { itemId: 17927864, kind: 'track' }, playLast: { itemId: 17927864, kind: 'track' }, radio: { trackId: 17927864 }, lyrics: { trackId: 17927864 },
         artistAlbums: { artistId: 8847 }, artistVideos: { artistId: 8847 }, similar: { kind: 'album', itemId: 17927863 },
-        playlistAdd: { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', trackId: 17927864 },
+        playlistAdd: { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', trackId: 17927864 }, folder: { folderId: 'f1' },
     })[cmd] || {};
 }
 

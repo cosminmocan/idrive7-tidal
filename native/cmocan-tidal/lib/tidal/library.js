@@ -183,6 +183,8 @@ function slice(items, pg) {
     return { items: items.slice(pg.offset, pg.offset + pg.limit), total: items.length };
 }
 
+const loggedOut = () => Promise.reject(E.tidalError('not-logged-in', 'not logged in'));
+
 function createLibrary(ctx, api, o) {
     const pageSize = Math.max(1, (o && o.pageSize) || 50);
 
@@ -210,7 +212,7 @@ function createLibrary(ctx, api, o) {
     const unwrap = (key) => (json) => ({ items: (Array.isArray(json.items) ? json.items : []).map((i) => (isObj(i) ? i[key] : null)), total: json.totalNumberOfItems });
     const plain = (json) => ({ items: json.items, total: json.totalNumberOfItems });
     const me = () => 'users/' + ctx.session.userId + '/';
-    const needLogin = () => (ctx.session ? null : Promise.reject(E.tidalError('not-logged-in', 'not logged in')));
+    const needLogin = () => (ctx.session ? null : loggedOut());
 
     const FAVORITES = { tracks: track, albums: album, artists: artist, videos: video };
     function favorites(kind, offset, limit, order) {
@@ -383,4 +385,4 @@ function createLibrary(ctx, api, o) {
 }
 
 module.exports = { createLibrary: createLibrary, ORDERS: ORDERS, mapTrack: track, mapVideo: video, mapMedia: media, mapAlbum: album, mapPlaylist: playlist, mapMix: mix, mapArtist: artist, mapOwned: owned,
-    modules: modules, paging: paging, slice: slice, bad: bad };
+    modules: modules, paging: paging, slice: slice, bad: bad, needLogin: loggedOut };

@@ -104,7 +104,7 @@ test('play: `kinds` go with the ids whenever the list holds videos; a list of tr
 test('My music: a "Videos" row (favorites kind:videos) among the lists; "Now playing" stays the last row', () => {
     const s = M.reduce(M.initial(), status());
     const labels = L.rows(s).map((r) => r.label);
-    assert.deepStrictEqual(labels, ['Favourite tracks', 'Favourite albums', 'Favourite artists', 'Playlists', 'Mixes', 'Search', 'Videos']);
+    assert.deepStrictEqual(labels, ['Favourite tracks', 'Favourite albums', 'Favourite artists', 'Playlists', 'Mixes', 'Search', 'Videos', 'Moods & genres']);
     const act = L.rowActs(s, 6)[0];
     assert.strictEqual(act.type, 'open-list');
     assert.deepStrictEqual(act.source, { cmd: 'favorites', params: { kind: 'videos' } });

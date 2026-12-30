@@ -55,6 +55,8 @@
  *   playlist-added {uuid, title, answer}   the answer to playlistAdd: a note, on whatever screen is on; the playlists load again
  *   (contract 7) moods and genres: lists with source.cmd 'browse', opened as kind 'pages' (rows that open the next page); list-loaded
  *   {kind} says what the page turned out to list, and the list is of that kind from then on
+ *   (contract 7) folders-known {count}   how many playlist folders the account has (asked when Playlists opens): folders; only with
+ *   some does that list's caption have the button to them. 0 again once logged out
  *   A status naming another item playing, another length or shuffle while the view is open asks for it again (the
  *   rows on the screen stay until the answer)
  *   notice {text}             a short line in the caption (Play next: what plays next)
@@ -144,6 +146,7 @@ function initial() {
         service: { login: null, online: null, version: null, prefs: null },
         player: null, statusId: 0,
         login: null,
+        folders: 0,
         stack: [],
         library: { sel: 0, top: 0 },
         search: { query: '', zone: 'keys', key: KEY_START, kind: 'tracks', chip: 0 },
@@ -303,7 +306,7 @@ function onStatus(s, ev) {
         version: typeof raw.version === 'string' ? raw.version : s.service.version,
         prefs: isObj(raw.prefs) ? raw.prefs : s.service.prefs,
     };
-    let n = assign(s, { service: service, starting: false, statusId: isNum(ev.id) ? ev.id : s.statusId });
+    let n = assign(s, { folders: service.login === 'logged-in' ? s.folders : 0, service: service, starting: false, statusId: isNum(ev.id) ? ev.id : s.statusId });
     if (raw.player !== undefined) {
         n.player = cleanPlayer(raw.player);
         // F1: the heart pressed, its answer not here yet: as pressed
@@ -381,8 +384,10 @@ function reloadLists(s, stale) {
     });
     return changed ? assign(s, { stack: st }) : s;
 }
+// the lists that have or count playlists
+const PLAYLIST_LISTS = ['playlists', 'folders', 'folder'];
 /** the list a kind of favourite is in: 'tracks', 'videos', 'albums', 'artists' of the favourites, the playlists, the mixes */
-const reloadFavorites = (s, kind) => reloadLists(s, (q) => (kind === 'playlist' ? q.cmd === 'playlists' : kind === 'mix' ? q.cmd === 'mixes' : q.cmd === 'favorites' && isObj(q.params) && q.params.kind === kind + 's'));
+const reloadFavorites = (s, kind) => reloadLists(s, (q) => (kind === 'playlist' ? PLAYLIST_LISTS.indexOf(q.cmd) >= 0 : kind === 'mix' ? q.cmd === 'mixes' : q.cmd === 'favorites' && isObj(q.params) && q.params.kind === kind + 's'));
 /** a change TIDAL has not confirmed: it may have been made all the same */
 const noAnswer = (title) => I.t('No answer from TIDAL yet. Check {0}.', title || I.t('Playlists'));
 function onPlaylistAdded(s, ev) {
@@ -392,7 +397,7 @@ function onPlaylistAdded(s, ev) {
     if (!a.ok && FAV_LEAVE.indexOf(a.error) >= 0) return onError(s, a.error, {});
     if (!a.ok && a.error === 'bad-request') return say(s, OLD_SERVICE_TEXT);
     // (without an answer it may be there all the same)
-    const n = reloadLists(s, (q) => q.cmd === 'playlists' || (q.cmd === 'playlist' && isObj(q.params) && q.params.uuid === ev.uuid));
+    const n = reloadLists(s, (q) => PLAYLIST_LISTS.indexOf(q.cmd) >= 0 || (q.cmd === 'playlist' && isObj(q.params) && q.params.uuid === ev.uuid));
     if (a.ok) return say(n, I.t('Added to {0}', title));
     if (NO_ANSWER.indexOf(a.error) >= 0) return say(n, noAnswer(title));
     return say(n, FAV_OWN_WORDS.indexOf(a.error) >= 0 ? ERRORS[a.error].message : I.t('Can\'t add to {0}', title));
@@ -609,6 +614,7 @@ function step(s, ev) {
             if (s.service.login !== 'logged-in') return s;
             return assign(s, { screen: 'LIBRARY', stack: [], message: null, back: null, offlineBrowse: s.service.online === false,
                 library: { sel: 0, top: 0 }, focus: assign(s.focus, { area: 'page' }) });
+        case 'folders-known': return s.service.login === 'logged-in' && isNum(ev.count) ? assign(s, { folders: ev.count }) : s;
         case 'open-list':
             if (typeof ev.key !== 'string' || !isObj(ev.source) || typeof ev.source.cmd !== 'string') return s;
             if (s.screen === 'NOW_PLAYING') {
@@ -805,10 +811,11 @@ function canShuffle(s) {
     return !!(s.screen === 'LIST' && f && f.kind === 'tracks' && f.items.some((t, i) => isObj(t) && playable(s, f, i)));
 }
 /** the buttons in the caption of the list shown, left to right (captionbar.js; search's results have no caption):
- *  'sort' on the favourites, 'more' on an artist's tracks, 'shuffle' on any track list with something to play */
+ *  'folders' on the playlists of an account with folders, 'sort' on the favourites, 'more' on an artist's tracks, 'shuffle' on any track list with something to play */
 function captionButtons(s) {
     const f = top(s);
     if (s.screen !== 'LIST' || !f || f.kind === 'search') return [];
+    if (f.source.cmd === 'playlists' && f.kind === 'playlists') return s.folders > 0 ? ['folders'] : [];
     return (SO.orderOf(f) ? ['sort'] : f.source.cmd === 'artist' ? ['more'] : []).concat(canShuffle(s) ? ['shuffle'] : []);
 }
 /** the caption's button the controller is on (the last one, unless it was turned to another), or null */

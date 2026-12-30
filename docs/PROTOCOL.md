@@ -763,7 +763,8 @@ them; TIDAL's paths are not seen here). `kind` says what the page lists:
 
 A page of TIDAL's with several sections is a list of them, one with a single section is that section's list; sections of a kind
 not named here are left out, so a page can be empty (`pages`, no `items`). Paged. An id stays good over a restart of the
-service; one TIDAL has no page for (any more): `not-found`.
+service; one TIDAL has no page for (any more): `not-found`. `partial` `true`, optional: a part of the page did not come; the next
+request asks TIDAL again.
 
 ```json request
 {"id": 70, "cmd": "browse"}
@@ -786,6 +787,31 @@ service; one TIDAL has no page for (any more): `not-found`.
 
 ```json answer browse
 {"id": 72, "ok": true, "kind": "playlists", "total": 1, "items": [
+  {"uuid": "4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e", "title": "Party", "numberOfTracks": 50, "coverId": null, "own": false}]}
+```
+
+#### `folders`, `folder`
+
+The folders the account keeps playlists in, by name, and the playlists in one: `folderId` is an `id` from `folders`. Both paged.
+They are only read: no command makes, fills, renames or removes a folder. An account without folders: no `items`, `total` 0; a
+folder that is gone: `not-found`. Playlists as in `playlists`; `own` is there when their creator tells (this list of TIDAL's
+does not name the ones the account made). A folder inside a folder is not listed.
+
+```json request
+{"id": 73, "cmd": "folders", "offset": 0, "limit": 50}
+```
+
+```json answer folders
+{"id": 73, "ok": true, "total": 1, "items": [
+  {"id": "9b0c1d2e-3f4a-4b5c-8d6e-7f8091a2b3c4", "title": "Car", "numberOfPlaylists": 2}]}
+```
+
+```json request
+{"id": 74, "cmd": "folder", "folderId": "9b0c1d2e-3f4a-4b5c-8d6e-7f8091a2b3c4", "offset": 0, "limit": 50}
+```
+
+```json answer folder
+{"id": 74, "ok": true, "total": 1, "items": [
   {"uuid": "4b1c2d3e-0f9a-4b8c-9d7e-6f5a4b3c2d1e", "title": "Party", "numberOfTracks": 50, "coverId": null, "own": false}]}
 ```
 
