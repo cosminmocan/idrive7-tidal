@@ -499,14 +499,14 @@ function main(o) {
             const all = (id, kind) => {
                 const out = [], cursors = {};
                 let total = null;
-                const step = (cursor) => get('my-collection/playlists/folders', Object.assign(folder(kind), { folderId: id }, cursor ? { cursor: cursor } : {}), V2).then((j) => {
+                const step = (cursor, pages) => get('my-collection/playlists/folders', Object.assign(folder(kind), { folderId: id }, cursor ? { cursor: cursor } : {}), V2).then((j) => {
                     itemsOf(j).forEach((x) => { if (isObj(x) && isObj(x.data)) out.push(x.data); });
                     total = totalOf(j);
-                    if (!j || !j.cursor || cursors[j.cursor]) return { list: out, total: total };
+                    if (!j || !j.cursor || cursors[j.cursor] || pages >= 20) return { list: out, total: total };   // (20: as the service)
                     cursors[j.cursor] = true;
-                    return step(j.cursor);
+                    return step(j.cursor, pages + 1);
                 });
-                return step(null);
+                return step(null, 1);
             };
             const walk = (id, x) => all(id, 'FOLDER').then((dirs) => { if (x) { x.folders = dirs.list.length; x.total = Math.max(x.total, dirs.total || 0); } return dirs.list.reduce((p, f) => p.then(() => {
                 if (typeof f.id !== 'string' || been[f.id] || Object.keys(been).length >= 200) return undefined;
