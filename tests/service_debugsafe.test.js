@@ -135,7 +135,7 @@ test('by form: values with spaces, every pair of a cookie, places, national phon
         'authorization: tok1 tok2': 'tok1|tok2', 'sid=99aa88bb': '99aa88bb', 'lat=44.4268123 lon=26.1025456': '44.42|26.10', 'lat: 44.4268123, lng: 26.1025456': '44.42|26.10', '{"lat":44.4268123,"lng":26.1025456}': '44.42|26.10', 'lat 44.42 long 26.10': '44.42|26.10', '44.426N 26.102E': '44.42|26.10', 'geo 44.42 26.10': '44.42|26.10',
         '44°25\'36"N 26°6\'9"E': '44|26', 'phone 0744123456': '0744', 'tel 0744 123 456': '0744|123|456', 'Telefon: (0744) 123-456': '0744|123', 'phone number 0744/123456': '0744', 'WBA3A5C50 CF256985': 'WBA3|256985', 'chassis WBA-3A5C50CF256985': 'WBA|256985', '_WBA3A5C50CF256985_': 'WBA3|256985', 'WBA_3A5C50_CF256985': 'WBA|256985',
         'vin5YJ3E1EA7KF317000x': '5YJ3|317000', 'vin F256985': '256985', 'imei 356938035643809': '356938', 'mac aabbccddeeff': 'aabbcc', 'host wlan-hotel.guest.local/login?mac=aabbccddeeff': 'aabbcc', 'link.tidal.com QXWVZ': 'QXWVZ', 'link . tidal . com / QXWVZ': 'QXWVZ',
-        'TLS: Hostname/IP does not match certificate\'s altnames: Host: api.tidal.com. is not in the cert\'s altnames: DNS:wifi.hotel-seeblick.de, DNS:*.seeblick.de (api.tidal.com)': 'seeblick|hotel', 'names DNS:wifi.hotel-seeblick.de, IP Address:10.1.2.3': 'seeblick|10.1.2',
+        'TLS: Hostname/IP does not match certificate\'s altnames: Host: api.tidal.com. is not in the cert\'s altnames: DNS:wifi.hotel-seeblick.de, DNS:*.seeblick.de (api.tidal.com)': 'seeblick|hotel', 'names DNS:wifi.hotel-seeblick.de, IP Address:10.1.2.3': 'seeblick|10.1.2', 'not in the cert\'s altnames: wifi.hotel-seeblick.de': 'seeblick',
         'uid 184-736-251': '736', 'uid 184.736.251': '736', 'uid 184 736 251': '736', 'uid 184_736_251': '736', 'uid 18-47-36-25-1': '47-36', 'uid 0xB02D9FB': 'b02d9fb', ['uid ' + (184736251).toString(16)]: (184736251).toString(16), ['uid ' + (184736251).toString(36)]: (184736251).toString(36) };
     Object.keys(gone).forEach((l) => { const t = textOf(c, l); gone[l].split('|').forEach((x) => assert.ok(t.toLowerCase().indexOf(x.toLowerCase()) < 0, l + ' gave ' + t)); });
     // what looks a little like it and is not
@@ -164,6 +164,12 @@ test('a line of 60000 characters does not stop the service; learning an address 
     ['a', 'a.', '1', 'a@', '%41', 'A1 ', '44.4 '].forEach((x) => { const t = ms(() => textOf(c, x.repeat(Math.floor(60000 / x.length)))); assert.ok(t < 400, JSON.stringify(x) + ': ' + t + ' ms'); });
     // a secret where the line is cut
     for (let at = 1400; at < 1700; at += 7) { const out = textOf(c, '. '.repeat(at / 2) + long); assert.ok(out.indexOf(long.slice(0, 8)) < 0); }
+    // and what only its form gives away, there: a mail address before its @, come into sight because what was before it is gone
+    for (let at = 1460; at < 1505; at++) { const out = textOf(c, long + ' ' + '.'.repeat(at - long.length - 1) + ' ana.pop@example.org'); assert.ok(out && out.indexOf('ana') < 0, at + ': ' + out.slice(-30)); }
+    // a signed value is forgotten once two dozen newer ones came
+    const sig = (i) => 'sIgn-' + i + '-Qz7Qz' + i;
+    for (let i = 10; i < 40; i++) c.sign(sig(i));
+    assert.deepStrictEqual([textOf(c, 'x ' + sig(39)), textOf(c, 'x ' + sig(10))], ['x [removed]', 'x ' + sig(10)]);
     const crypto = require('crypto');
     const times = [];
     for (let i = 0; i < 300; i++) { const v = crypto.randomBytes(240).toString('base64'); times.push(ms(() => { c.sign(v); c.text('track 5: downloaded, 700001 bytes'); })); }
@@ -223,9 +229,9 @@ test('a logout deletes what is kept, the setting stays, and it goes on with what
         assert.ok(!/before the logout/.test(kept()));
         assert.notStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')).install, install, 'nothing ties what comes to what was');
         assert.strictEqual((await h.status()).prefs.debugLog, true);
-        await line('after the logout with ' + TOKEN.slice(3, 40));
+        await line('after the logout with ' + TOKEN.slice(24, 36));      // (a piece no rule knows by its look)
         await until(() => /after the logout/.test(got.join('')), 5000);
-        assert.ok(!/before the logout/.test(got.join('')) && got.join('').indexOf(TOKEN.slice(24, 34)) < 0, 'the login that ended stays known');
+        assert.ok(!/before the logout/.test(got.join('')) && got.join('').indexOf(TOKEN.slice(24, 32)) < 0, 'the login that ended stays known');
     } finally { await h.close(); await new Promise((r) => srv.close(r)); }
 }, { timeout: 30000 });
 
