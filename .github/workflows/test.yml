@@ -1,5 +1,6 @@
 # What `make lint`, `make test`, `make test-player`, `make test-video-player` and `make e2e` run, on every push and pull request.
-# Read-only, no secret; the actions pinned by commit. Releases stay on the owner's computer (make release).
+# And `make dist`: the car's packages, x86-64, which `make release` takes from the run for main (docs/INSTALL.md).
+# Read-only, no secret; the actions pinned by commit. Publishing stays on the owner's computer (make release).
 name: test
 on:
   push:
@@ -8,7 +9,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: test-${{ github.ref }}
+  # a push to main keeps its own run (make release waits for it); a newer push to a pull request replaces the older one
+  group: test-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 jobs:
   lint:
@@ -49,3 +51,29 @@ jobs:
             native/tidal-video/build/FFMPEG-LICENSE
           key: ffmpeg-${{ matrix.target }}-${{ hashFiles('native/*/build.sh', 'native/*/Dockerfile') }}
       - run: make ${{ matrix.target }}
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            native/tidal-player/build/ffmpeg
+            native/tidal-player/build/FFMPEG-LICENSE
+            native/tidal-video/build/ffmpeg
+            native/tidal-video/build/FFMPEG-LICENSE
+          key: ffmpeg-package-${{ hashFiles('native/*/build.sh', 'native/*/Dockerfile') }}
+      - name: kingfisher 2.25.0, by its checksum (make dist scans the packages)
+        run: |
+          mkdir "$RUNNER_TEMP/kf" && cd "$RUNNER_TEMP/kf"
+          curl -sfLo kf.tgz https://github.com/mongodb/kingfisher/releases/download/v2.25.0/kingfisher-linux-x64.tgz
+          echo "b228b9c0a16a0e41ea8fb55fc9fe07fe45424508fa350a2833226a971988c9aa  kf.tgz" | sha256sum -c
+          tar -xzf kf.tgz && echo "$PWD" >> "$GITHUB_PATH"
+      - run: make test-release
+      - run: make dist
+      - run: git rev-parse HEAD > dist/idrive7-tidal/commit
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: packages, path: dist/idrive7-tidal, if-no-files-found: error, retention-days: 30, overwrite: true }
