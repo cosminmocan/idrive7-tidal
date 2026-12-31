@@ -175,4 +175,20 @@ test('text: letters the fonts have stay, the rest as before; Chinese where the a
     assert.strictEqual(T.clean('周杰伦'), '???');
 });
 
+test('the kit\'s own texts in lower case: translated in lower case on the car\'s Node too (de, es, ro)', () => {
+    const kit = require('../kit/runtime/i18n');
+    const words = { Search: 'Căutare', 'HUD on': 'HUD pornit', Off: 'Éteint', Go: '5 km' };
+    try {
+        ['ro', 'es', 'de'].forEach((l) => {
+            kit.use(l, words);
+            assert.strictEqual(kit.t('search'), l === 'de' ? 'Căutare' : 'căutare', l);
+            assert.strictEqual(kit.t('now search it'), l === 'de' ? 'now Căutare it' : 'now căutare it', l + ', inside a sentence');
+            assert.strictEqual(kit.t('hud on'), 'HUD pornit', l + ': an acronym keeps its capitals');
+            assert.strictEqual(kit.t('off'), l === 'de' ? 'Éteint' : 'éteint', l + ': an accented capital');
+            assert.strictEqual(kit.t('go'), '5 km', l + ': no letter there');
+            assert.strictEqual(kit.t('SEARCH'), 'CĂUTARE', l);
+        });
+    } finally { kit.use('en', {}); }
+});
+
 run();

@@ -31,7 +31,7 @@ const isInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === v
 const KINDS = { track: 'tracks', video: 'videos', album: 'albums', artist: 'artists', playlist: 'playlists', mix: 'mixes' };
 const TEXT_ID = { playlist: UUID, mix: /^[0-9A-Za-z_-]{1,64}$/ };
 function validFavorite(r) {
-    if (typeof r.kind !== 'string' || !KINDS.hasOwnProperty(r.kind)) return false;
+    if (typeof r.kind !== 'string' || !Object.prototype.hasOwnProperty.call(KINDS, r.kind)) return false;
     const id = TEXT_ID[r.kind] ? typeof r.itemId === 'string' && TEXT_ID[r.kind].test(r.itemId) : isInt(r.itemId) && r.itemId >= 1;
     return id && (r.on === undefined || typeof r.on === 'boolean');
 }

@@ -66,7 +66,7 @@ function createBrowse(ctx, api) {
     const one = (type) => (x) => {
         if (!isObj(x) || !isObj(x.item)) return MAP[type](x);
         const t = typeOf(x) || type;
-        return KINDS.hasOwnProperty(t) && KINDS[t] === KINDS[type] ? MAP[t](x.item) : null;
+        return Object.prototype.hasOwnProperty.call(KINDS, t) && KINDS[t] === KINDS[type] ? MAP[t](x.item) : null;
     };
     /** a page's sections that can be shown: [{ key, title, kind, items, more, came, total }] (came: how many TIDAL sent, total:
      *  how many it says there are, 0: does not say; both of a mixed one's all kinds); the items of a 'pages' one: { title, to } */
@@ -82,13 +82,13 @@ function createBrowse(ctx, api) {
             const raw = itemsOf(m);
             if (LINKS.indexOf(m.type) >= 0) {
                 add(m, 'pages', raw.map((l) => (isObj(l) ? { title: text(l.title), to: target(l.apiPath, 'DESKTOP') } : null)).filter((l) => l && l.title && l.to));
-            } else if (LISTS.hasOwnProperty(m.type)) {
+            } else if (Object.prototype.hasOwnProperty.call(LISTS, m.type)) {
                 add(m, KINDS[LISTS[m.type]], raw.map(one(LISTS[m.type])).filter(Boolean), m.type === 'VIDEO_LIST' ? 'videos' : undefined);
             } else if (m.type === 'MIXED_TYPES_LIST') {
                 const by = {};
                 raw.forEach((w) => {
                     const t = typeOf(w);
-                    if (!KINDS.hasOwnProperty(t)) return;
+                    if (!Object.prototype.hasOwnProperty.call(KINDS, t)) return;
                     const x = MAP[t](w.item), k = KINDS[t];
                     if (x) (by[k] = by[k] || []).push(x);
                 });

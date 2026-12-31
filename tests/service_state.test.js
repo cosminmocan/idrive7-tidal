@@ -131,7 +131,7 @@ test('every write is whole: a process killed while writing a hundred times leave
 function snapshot(dirs) {
     const out = {};
     dirs.forEach((d) => {
-        let names = [];
+        let names;
         try { names = fs.readdirSync(d); } catch (e) { return; }
         names.forEach((n) => {
             const p = path.join(d, n);

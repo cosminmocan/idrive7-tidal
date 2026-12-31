@@ -179,7 +179,7 @@ test('RenderClient: the upstream dialect never gets VIDEO; the software path (re
     } finally { renderd.setVideo(8, null); gpu.close(); await rd.close(); }
     // played in software: what follows op 19 is still drawn
     const drawn = [];
-    const cv = new Proxy({}, { get: (o, k) => (...a) => { drawn.push(k); return cv; } });
+    const cv = new Proxy({}, { get: (o, k) => () => { drawn.push(k); return cv; } });
     rec.play(drawing(9).words(), cv);
     assert.deepStrictEqual(drawn, ['clear', 'fillRect']);
 });

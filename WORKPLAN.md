@@ -153,6 +153,8 @@ These apply to every task below.
    what is fixed, in plain words, under "Unreleased" in `CHANGELOG.md`, written
    with the change itself. `make release` refuses without it and shows it on
    the release page.
+10. **The linters pass** (the owner, 2026-12-31): `make lint` finds nothing, on every push (CI) and before every release (the
+   gate). A finding is fixed; a deliberate exception is written where it applies, with its reason.
 
 ### Safety rules that must each have a test
 

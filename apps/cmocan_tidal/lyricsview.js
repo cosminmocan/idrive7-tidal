@@ -97,7 +97,7 @@ function wrapRows(cv, text, size, w) {
 
 /* ---------- drawing ---------- */
 function draw(c, box, h) {
-    const s = c.s, cv = c.cv, p = s.player, tr = p && p.track;
+    const s = c.s, p = s.player, tr = p && p.track;
     if (!tr) return;
     h.txt(c, I.t('Lyrics') + h.DOT + tr.title, box.x, box.y + 40, 23, c.p.dim, { w: box.w - 200 });
     const L = c.ui.lyrics;
@@ -198,7 +198,7 @@ function createLyrics(o) {
     let cur = null, top = 0, wanted = null, seq = 0, finger = null;
     function changed() { try { if (o.changed) o.changed(); } catch (e) { /* the app's own */ } }
     function geo() {
-        let g = null;
+        let g;
         try { g = o.where ? o.where() : null; } catch (e) { g = null; }
         const sc = g && g.scroll;
         return sc && isNum(sc.pitch) && sc.pitch > 0 && isNum(sc.rows) && isNum(sc.vis) ? sc : null;

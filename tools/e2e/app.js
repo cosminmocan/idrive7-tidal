@@ -147,7 +147,7 @@ function createAppDriver(opts) {
         const end = Date.now() + (ms || 10000);
         return new Promise((resolve, reject) => {
             (function again() {
-                let v = null;
+                let v;
                 try { v = fn(s); } catch (e) { return reject(e); }
                 if (v) return resolve(v);
                 if (Date.now() > end) return reject(new Error('timed out waiting for ' + (what || fn.toString()) + '; screen ' + s.screen + ', player ' + JSON.stringify(s.player)));

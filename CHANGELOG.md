@@ -6,6 +6,10 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+### Bug fixes
+
+- In Spanish and Romanian, the car could stop drawing a settings page when it had to translate a word in small letters.
+
 ## App 0.1.8, service 0.1.8 (2026-12-31)
 
 ### What's new
