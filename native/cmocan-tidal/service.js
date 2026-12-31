@@ -22,7 +22,8 @@
  *       forkClient, clientPath, clientEnv, restarts: { max, windowMs, delayMs }, spawn, playerBin, playerArgs,
  *       videoBin, videoArgs, videoName ('cmocan-tidal': the frame file /dev/shm/mgu-video-<name>), videoDecoder ('auto'),
  *       playerEnv (object, or (id, kind) -> object), audio, retryWaits, outageMs, segmentTries, cacheMs, watchMs, idleMs, tickMs,
- *       random (shuffle's random source, F2), savedSpace (saved.js's space), aheadTracks, maxTrack, aheadBudget, localSkipMs (playback.js) });
+ *       random (shuffle's random source, F2), savedSpace (saved.js's space), aheadTracks, maxTrack, aheadBudget, localSkipMs (playback.js),
+ *       debugDest ({ url, key }; none: no debug log), debugTimes (debuglog.js's options) });
  *   svc.listen(path | fd) -> Promise   svc.start()   svc.stop(code) -> Promise (children ended, then exit(code))
  *   svc.tick()   (the watch, every tickMs)   svc.status()   svc.netx
  *
@@ -43,6 +44,9 @@ const { UUID } = require('./lib/tidal/playlist');
 const gain = require('./gain');
 const { createSaved } = require('./saved');
 const storage = require('./storage_probe');
+const { createDebugLog, APP_LINES } = require('./debuglog');
+const { createCar } = require('./debugcar');
+const DEST = require('./debugdest');
 
 const VERSION = '0.1.8';
 const MAX_LINE = 64 * 1024;
@@ -65,10 +69,13 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     // contract 7
     'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse', 'folders', 'folder',
     // contract 8
-    'saved'];
+    'saved',
+    // contract 9
+    'debug'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0); prefs keeps the field for old apps
+const LEVELS = ['info', 'warn', 'error'];
 const KINDS = ['track', 'video'];
 const FAVORITE_KINDS = ['tracks', 'albums', 'artists', 'videos'];
 const FAVORITE_ORDERS = require('./lib/tidal/library').ORDERS;   // contract 7
@@ -104,7 +111,8 @@ const PARAMS = {
         isInt(r.index) && r.index >= 0 && r.index < r.tracks.length &&
         (r.kinds === undefined || (Array.isArray(r.kinds) && r.kinds.length === r.tracks.length && r.kinds.every((k) => KINDS.indexOf(k) >= 0))),
     prefs: (r) => (r.quality === undefined || QUALITIES.indexOf(r.quality) >= 0) && (r.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(r.videoHeight) >= 0) &&
-        (r.normalize === undefined || typeof r.normalize === 'boolean') && (r.keepSongs === undefined || typeof r.keepSongs === 'boolean'),
+        (r.normalize === undefined || typeof r.normalize === 'boolean') && (r.keepSongs === undefined || typeof r.keepSongs === 'boolean') &&
+        (r.debugLog === undefined || typeof r.debugLog === 'boolean'),
     mode: (r) => (r.shuffle === undefined || typeof r.shuffle === 'boolean') && (r.repeat === undefined || REPEATS.indexOf(r.repeat) >= 0),
     // a track's, or (contract 7) an artist's: one of the two
     radio: (r) => (r.artistId === undefined ? isInt(r.trackId) && r.trackId >= 1 : r.trackId === undefined && isInt(r.artistId) && r.artistId >= 1),
@@ -122,6 +130,8 @@ const PARAMS = {
     playlistAdd: (r) => typeof r.uuid === 'string' && UUID.test(r.uuid) && isInt(r.trackId) && r.trackId >= 1,
     folders: paging,
     saved: paging,   // contract 8
+    debug: (r) => (r.app === undefined || (typeof r.app === 'string' && r.app.length <= 32)) && Array.isArray(r.lines) && r.lines.length <= APP_LINES &&
+        r.lines.every((l) => isObj(l) && LEVELS.indexOf(l.level) >= 0 && typeof l.text === 'string' && (l.data === undefined || isObj(l.data))),   // contract 9
     folder: (r) => typeof r.folderId === 'string' && ID_TEXT.test(r.folderId) && paging(r),
     browse: (r) => (r.page === undefined || (typeof r.page === 'string' && PAGE_ID.test(r.page))) && paging(r),
     similar: (r) => ['album', 'artist'].indexOf(r.kind) >= 0 && isInt(r.itemId) && r.itemId >= 1 && paging(r),
@@ -162,7 +172,8 @@ function createService(opts) {
     // how long something took or waits (mono.js); a test's clock is both
     const mono = o.mono || (opts && opts.now) || require('./mono');
     // every line: scrubbed (no token, no address's query), kept for the `log` command, then to the journal
-    const lg = createLog({ now: now, out: o.log, sessionFile: path.join(o.stateDir, 'session.json') });
+    let dbg = null;                // the debug log (debuglog.js), which makes its own, cleaner lines of them
+    const lg = createLog({ now: now, out: (l) => { o.log(l); if (dbg) dbg.line(l); }, sessionFile: path.join(o.stateDir, 'session.json') });
     const log = lg.log;
 
     /* ---------- state ---------- */
@@ -173,12 +184,57 @@ function createService(opts) {
     const videoHeight = () => (VIDEO_HEIGHTS.indexOf(prefs.videoHeight) >= 0 ? prefs.videoHeight : VIDEO_HEIGHT);
     // even volume (contract 5, F4): off unless prefs.json says on
     const normalize = () => prefs.normalize === true;
-    const prefsOut = () => ({ quality: prefs.quality, videoHeight: videoHeight(), normalize: normalize(), keepSongs: prefs.keepSongs === true });
+    const prefsOut = () => Object.assign({ quality: prefs.quality, videoHeight: videoHeight(), normalize: normalize(), keepSongs: prefs.keepSongs === true },
+        dbg.available ? { debugLog: dbg.on() } : {});
 
     /* ---------- the client (internet uid): every request goes through it; tests may give a netx instead ---------- */
     const link = o.netx ? null : createClientLink({ fork: o.forkClient, file: o.clientPath || path.join(__dirname, 'client.js'),
         env: o.clientEnv, uid: o.uid, leasePath: o.leasePath, log: log, restarts: o.restarts, now: mono });
-    const netx = o.netx || link.netx;
+    const rawNetx = o.netx || link.netx;
+
+    /* ---------- the debug log (contract 9): off by default ---------- */
+    let playerPid = null;
+    const car = createCar({ pids: () => ({ service: process.pid, client: link ? link.pid() : null, player: playerPid }) });
+    const CONFIG = require('./lib/tidal/config');
+    dbg = createDebugLog(Object.assign({ dir: path.join(o.stateDir, 'debug'), dest: o.debugDest || null, on: prefs.debugLog === true, version: VERSION,
+        now: now, mono: mono, netx: { online: () => leaseOnline(o.leasePath), request: rawNetx.request },
+        // the music first: nothing is sent while the player waits for its bytes
+        busy: () => pb.active() && ['playing', 'paused'].indexOf(pb.status().state) < 0,
+        playing: () => pb.active(), space: o.savedSpace || (() => storage.space(o.stateDir)),
+        snapshot: () => [['car', Object.assign(car.snapshot(), { iface: uplink() })], ['settings', debugSettings()]],
+        sample: () => {
+            const p = pb.status(), ahead = pb.ahead();
+            return Object.assign(car.sample(), { state: p.state, queue: p.queueLength, ahead: ahead.length, ahead_mb: ahead.reduce((n, d) => n + d.bytes, 0) / 1048576,
+                kept_mb: saved.bytes() / 1048576, kept_songs: saved.items().length, online: leaseOnline(o.leasePath), up_min: Math.round(process.uptime() / 60) });
+        },
+        sessionFile: path.join(o.stateDir, 'session.json'), secrets: [CONFIG.CLIENT_ID, CONFIG.CLIENT_SECRET], secretFiles: [path.join(o.stateDir, 'saved', 'key')] }, o.debugTimes || {}));
+    const netx = dbg.watch(rawNetx);
+    /** the uplink's interface, by name (its address is not told) */
+    function uplink() { try { return JSON.parse(fs.readFileSync(o.leasePath, 'utf8')).interface; } catch (e) { return undefined; } }
+    function debugSettings() {
+        return { quality: prefs.quality, video_height: videoHeight(), even_volume: normalize(), keep_songs: prefs.keepSongs === true, shuffle: prefs.shuffle === true, repeat: prefs.repeat || 'off' };
+    }
+    /** a measurement of playback.js; song: [id, kind] is told with what is known of it */
+    function debugPlay(name, f) {
+        if (!dbg.on()) return;
+        const x = Object.assign({}, f), id = x.song && x.song[0], kind = (x.song && x.song[1]) || 'track';
+        delete x.song;
+        const t = id ? tracks.get(keyOf(kind, id)) : null;
+        if (t && name === 'download' && t.duration) x.kbit_s = Math.round(x.mb * 8192 * 1.024 / t.duration);
+        dbg.event(name, Object.assign(id ? { song_id: id, kind: kind } : {}, t ? { title: t.title, artist: (t.artists || []).join(', '), album: t.album ? t.album.title : undefined, album_id: t.album ? t.album.id : undefined, duration_s: t.duration } : {}, x));
+    }
+    /** what the app asked for, and how that went; what it asks for all the time is left out, and of a login all but that it was asked */
+    const SILENT = ['status', 'log', 'debug', 'cover'];
+    function debugCommand(r, at, a) {
+        if (!dbg.on() || SILENT.indexOf(r.cmd) >= 0) return;
+        const f = { cmd: r.cmd, ok: a.ok, ms: Math.round(mono() - at), error: a.error };
+        if (['login-start', 'login-cancel', 'logout'].indexOf(r.cmd) < 0) {
+            Object.assign(f, { message: a.message, query: r.query, kind: r.kind, order: r.order, offset: r.offset, index: r.index, position: r.position, on: r.on, shuffle: r.shuffle, repeat: r.repeat,
+                item_id: r.itemId || r.trackId || r.albumId || r.artistId, list_id: r.uuid || r.mixId || r.folderId || r.page, count: Array.isArray(r.tracks) ? r.tracks.length : Array.isArray(a.items) ? a.items.length : undefined, total: a.total, stale: a.stale });
+            if (r.cmd === 'prefs') Object.assign(f, debugSettings());
+        }
+        dbg.event('command', f);
+    }
 
     /* ---------- TIDAL ---------- */
     const createTidal = o.createTidal || require('./lib/tidal').createTidal;
@@ -219,6 +275,7 @@ function createService(opts) {
             url: v.url, userCode: v.userCode };
         login = l;
         loginError = null;
+        dbg.learn({ url: v.url, code: v.userCode });
         log('login: started (the code is good for ' + Math.round((l.until - now()) / 1000) + ' s)');
         const poll = () => {
             if (login !== l) return;
@@ -301,18 +358,21 @@ function createService(opts) {
         const env = Object.assign({}, video ? { MGU_VIDEO: 'shm:' + (o.videoName || VIDEO_NAME), MGU_VIDEO_DECODER: o.videoDecoder || 'auto' } : {},
             base, startMs > 0 ? { MGU_START_MS: String(startMs) } : {}, video && extra.baseMs > 0 ? { MGU_BASE_MS: String(extra.baseMs) } : {},
             gainDb ? { MGU_GAIN_DB: gainDb } : {});
-        return createPlayerProcess({
+        const p = createPlayerProcess({
             spawn: o.spawn || require('child_process').spawn,
             bin: video ? (o.videoBin || path.join(__dirname, 'tidal-video')) : (o.playerBin || path.join(__dirname, 'tidal-player')),
             args: (video ? o.videoArgs : o.playerArgs) || [],
             env: env, groups: video ? VIDEO_GROUPS : undefined,
             audio: o.audio, log: log, onEvent: onEvent });
+        playerPid = p.pid;
+        if (p.exited) p.exited.then(() => { if (playerPid === p.pid) playerPid = null; });
+        return p;
     }
     saved.items().slice().reverse().forEach(remember);   // (their titles, with no internet to ask)
     const pb = createPlayback({
         // an address given is TIDAL's word that the account is good
         tidal: Object.assign({}, tidal, { streamUrl: (id, q) => tidal.streamUrl(id, q).then((r) => { saved.confirmed(); return r; }) }),
-        saved: saved, aheadTracks: o.aheadTracks, maxTrack: o.maxTrack, aheadBudget: o.aheadBudget, localSkipMs: o.localSkipMs, netx: netx, log: log, now: mono, retryWaits: o.retryWaits, outageMs: o.outageMs, segmentTries: o.segmentTries,
+        debug: debugPlay, saved: saved, aheadTracks: o.aheadTracks, maxTrack: o.maxTrack, aheadBudget: o.aheadBudget, localSkipMs: o.localSkipMs, netx: netx, log: log, now: mono, retryWaits: o.retryWaits, outageMs: o.outageMs, segmentTries: o.segmentTries,
         quality: () => prefs.quality,
         videoHeight: videoHeight,
         trackInfo: trackInfo,
@@ -330,10 +390,10 @@ function createService(opts) {
     /* ---------- status ---------- */
     function player() { return fav.player(pb.status()); }
     /** the uplink's lease; its coming and going is logged (looked at by every status and every tick) */
-    let wasOnline = null;
+    let wasOnline = null, offAt = null;
     function online() {
         const on = leaseOnline(o.leasePath);
-        if (on !== wasOnline) { wasOnline = on; log('internet: ' + (on ? 'online' : 'offline')); }
+        if (on !== wasOnline) { wasOnline = on; log('internet: ' + (on ? 'online' : 'offline')); if (on && offAt !== null) dbg.event('internet back', { offline_s: Math.round((mono() - offAt) / 1000) }); offAt = on ? null : mono(); }
         return on;
     }
     function status() {
@@ -487,6 +547,14 @@ function createService(opts) {
                 log('prefs: keep songs ' + (r.keepSongs ? 'on' : 'off'));
                 saved.setOn(r.keepSongs);
             }
+            // (with nowhere to send it to there is no such setting)
+            if (dbg.available && r.debugLog !== undefined && r.debugLog !== dbg.on()) {
+                prefs = Object.assign({}, prefs, { debugLog: r.debugLog });
+                try { st.write('prefs', prefs); } catch (e) { log('prefs: ' + e.message); }
+                dbg.setOn(r.debugLog);
+                if (login) dbg.learn({ url: login.url, code: login.userCode });
+                log('prefs: debug log ' + (r.debugLog ? 'on' : 'off'));
+            }
             const norm = typeof r.normalize === 'boolean' ? r.normalize : normalize();
             if (quality !== prefs.quality || height !== videoHeight() || (r.videoHeight && prefs.videoHeight === undefined) ||
                 norm !== normalize() || (r.normalize !== undefined && prefs.normalize === undefined)) {
@@ -505,6 +573,8 @@ function createService(opts) {
         queue: (r) => markSaved(QI.answer(pb.page(r.offset || 0, r.limit || 50), (id, kind) => tracks.get(keyOf(kind, id)) || null)),
         // contract 8: the songs kept in the car, the last played first; no internet needed
         saved: (r) => { needLogin(); const all = saved.items(), at = r.offset || 0; return markSaved({ total: all.length, items: all.slice(at, at + (r.limit || 50)) }); },
+        // contract 9: the app's own log lines, for the debug log; off: nothing is done with them
+        debug: (r) => { dbg.app({ version: r.app, lines: r.lines }); return {}; },
         jump: (r) => { needLogin(); if (!pb.jump(r.index)) throw codeError('bad-request', 'no item ' + r.index + ' in the queue'); return {}; },
         playNext: (r) => enqueue(r, pb.playNext),
         // contract 6: the same at the queue's end
@@ -522,9 +592,11 @@ function createService(opts) {
         try { r = JSON.parse(line); } catch (e) { r = undefined; }
         const c = check(r);
         if (!c.ok) return Promise.resolve({ id: c.id, ok: false, error: 'bad-request' });
+        const at = mono();
         return Promise.resolve().then(() => handlers[r.cmd](r))
             .then((fields) => Object.assign({ id: c.id, ok: true }, fields || {}), (e) => errorAnswer(c.id, e))
-            .catch((e) => errorAnswer(c.id, e));
+            .catch((e) => errorAnswer(c.id, e))
+            .then((a) => { try { debugCommand(r, at, a); } catch (e) { /* the answer goes out all the same */ } return a; });
     }
 
     /* ---------- the socket ---------- */
@@ -591,6 +663,7 @@ function createService(opts) {
         online();
         if (link) link.start();
         saved.check();
+        dbg.start();
         ticker = setInterval(tick, o.tickMs || TICK_MS);
         // C0: where a cache could live, a few lines in the log once, a few seconds after the start (storage_probe.js)
         try { (o.storageProbe || storage.schedule)({ log: log, stateDir: o.stateDir }); } catch (e) { log('storage: ? (' + e.message + ')'); }
@@ -603,7 +676,7 @@ function createService(opts) {
             conns.slice().forEach((c) => c.destroy());
             if (server) { try { server.close(); } catch (e) { /* closed */ } }
             resolve();
-        }).then(() => pb.close()).then(() => saved.close()).then(() => (link ? link.stop() : null)).then(() => { o.exit(code || 0); });
+        }).then(() => pb.close()).then(() => saved.close()).then(() => (link ? link.stop() : null)).then(() => { dbg.close(); o.exit(code || 0); });
         return stopping;
     }
 
@@ -611,9 +684,10 @@ function createService(opts) {
 }
 
 if (require.main === module) {
-    const svc = createService();
     // systemd passes the socket as fd 3 (LISTEN_FDS); outside it, CMOCAN_SOCK
     const fd = process.env.LISTEN_FDS && Number(process.env.LISTEN_FDS) >= 1 ? 3 : null;
+    // the debug log's address: only here, as the car's service; run in any other way it sends nothing
+    const svc = createService({ debugDest: fd !== null ? DEST.parse(DEST.DSN) : null });
     const where = fd !== null ? fd : (process.env.CMOCAN_SOCK || SOCK);
     svc.listen(where).then(() => {
         // the app installed after the socket was made: its group now (sockgroup.js, as the socket unit does)

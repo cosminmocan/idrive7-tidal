@@ -103,6 +103,7 @@ Text is as TIDAL sends it (UTF-8). Converting it for the car's fonts is the app'
 | `prefs.normalize` | contract 5, optional: even volume (TIDAL's replay gain, section 2 `MGU_GAIN_DB`) on or off; absent from a service before contract 5 |
 | `cache` | contract 5, optional; filled since contract 8. `{ahead: [{id, kind, bytes, complete}], keptBytes, keptLimit}`: the next tracks of the queue loaded ahead of play (in memory: bytes so far, complete when whole), and the songs kept in the car (their bytes; what they may take, null when that is not known or nothing is kept) |
 | `prefs.keepSongs` | contract 8, optional: songs played often are kept in the car; absent from a service before contract 8 |
+| `prefs.debugLog` | contract 9, optional: the debug log is on; absent from a service with nowhere to send it to, or before contract 9 |
 | `position`, `duration` | seconds; `duration` is null while not known |
 | `children` | optional, for the log and the Status page only: the service's child processes |
 
@@ -920,6 +921,36 @@ last gave this account a stream address (until it does again).
 {"id": 76, "ok": true, "prefs": {"quality": "HIGH", "videoHeight": 720, "normalize": false, "keepSongs": true}}
 ```
 
+### Contract 9 (2026-12-31): the debug log
+
+With `prefs {debugLog: true}` (off by default) the service keeps what it logs, what is played, searched and asked for, and how
+the head unit does, in `debug/`, and sends it by itself to the project's Sentry (`debuglog.js`; README.md lists what). Nothing
+of the login is ever in it (`debugclean.js`). `debugLog: false` deletes what is kept. `prefs.debugLog` is in `status` and in the
+`prefs` answer only when the service has somewhere to send it to (`debugdest.js`); without, the request is taken and nothing changes.
+
+```json request
+{"id": 77, "cmd": "prefs", "debugLog": true}
+```
+
+```json answer prefs
+{"id": 77, "ok": true, "prefs": {"quality": "HIGH", "videoHeight": 720, "normalize": false, "keepSongs": false, "debugLog": true}}
+```
+
+#### `debug`
+
+The app's own log lines and what was done in it (at most 100: `level` `info`, `warn` or `error`, `text`, and optional `data`, an
+object of numbers, texts and booleans whose names are `debugclean.js`'s), and its version, for the debug log. Cleaned as the
+service's own. With the debug log off nothing is done with them; the answer is the same.
+
+```json request
+{"id": 78, "cmd": "debug", "app": "0.1.8", "lines": [
+  {"level": "info", "text": "car audio: source available"}, {"level": "info", "text": "screen", "data": {"screen": "LIST", "title": "Tracks"}}]}
+```
+
+```json answer debug
+{"id": 78, "ok": true}
+```
+
 #### `exit`
 
 Ends the service (playback stops). It starts again with the app's next connection.
@@ -1070,7 +1101,7 @@ rename) and has `"version": 1`; a file that does not parse or has another versio
 ### `prefs.json`
 
 What the `prefs` and `mode` commands set: `quality` (`HIGH`), `normalize` (contract 5: `true` / `false`; absent:
-`false`), `keepSongs` (contract 8: `true` / `false`; absent: `false`), `shuffle` (`true` / `false`; absent: `false`), `repeat` (`off`, `all`, `one`; absent: `off`) and `videoHeight` (`480`, `720` or `1080`, the
+`false`), `keepSongs` (contract 8: `true` / `false`; absent: `false`), `debugLog` (contract 9, the same), `shuffle` (`true` / `false`; absent: `false`), `repeat` (`off`, `all`, `one`; absent: `off`) and `videoHeight` (`480`, `720` or `1080`, the
 picture size asked for a video). `videoHeight` may be missing (a file written before videos, or none yet): `720`
 then. Once a `prefs` command changes anything, both are written. A `videoHeight` that is not one of the three
 makes the file invalid (it is replaced by the default: `HIGH`, no `videoHeight`). A file from before F0 may say
@@ -1119,6 +1150,11 @@ track. A `kinds` of another length, or with another word, makes the file invalid
 
 The songs kept in the car (contract 8; `saved.js` has the format): `<track id>.bin`, each encrypted (AES-256-GCM), `key` and
 `index.json`. The service's alone; removed when `keepSongs` is turned off, at `logout` and with another account.
+
+### `debug/`
+
+The debug log (contract 9; `debuglog.js` has the format): `<n>.jsonl`, 64 KB each and 5 MB in all at most (none is written with less than 1 GB free), and `state.json` (a
+random id made when it was turned on). A file goes once it is sent; all of it when `debugLog` is turned off.
 
 ---
 

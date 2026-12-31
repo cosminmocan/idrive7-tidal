@@ -78,7 +78,7 @@ function runChild() {
         const req = Object.assign({}, m.req);
         if (req.body64 !== undefined) { req.body = Buffer.from(req.body64, 'base64'); delete req.body64; }
         netx.request(req).then((r) => send({ ev: 'reply', id: m.id, ok: true,
-            value: { status: r.status, headers: r.headers, body64: Buffer.isBuffer(r.body) ? r.body.toString('base64') : Buffer.from(String(r.body || '')).toString('base64') } }),
+            value: { status: r.status, headers: r.headers, timing: r.timing, body64: Buffer.isBuffer(r.body) ? r.body.toString('base64') : Buffer.from(String(r.body || '')).toString('base64') } }),
         (e) => send({ ev: 'reply', id: m.id, ok: false, error: plainError(e) }));
     }
     function onOpen(m) {
@@ -87,7 +87,7 @@ function runChild() {
             const s = r.stream;
             if (streams[sid] === null) { try { s.destroy(); } catch (e) { /* gone */ } return; }   // closed while opening
             streams[sid] = s;
-            send({ ev: 'reply', id: m.id, ok: true, value: { status: r.status, headers: r.headers } });
+            send({ ev: 'reply', id: m.id, ok: true, value: { status: r.status, headers: r.headers, timing: r.timing } });
             let over = false;
             s.on('data', (d) => {
                 if (over) return;
@@ -269,18 +269,18 @@ function createClientLink(opts) {
             const r = { method: req.method, url: req.url, headers: req.headers, timeoutMs: req.timeoutMs, maxBytes: req.maxBytes };
             if (Buffer.isBuffer(req.body)) r.body64 = req.body.toString('base64'); else if (req.body !== undefined) r.body = req.body;
             return call({ op: 'request', req: r }, (req.timeoutMs || 30000) + 15000)
-                .then((v) => ({ status: v.status, headers: v.headers, body: Buffer.from(v.body64 || '', 'base64') }));
+                .then((v) => ({ status: v.status, headers: v.headers, body: Buffer.from(v.body64 || '', 'base64'), timing: v.timing }));
         },
         openStream: (req) => {
             const sid = ++sids;
             const s = new FrameStream(sid);
             streams[sid] = s;
             return call({ op: 'open', sid: sid, req: { url: req.url, headers: req.headers, timeoutMs: req.timeoutMs } }, (req.timeoutMs || 30000) + 15000)
-                .then((v) => ({ status: v.status, headers: v.headers, stream: s }), (e) => { if (streams[sid] === s) delete streams[sid]; throw e; });
+                .then((v) => ({ status: v.status, headers: v.headers, stream: s, timing: v.timing }), (e) => { if (streams[sid] === s) delete streams[sid]; throw e; });
         },
         close: () => {},
     };
-    return { start: start, stop: stop, netx: netx, state: () => Object.assign({}, st) };
+    return { start: start, stop: stop, netx: netx, state: () => Object.assign({}, st), pid: () => (child ? child.pid : null) };
 }
 
 module.exports = { createClientLink: createClientLink };

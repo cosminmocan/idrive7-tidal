@@ -170,6 +170,8 @@ function cannedAnswer(svc, r) {
             if (r.videoHeight) svc.state.prefs.videoHeight = r.videoHeight;
             if (typeof r.normalize === 'boolean') svc.state.prefs.normalize = r.normalize;
             if (typeof r.keepSongs === 'boolean') svc.state.prefs.keepSongs = r.keepSongs;
+            // as the real one: only one that has the setting takes it
+            if (typeof r.debugLog === 'boolean' && svc.state.prefs.debugLog !== undefined) svc.state.prefs.debugLog = r.debugLog;
             return ok({ prefs: svc.state.prefs });
         default: return ok();   // play, pause, resume, next, prev, stop, exit
     }

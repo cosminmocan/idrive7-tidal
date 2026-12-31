@@ -3,7 +3,7 @@
  * trackdata.js - one track's bytes in memory: downloaded from TIDAL ahead of the player, whole, so a stretch without
  * internet does not stop the music (WORKPLAN.md, C1). playback.js holds them: the track playing and the next two.
  *
- *   const d = createTrackData({ id, quality, tidal, netx, log, now, waits, streamTimeoutMs, maxBytes,
+ *   const d = createTrackData({ id, quality, tidal, netx, log, debug, now, waits, streamTimeoutMs, maxBytes,
  *                               url, gain (an address that is known already), ahead (true: fetched before its turn) });
  *   d.address -> Promise       the address is known (d.url, d.gain, d.quality); rejected with TIDAL's refusal. Ahead of its
  *                              turn no internet is no refusal: asked again until there is some
@@ -47,6 +47,7 @@ function createTrackData(o) {
     let pins = 0, left = [];              // left: blocks to free once nobody uses them
     let stream = null, timer = null, closed = false, held = false, brokeHeld = false;
     let tries = 0, refreshed = false, windowed = false, player = 0, ahead = !!o.ahead;
+    let openedAt = null, breaks = 0;
     let resolveAddress, rejectAddress;
 
     const d = { id: o.id, url: o.url || null, gain: o.gain || null, quality: o.quality || null, bytes: 0, total: null, complete: false,
@@ -116,6 +117,7 @@ function createTrackData(o) {
         if (closed || d.error) return 0;
         if (d.brokeAt === null) d.brokeAt = o.now();
         d.brokeWhy = why;
+        breaks++;
         const wait = o.waits[Math.min(tries, o.waits.length - 1)];
         tries++;
         return wait;
@@ -148,6 +150,7 @@ function createTrackData(o) {
     function open() {
         if (closed || d.error) return;
         const offset = d.bytes;
+        if (openedAt === null) openedAt = o.now();
         const headers = offset > 0 ? { Range: 'bytes=' + offset + '-' } : {};
         Promise.resolve().then(() => o.netx.openStream({ url: d.url, headers: headers, timeoutMs: o.streamTimeoutMs })).then((r) => {
             if (closed || d.error) return destroy(r.stream);
@@ -200,6 +203,7 @@ function createTrackData(o) {
             d.complete = true;
             d.total = d.bytes;
             log(name + ': downloaded, ' + d.bytes + ' bytes' + (ahead ? ' ahead' : ''));
+            if (o.debug) speed();
             tell();
         });
         s.on('error', (e) => {
@@ -209,6 +213,12 @@ function createTrackData(o) {
             if (held) { brokeHeld = true; return; }
             broke(e && e.message);
         });
+    }
+
+    /** for the debug log */
+    function speed() {
+        const ms = Math.max(1, o.now() - openedAt);
+        o.debug('download', { song: [o.id, 'track'], mb: d.bytes / 1024 / 1024, s: Math.round(ms / 100) / 10, kbytes_s: Number((d.bytes / 1024 / ms * 1000).toPrecision(2)), breaks: breaks, ahead: ahead, windowed: windowed });
     }
 
     if (o.empty) return d;

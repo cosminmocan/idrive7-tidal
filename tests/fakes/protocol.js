@@ -12,7 +12,9 @@ const COMMANDS = ['status', 'login-start', 'login-cancel', 'logout', 'favorites'
     // contract 6
     'playLast',
     // contract 7
-    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse', 'folders', 'folder', 'saved'];
+    'artistAlbums', 'artistVideos', 'similar', 'playlistAdd', 'browse', 'folders', 'folder', 'saved',
+    // contract 9
+    'debug'];
 const ERROR_CODES = ['offline', 'not-logged-in', 'login-expired', 'not-found', 'not-available', 'rate-limited',
     'tidal-error', 'bad-request', 'busy'];
 const PLAYER_EVENTS = ['open', 'audio', 'video', 'tick', 'end', 'error'];
@@ -119,7 +121,7 @@ const REQUEST_PARAMS = {
             if (r.kinds !== undefined) need(e, Array.isArray(r.kinds) && r.kinds.length === r.tracks.length && r.kinds.every((k) => ITEM_KINDS.indexOf(k) >= 0), 'kinds must name track or video for every id in tracks');
         }
     },
-    prefs: (e, r) => { oneOf(e, r, 'quality', QUALITIES, true); oneOf(e, r, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, r, 'normalize', true); bool(e, r, 'keepSongs', true); },
+    prefs: (e, r) => { oneOf(e, r, 'quality', QUALITIES, true); oneOf(e, r, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, r, 'normalize', true); bool(e, r, 'keepSongs', true); bool(e, r, 'debugLog', true); },
     // contract 5
     // (contract 6: without `on` it only reads)
     favorite: (e, r) => { 
@@ -141,6 +143,11 @@ const REQUEST_PARAMS = {
     similar: (e, r) => { oneOf(e, r, 'kind', ['album', 'artist']); int(e, r, 'itemId', 1); paging(e, r); },
     folders: (e, r) => paging(e, r),
     saved: (e, r) => paging(e, r),
+    // contract 9
+    debug: (e, r) => {
+        str(e, r, 'app', true);
+        need(e, Array.isArray(r.lines) && r.lines.length <= 100 && r.lines.every((l) => isObj(l) && ['info', 'warn', 'error'].indexOf(l.level) >= 0 && typeof l.text === 'string' && (l.data === undefined || isObj(l.data))), 'lines must be at most 100 {level, text, data?}');
+    },
     folder: (e, r) => { if (nestr(e, r, 'folderId')) need(e, MIX_ID.test(r.folderId), 'folderId must be an id'); paging(e, r); },
     browse: (e, r) => { if (r.page !== undefined) need(e, PAGE_ID.test(r.page), 'page must be an id from an answer to browse'); paging(e, r); },
     seek: (e, r) => { num(e, r, 'position', 0); },
@@ -199,8 +206,8 @@ function status(errs, s) {
     if (s.cache !== undefined) cache(errs, s.cache);
     nestr(errs, s, 'version');
 }
-/** prefs as status and the prefs answer give them; normalize (contract 5) and keepSongs (contract 8) optional: a service before them has none */
-function prefsOut(errs, p) { oneOf(errs, p, 'quality', QUALITIES); oneOf(errs, p, 'videoHeight', VIDEO_HEIGHTS, true); bool(errs, p, 'normalize', true); bool(errs, p, 'keepSongs', true); }
+/** prefs as status and the prefs answer give them; normalize (contract 5), keepSongs (contract 8) and debugLog (contract 9: only when it has somewhere to send it to) optional: a service before them has none */
+function prefsOut(errs, p) { oneOf(errs, p, 'quality', QUALITIES); oneOf(errs, p, 'videoHeight', VIDEO_HEIGHTS, true); bool(errs, p, 'normalize', true); bool(errs, p, 'keepSongs', true); bool(errs, p, 'debugLog', true); }
 /** status.cache (contract 5; filled since contract 8) */
 function cache(errs, c) {
     if (!need(errs, isObj(c), 'cache must be an object')) return;
@@ -314,7 +321,7 @@ const STATE_FIELDS = {
     },
     // videoHeight: optional (a file written before videos has none: 720 then)
     // normalize, shuffle, repeat (contract 5): optional (absent: off, off, off)
-    prefs: (e, s) => { oneOf(e, s, 'quality', QUALITIES); oneOf(e, s, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, s, 'normalize', true); bool(e, s, 'keepSongs', true); bool(e, s, 'shuffle', true); oneOf(e, s, 'repeat', REPEAT_MODES, true); },
+    prefs: (e, s) => { oneOf(e, s, 'quality', QUALITIES); oneOf(e, s, 'videoHeight', VIDEO_HEIGHTS, true); bool(e, s, 'normalize', true); bool(e, s, 'keepSongs', true); bool(e, s, 'debugLog', true); bool(e, s, 'shuffle', true); oneOf(e, s, 'repeat', REPEAT_MODES, true); },
     queue: (e, s) => {
         need(e, Array.isArray(s.tracks) && s.tracks.every((t) => isInt(t) && t > 0), 'tracks must be a list of track ids');
         int(e, s, 'index', -1, Array.isArray(s.tracks) ? s.tracks.length - 1 : undefined); num(e, s, 'position', 0);
@@ -342,7 +349,7 @@ function sampleParams(cmd) {
         favorite: { kind: 'track', itemId: 17927864, on: true }, mode: { shuffle: false, repeat: 'off' }, queue: { offset: 0, limit: 50 },
         jump: { index: 0 }, playNext: { itemId: 17927864, kind: 'track' }, playLast: { itemId: 17927864, kind: 'track' }, radio: { trackId: 17927864 }, lyrics: { trackId: 17927864 },
         artistAlbums: { artistId: 8847 }, artistVideos: { artistId: 8847 }, similar: { kind: 'album', itemId: 17927863 },
-        playlistAdd: { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', trackId: 17927864 }, folder: { folderId: 'f1' },
+        playlistAdd: { uuid: '36ea71a8-445e-41a4-82ab-6628c581535d', trackId: 17927864 }, folder: { folderId: 'f1' }, debug: { app: '0.1.8', lines: [{ level: 'info', text: 'car audio: source available' }] },
     })[cmd] || {};
 }
 

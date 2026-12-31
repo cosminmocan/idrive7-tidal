@@ -43,10 +43,10 @@ const netx = createNetx({
 
 netx.online()                     // -> boolean: the lease file is there and lists a DNS server
 netx.request({ method, url, headers, body, timeoutMs, maxBytes })
-                                  // -> Promise<{ status, headers, body: Buffer }>; body capped at maxBytes
+                                  // -> Promise<{ status, headers, body: Buffer, timing }>; body capped at maxBytes; timing: { dns, connect, tls, reused } (ms, contract 9)
                                   //    (default 4 MiB); rejects with code 'offline' or 'tidal-error'
 netx.openStream({ url, headers, timeoutMs })
-                                  // -> Promise<{ status, headers, stream: Readable }> for the track's bytes;
+                                  // -> Promise<{ status, headers, stream: Readable, timing }> for the track's bytes;
                                   //    resolves with ANY HTTP status (the caller checks it: 200, 206, or not);
                                   //    follows up to 3 redirects; `request` never rejects because of a status;
                                   //    the caller sends "Range: bytes=<n>-" to continue after a break (TIDAL's
