@@ -1017,8 +1017,18 @@ queued), `dropped` (sound frames lost, total). Before playing starts (the prebuf
 open, the state is `buffering`. Sound the device does not take within 250 ms is dropped and counted in `dropped`;
 the clock goes on.
 
+With an ALSA device a tick also says what the device did (contract 9, each optional; measured only, nothing depends on it):
+`xruns` (times it had run dry or failed and was brought back, total), and since the tick before: `taken` (frames it took) in
+`taken_ms` (of the monotonic clock: 48 a ms when its rate is right), `again` (writes it took nothing of), `part` (only a part),
+`late_ms` (the longest the output thread woke after its time), `delay_min_ms` and `delay_max_ms` (sound it held; absent
+when it was not asked).
+
 ```json player-event
 {"ev": "tick", "pos": 42.5, "state": "playing", "buffered": 3.2, "dropped": 0}
+```
+
+```json player-event
+{"ev": "tick", "pos": 42.5, "state": "playing", "buffered": 3.2, "dropped": 0, "xruns": 0, "taken": 24064, "taken_ms": 500.1, "again": 0, "part": 1, "late_ms": 0.4, "delay_min_ms": 38.2, "delay_max_ms": 61.0}
 ```
 
 `end` once, when the whole input has been played. Then exit code 0.

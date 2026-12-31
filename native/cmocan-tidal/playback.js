@@ -16,7 +16,8 @@
  *                               streamTimeoutMs, segmentTries,
  *                               mode: { shuffle, repeat } (at start: prefs.json's), onMode({ shuffle, repeat }) (each change),
  *                               random() -> [0, 1) (Math.random; the tests give their own),
- *                               debug(name, fields) (debuglog.js: how long until sound, each silence, each download) });
+ *                               debug(name, fields) (debuglog.js: how long until sound, each silence, each download),
+ *                               debugTick(ev) (debugsound.js: every tick) });
  *   pb.play(ids, index, kinds, { keep })  pb.pause()  pb.resume()  pb.next()  pb.prev()  pb.stop()
  *                           kinds: 'track' or 'video' for each id (none: every id is a track); keep (the radio, F6):
  *                           the item at index, when it is the one on, plays on in the new queue (-> true); with
@@ -253,6 +254,7 @@ function createPlayback(opts) {
             if (!ok) log(what(c) + ': no picture (' + String(ev.message || ev.state).slice(0, 100) + '), the sound plays alone');
         } else if (ev.ev === 'tick') {
             if (typeof ev.pos === 'number' && ev.pos >= 0) c.position = ev.pos;
+            if (o.debugTick) o.debugTick(ev);
             if (ev.state === 'playing') c.quiet = null; else if (c.quiet === null) c.quiet = now();
             if (ev.state === 'buffering' && c.said && !c.paused) { if (c.dry === null) c.dry = now(); } else if (c.dry !== null) silence(c, c.paused ? 'paused' : 'playing');
             if (c.paused) c.state = 'paused';

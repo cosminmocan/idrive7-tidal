@@ -52,6 +52,39 @@ unsigned alsa_buffer_us() {
 
 std::atomic<unsigned long long> g_xruns(0);
 
+/* What the sound device does, counted for the ticks (docs/PROTOCOL.md, contract 9) and used for nothing else: no wait, no write
+ * and no decision depends on it. Written by the output thread, read (and set back) by the tick thread. */
+struct SoundStats {
+    std::atomic<unsigned long long> taken{0};       /* frames the device took */
+    std::atomic<unsigned> again{0}, part{0};        /* writes it took nothing of (EAGAIN), or only a part */
+    std::atomic<int> delay_min{-1}, delay_max{-1};  /* what it held, in frames; -1: not asked */
+    std::atomic<int> late_us{0};                    /* the longest the output thread slept past its time */
+    void held(long d) {
+        const int v = (int) std::min<long>(d, 1 << 30), lo = delay_min.load();
+        if (lo < 0 || v < lo) delay_min = v;
+        if (v > delay_max.load()) delay_max = v;
+    }
+} g_sound;
+/* sleep_s, and how much longer it took */
+void output_sleep(double s) {
+    const double t = mono();
+    sleep_s(s);
+    const int late = (int) ((mono() - t - s) * 1e6);
+    if (late > g_sound.late_us.load()) g_sound.late_us = late;
+}
+/* the ticks' fields of it, since the tick before; none without a device (null, a file) */
+std::string sound_fields() {
+    static double before = mono();
+    if (g_target.kind != ALSA) return "";
+    const double t = mono(), ms = (t - before) * 1000;
+    before = t;
+    const int lo = g_sound.delay_min.exchange(-1), hi = g_sound.delay_max.exchange(-1);
+    std::string s = fmt(",\"xruns\":%llu,\"taken\":%llu,\"taken_ms\":%.1f,\"again\":%u,\"part\":%u,\"late_ms\":%.1f", g_xruns.load(),
+                        g_sound.taken.exchange(0), ms, g_sound.again.exchange(0), g_sound.part.exchange(0), g_sound.late_us.exchange(0) / 1000.0);
+    if (lo >= 0 && hi >= 0) s += fmt(",\"delay_min_ms\":%.1f,\"delay_max_ms\":%.1f", lo * 1000.0 / kRate, hi * 1000.0 / kRate);
+    return s;
+}
+
 class Sink {
 public:
     enum Open { OK, RETRY, FATAL };
@@ -87,6 +120,7 @@ public:
         if (!pcm_) return 0;
         long d = 0;
         if (A.delay(pcm_, &d) != 0 || d < 0) return 0;
+        g_sound.held(d);
         return (double) d / kRate;
     }
     /* writes n frames; the frames the device did not take (nobody reads it: they are dropped) */
@@ -97,8 +131,9 @@ public:
         while (n > 0 && !g_quit) {
             const long w = A.writei(pcm_, s, n);
             if (w == -EAGAIN) {
+                g_sound.again++;
                 if (waited > 0.25) return n;   /* not read: the speakers not connected (yet) */
-                sleep_s(0.005); waited += 0.005;
+                output_sleep(0.005); waited += 0.005;
                 continue;
             }
             if (w < 0) {
@@ -110,6 +145,8 @@ public:
                 }
                 continue;
             }
+            g_sound.taken += (unsigned long long) w;
+            if ((size_t) w < n) g_sound.part++;
             s += w * 2; n -= (size_t) w;
         }
         return 0;

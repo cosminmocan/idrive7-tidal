@@ -62,6 +62,16 @@ test('the tone test through ALSA: 10 s of 1 kHz at 48 kHz stereo S16', () => {
         assert(Math.abs(w.frames - 10 * P.RATE) <= 0.02 * P.RATE, 'length ' + w.frames / P.RATE);
         [1, 5, 9.5].forEach((at) => [0, 1].forEach((c) =>
             assert.strictEqual(P.loudestFreq(P.channel(w, c, at * P.RATE, 4800), P.RATE, 100, 4000, 10), 1000, 'at ' + at + ' s')));
+        // what the device did, in the ticks (contract 9)
+        const ticks = r.events.filter((e) => e.ev === 'tick');
+        ticks.forEach((e) => {
+            ['xruns', 'taken', 'again', 'part'].forEach((k) => assert(Number.isInteger(e[k]) && e[k] >= 0, k + ' in ' + JSON.stringify(e)));
+            assert(e.taken_ms >= 0 && e.late_ms >= 0 && e.late_ms < 5000, JSON.stringify(e));
+            if (e.delay_min_ms !== undefined) assert(e.delay_min_ms >= 0 && e.delay_max_ms >= e.delay_min_ms, JSON.stringify(e));
+        });
+        const mid = ticks.slice(3, -3), took = mid.reduce((s, e) => s + e.taken, 0), ms = mid.reduce((s, e) => s + e.taken_ms, 0);
+        assert(Math.abs(took / ms - 48) < 2, 'the device takes 48 frames a ms: ' + took / ms);
+        assert(ticks.some((e) => e.delay_min_ms !== undefined), 'what the device holds is told');
         // the end waits for the device: 10 s of sound took 10 s
         const open = r.events.filter((e) => e.ev === 'open')[0];
         assert(P.lastEvent(r)._ms - open._ms > 9900, 'played in real time');

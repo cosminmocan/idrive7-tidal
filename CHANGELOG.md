@@ -11,7 +11,7 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 - For finding faults: a debug log, off, and not in Settings until it is asked for (docs/PROTOCOL.md, contract 9). While it is on, what
   you play and search and data about the car (memory, storage, processor, temperature) go to the app's developer through
   sentry.io, by themselves, over the car's internet. Never in it: your TIDAL login, name or mail, the car's chassis number, where it is,
-  phones. Turned off, what was kept in the car is deleted; what was already sent stays there.
+  phones. It also tells when the sound device stutters and when the car had slept. Turned off, what was kept in the car is deleted; what was already sent stays there.
 
 ## App 0.1.8, service 0.1.8 (2026-12-31)
 

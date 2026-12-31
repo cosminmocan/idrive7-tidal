@@ -66,6 +66,11 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   - `car` once, `sample` every minute while playing (every fifth else), `settings`: processor, kernel, system version, memory, limits,
     storage, wear, temperature, load, and the processor and memory of our own processes (`debugcar.js`: files read only);
   - `screen`, `act`, `input`, `button`, `message`, `app about`, `app sample`: what is on the screen and pressed, whether the car moves, the renderer;
+  - `sound` when the device does not do as it should and `sound of a song` for each song: runs dry, frames lost, how late the player's thread
+    woke, what the device held, the rate it really took, the unit's load then; `woke`, `stood still`, `time set`: the head unit slept (its boot clock
+    against the monotonic one), and with each song after that how long ago and whether the connection to the speakers is still the one from before
+    (`debugsound.js`); `route`, `connections`: that connection made, ended, lost or taken, its number and age, and the audio manager's whole list
+    (numbers of sources and sinks, their state) at each song and after a wake (the app's `routelog.js`, from what `car_audio.js` asks anyway);
   - with each: the time, a random id made when it was turned on, the version.
 
   Never in it (`debugclean.js`): the login, in any form, known by its live values (`session.json`, and what the requests carry) and by its look; the

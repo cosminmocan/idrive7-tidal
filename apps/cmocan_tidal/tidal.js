@@ -62,6 +62,7 @@ const RM = require('./rowmenu');
 const CB = require('./captionbar');
 const LV = require('./lyricsview');
 const { createDebugLog } = require('./debuglog');
+const { createRouteLog } = require('./routelog');
 const fs = require('fs');
 const VERSION = require('./app.json').version;
 
@@ -72,6 +73,7 @@ const TOAST_MS = 5000;
 const SAVE_MS = 60000;          // playlistAdd: several requests to TIDAL, one after the other; nobody waits for it on the screen
 const FIRST_WORD_MS = 15000;    // a playlist taken out without an answer yet: said so, and waited for on (SAVE_MS)
 const SLOW_MS = 15000;          // login-start, search, lists: TIDAL is behind them
+const GAP_MS = 60000;           // no answer polled for this long: the head unit slept, or the service was away
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const VID = 1;                  // the video's id at the renderer (its own id space)
 
@@ -385,6 +387,14 @@ function createApp(ctx, kit) {
     const lyrics = LV.createLyrics({ ask: (cmd, p) => ask(cmd, p, SLOW_MS), changed: render, where: () => (info && info.npView) || null });
 
     /* ---------- polling ---------- */
+    let polledAt = null, playedKey = null;
+    /** the debug log: the connections told anew with each song, and when this app was not run for a while (the unit slept) */
+    function watchRoute() {
+        const t = now(), p = s.player, key = p && p.track ? p.track.id + '|' + p.queueIndex : null;
+        if (polledAt !== null && t - polledAt > GAP_MS) { debugLog.event('app stood still', { gap_s: (t - polledAt) / 1000 }); routes.next('wake'); } else if (key && key !== playedKey) routes.next('play');
+        polledAt = t; playedKey = key;
+        routes.update(audio.state());
+    }
     let polling = false, heightSent = false, normalizeSent = false, keepSent = false;
     function poll() {
         if (polling || stopped) return;
@@ -407,6 +417,7 @@ function createApp(ctx, kit) {
                 checkFile();
             } else if (a.error === 'no-service') dispatch({ type: 'no-service' });
             audio.update(s.player);
+            watchRoute();
             dispatch({ type: 'tick', now: now() });
             if (kit.parked) dispatch({ type: 'driving', moving: !!kit.parked.moving() });
             render();
@@ -538,7 +549,8 @@ function createApp(ctx, kit) {
             return proxies[k];
         },
     }) : ctx.signals;
-    const audio = createAudio({ signals: sig, log: log, file: ctx.dataDir ? path.join(ctx.dataDir, 'car-audio.json') : null, send: (cmd) => command(cmd) });
+    const routes = createRouteLog({ event: debugLog.event, now: now });     // what becomes of our sound's connection, for the debug log
+    const audio = createAudio({ signals: routes.wrap(sig), log: log, file: ctx.dataDir ? path.join(ctx.dataDir, 'car-audio.json') : null, send: (cmd) => command(cmd) });
     const volume = createCarVolume(sig, log, { onChange: render });
     const covers = createCovers({ request: (cmd, p) => ask(cmd, p, SLOW_MS), decode: kit.decodeJpeg, setImage: kit.setImage, size: 400, log: log });
     covers.onChange(render);
