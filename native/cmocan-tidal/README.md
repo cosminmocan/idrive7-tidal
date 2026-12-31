@@ -55,8 +55,8 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   second time is written, once, encrypted, to `state/saved/`. At most 2 GB, and 1 GB of the storage always stays free
   (`df`, looked at at the start and before each song); too little: `saved songs: not enough storage available` in the log. Never on
   a memory filesystem. The one not played for longest goes first. All gone with `keepSongs` off, a logout, another account.
-- **The debug log** (contract 9; `prefs.debugLog`, off by default; the app shows its setting only once `debuglog` was typed in its
-  search): `debuglog.js` keeps entries in `state/debug/` (5 MB at most, none written with less than 1 GB free) and sends them to the
+- **The debug log** (contract 9; `prefs.debugLog`, off by default, and the app does not show its setting by
+  itself): `debuglog.js` keeps entries in `state/debug/` (5 MB at most, none written with less than 1 GB free) and sends them to the
   project's Sentry (`debugdest.js`; given to the service only as systemd starts it, so no test, desktop run or emulator can send), at most
   100 at a time, a minute apart, only online and never while the player waits for bytes. What is in it:
   - every line of the service's log (and the app's own, not the kit's): the songs' ids, breaks, errors with their stacks, the car's audio connection;

@@ -168,6 +168,8 @@ test('by form alone, with nothing known: addresses, keys, mail, VIN, phone, plac
 
 test('a measurement: only the names on the list, each text cleaned, a number that is the account\'s id left out; a secret in pieces over several lines', async () => {
     const { c, dir } = cleaner();
+    // (a division's long tail looks like a key or a phone: it is what is sent that is looked at)
+    assert.deepStrictEqual(c.fields({ kept_mb: 60.000483333333335, kbytes_s: 1234.5678901234567, ms: 1 / 3, up_min: 100000 / 7 }), { kept_mb: 60, kbytes_s: 1234.57, ms: 0.33, up_min: 14285.71 });
     assert.deepStrictEqual(c.fields({ title: 'One More Time', ms: 1.23456, ok: true, token: 'x', email: 'x', user_id: 5, vin: 'x', item_id: LOGIN.userId, artist: { a: 1 }, album: 'by ' + LOGIN.userName }),
         { title: 'One More Time', ms: 1.23, ok: true, album: 'by [removed]' });
     ['user', 'token', 'email', 'login', 'url', 'ip', 'ssid', 'serial', 'latitude', 'phone', 'country', 'vin'].forEach((k) => assert.ok(FIELDS.indexOf(k) < 0, k));

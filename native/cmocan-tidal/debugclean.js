@@ -143,7 +143,7 @@ function createCleaner(o) {
         Object.keys(a || {}).forEach((k) => {
             let v = a[k];
             if (FIELDS.indexOf(k) < 0 || v === undefined || v === null) return;
-            if (typeof v === 'number') { if (!isFinite(v) || text(v) !== String(v)) return; v = Math.round(v * 100) / 100; } else if (typeof v !== 'boolean') { v = text(typeof v === 'string' ? v : '', 200); if (!v) return; }
+            if (typeof v === 'number') { v = Math.round(v * 100) / 100; if (!isFinite(v) || text(v) !== String(v)) return; } else if (typeof v !== 'boolean') { v = text(typeof v === 'string' ? v : '', 200); if (!v) return; }
             out[k] = v; n++;
         });
         return n ? out : null;
