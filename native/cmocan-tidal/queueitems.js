@@ -20,7 +20,7 @@ function placeholder(id, kind) {
 }
 
 function describe(it, known) {
-    let t = null;
+    let t;
     try { t = known(it.id, it.kind); } catch (e) { t = null; }
     if (!t) return placeholder(it.id, it.kind);
     // a video is always marked one

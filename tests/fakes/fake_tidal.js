@@ -310,7 +310,7 @@ function createFakeTidal(o) {
     /** TIDAL's word for a playlist in the account's list: fake.data.listedAs[uuid], else created for the first and the user's own */
     function listedAs(pl) {
         const d = fake.data, as = d.listedAs || {};
-        if (as.hasOwnProperty(pl.uuid)) return as[pl.uuid];
+        if (Object.prototype.hasOwnProperty.call(as, pl.uuid)) return as[pl.uuid];
         return pl === d.playlists[0] || (pl.creator && pl.creator.id === d.userId) ? 'USER_CREATED' : 'USER_FAVORITE';
     }
     const created = (pl) => listedAs(pl) === 'USER_CREATED';
@@ -614,7 +614,7 @@ function createFakeTidal(o) {
         const name = labels.join('.').toLowerCase();
         const type = q.readUInt16BE(off);
         fake.dnsLog.push({ name: name, type: type });
-        const ip = fake.hosts.hasOwnProperty(name) ? fake.hosts[name] : null;
+        const ip = Object.prototype.hasOwnProperty.call(fake.hosts, name) ? fake.hosts[name] : null;
         const question = q.slice(12, off + 4);
         const an = ip && type === 1 ? 1 : 0;
         const head = Buffer.alloc(12);
@@ -632,7 +632,7 @@ function createFakeTidal(o) {
         dns = dgram.createSocket('udp4');
         dns.on('error', () => {});
         dns.on('message', (q, rinfo) => {
-            let a = null;
+            let a;
             try { a = dnsAnswer(q); } catch (e) { a = null; }
             if (a) dns.send(a, rinfo.port, rinfo.address);
         });

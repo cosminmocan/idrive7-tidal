@@ -31,9 +31,9 @@ const GONE = '***';
 const START_MAX = 8;
 const START_RE = /^(cmocan-tidal \d|storage: )/;
 
-const URL_RE = /\b(https?:\/\/)(?:[^\s\/"'<>?#@]*@)?([^\s"'<>?#]*)(?:[?#][^\s"'<>]*)?/gi;
+const URL_RE = /\b(https?:\/\/)(?:[^\s/"'<>?#@]*@)?([^\s"'<>?#]*)(?:[?#][^\s"'<>]*)?/gi;
 const NAMED_RE = /((?:[a-z0-9_-]*token|client[_-]?secret|authorization|password|passwd|secret|code[_-]?verifier|device[_-]?code|api[_-]?key|cookie)["']?\s*[:=]\s*["']?)(?:(?:Bearer|Basic)\s+)?[^\s"'&,;}]+/gi;
-const SCHEME_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]{8,}/g;
+const SCHEME_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g;
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]+){0,2}/g;
 
 function cut(line, tokens) {
@@ -61,7 +61,7 @@ function createLog(opts) {
     /** the session's tokens, read again when session.json changed (a login, a refresh, a logout) */
     function sessionTokens() {
         if (!o.sessionFile) return tokens;
-        let key = '';
+        let key;
         try { const st = fs.statSync(o.sessionFile); key = st.ino + ':' + st.size + ':' + st.mtime.getTime(); } catch (e) { key = ''; }
         if (key === seen) return tokens;
         seen = key;

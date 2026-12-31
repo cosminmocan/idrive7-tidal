@@ -125,6 +125,12 @@ dist: player video-player
 usb:
 	@sh tools/dist.sh usb "$(STICK)" "$(FROM)"
 
+# the linters in Docker, all at once: ESLint (also: nothing in the app or the service that the car's Node 8.9.4 lacks),
+# ShellCheck and Ruff; versions pinned in tools/lint.sh and tools/lint/package-lock.json. CI runs it on every push
+.PHONY: lint
+lint:
+	@sh tools/lint.sh
+
 # the kingfisher secret scan on every commit and push (docs/SECRETS.md); run once after cloning
 hooks:
 	@git config core.hooksPath tools/git-hooks && echo "hooks installed: pre-commit and pre-push scan with kingfisher (docs/SECRETS.md)"

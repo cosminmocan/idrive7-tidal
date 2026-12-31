@@ -36,7 +36,7 @@ function createCovers(ctx, o) {
 
     /** remove the least recently used covers until the cache fits, never the one just kept */
     function evict(keep) {
-        let entries = [];
+        let entries;
         try {
             entries = fs.readdirSync(dir).filter((n) => /\.jpg$/.test(n)).map((n) => {
                 const st = fs.statSync(path.join(dir, n));
@@ -88,7 +88,7 @@ function createCovers(ctx, o) {
     }
 
     function clear() {
-        let names = [];
+        let names;
         try { names = fs.readdirSync(dir); } catch (e) { return; }
         names.forEach((n) => { try { fs.unlinkSync(path.join(dir, n)); } catch (e) { /* gone */ } });
         try { fs.rmdirSync(dir); } catch (e) { /* gone */ }

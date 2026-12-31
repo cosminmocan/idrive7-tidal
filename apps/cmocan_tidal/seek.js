@@ -40,7 +40,7 @@ function createSeeker(o) {
 
     function changed() { if (o.onChange) { try { o.onChange(); } catch (e) { /* the app's own */ } } }
     function here() {
-        let w = null;
+        let w;
         try { w = o.where(); } catch (e) { w = null; }
         if (!w || typeof w !== 'object' || w.key == null) return null;
         return { pos: isNum(w.pos) && w.pos > 0 ? w.pos : 0, dur: isNum(w.dur) && w.dur > 0 ? w.dur : null, key: w.key };
@@ -128,7 +128,7 @@ function barTouch(sk, hit) {
     return function onTouch(phase, x, y) {
         if (phase === 1) {
             bar = null;
-            let b = null;
+            let b;
             try { b = hit(x, y); } catch (e) { b = null; }
             const pos = barPosition(b, x);
             if (pos == null || !sk.set(pos)) return false;

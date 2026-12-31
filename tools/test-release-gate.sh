@@ -32,6 +32,7 @@ echo "ARCH=${ARCH:-} $t" >> "$LOG/gate-make"
 [ "$t" != "${FAIL_AT:-}" ] || { echo "stub: $t failed" >&2; exit 2; }
 exit 0
 EOF
+# shellcheck disable=SC2016  # expanded when the stub runs
 for c in gh make docker; do printf '#!/bin/sh\necho "%s $*" >> "$LOG/%s"\nexit 1\n' "$c" "$c" > "$T/bin/$c"; done
 chmod +x "$T/bin/"*
 export LOG="$T/log" RELEASE_GATE_MAKE="$T/bin/gate-make"
@@ -85,8 +86,8 @@ echo "-- no release without a changelog entry"
 printf '# Changelog\n\n## Unreleased\n\n## App 0.1.0, service 0.1.0 (2026-01-01)\n\n- Old.\n' > "$T/repo/CHANGELOG.md"
 (cd "$T/repo" && git add -A && git -c user.name=test -c user.email=test@example.invalid -c core.hooksPath=/dev/null commit -q -m empty && git push -q origin main) >/dev/null 2>&1
 fresh
-(cd "$T/repo" && PATH="$SAFE_PATH" sh tools/release.sh test/test) > "$LOG/out" 2>&1
-check "5. nothing under Unreleased: make release exits non-zero" "$([ $? -ne 0 ] && echo nonzero || echo 0)" nonzero
+(cd "$T/repo" && PATH="$SAFE_PATH" sh tools/release.sh test/test) > "$LOG/out" 2>&1; rc=$?
+check "5. nothing under Unreleased: make release exits non-zero" "$([ $rc -ne 0 ] && echo nonzero || echo 0)" nonzero
 has "5. it says why" "$LOG/out" "refused: no changelog entry"
 absent "5. the gate never ran" "$LOG/gate-make"
 absent "5. gh never called" "$LOG/gh"

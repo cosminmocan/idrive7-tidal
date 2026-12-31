@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2086  # $aac is options, split into words on purpose
 # SPDX-License-Identifier: GPL-3.0-or-later
 # make-clips.sh <dir> - the video player tests' input files (tests/video_player.test.js), made from FFmpeg's generated
 # test picture (testsrc: colour bars, a scrolling gradient and a frame counter) and a generated tone, with the ffmpeg

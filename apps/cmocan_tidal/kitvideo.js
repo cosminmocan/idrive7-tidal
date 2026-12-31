@@ -64,7 +64,7 @@ function hookVideoView(disp, o) {
 
     function clip() {
         if (!can()) return null;
-        let left = 0;
+        let left;
         try { left = typeof o.left === 'function' ? Number(o.left(disp.gpu && disp.gpu.screen)) || 0 : 0; } catch (e) { left = 0; }
         const pl = disp.place, x0 = (left - (pl.x || 0) - pl.ox) / pl.scale, x1 = (pl.w - pl.ox) / pl.scale;
         if (!(left > 0) || !(x1 > x0)) return null;

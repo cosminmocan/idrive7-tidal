@@ -1,4 +1,4 @@
-# What `make test`, `make test-player`, `make test-video-player` and `make e2e` run, on every push and pull request.
+# What `make lint`, `make test`, `make test-player`, `make test-video-player` and `make e2e` run, on every push and pull request.
 # Read-only, no secret; the actions pinned by commit. Releases stay on the owner's computer (make release).
 name: test
 on:
@@ -11,6 +11,13 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: make lint
   unit:
     runs-on: ubuntu-latest
     timeout-minutes: 20
