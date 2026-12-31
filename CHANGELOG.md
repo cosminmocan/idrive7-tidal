@@ -6,6 +6,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+## App 0.1.9, service 0.1.9 (2026-12-31)
+
 ### What's new
 
 - A debug log, to help find faults. It is off by default, and Settings does not show it by itself. While it is on, the app
