@@ -63,11 +63,11 @@ kingfisher scan of everything in both packages (unpacked), mgu-store's `usb-repo
 preparation of the app (above), and `tests/dist.test.js` on Node 8.9.4 and current Node (ids and versions, iDrive 7,
 internet, R10, no token, account, TIDAL session or car address, the player byte for byte).
 
-**Versions.** The car updates a component only to a higher version. `make release` (below) does it: every component
-whose new package differs from the published one gets the next patch version (builds are byte-identical, so a
-different package means a changed component; an unchanged one keeps its version and the car is not asked to
-reinstall it). A new service version also raises the app's `requires`, so the app follows. A minor or major version
-is raised by hand in `native/cmocan-tidal/component.json` and `service.js`, or `apps/cmocan_tidal/app.json`
+**Versions.** The car updates a component only to a higher version. The service and the app always have the same one
+(the owner's rule, 2026-12-31). `make release` (below) does it: when either new package differs from the published one
+(builds are byte-identical, so a different package means a changed component), both get the next patch version and the
+car reinstalls both. The app `requires` that service version. A minor or major version is raised by hand in
+`native/cmocan-tidal/component.json` and `service.js`, and in `apps/cmocan_tidal/app.json` with its `requires`
 (`tests/release.test.js` checks the files agree).
 
 ## 2. Publish
@@ -77,7 +77,7 @@ gh auth status        # signed in with an account that may write this repository
 make release          # on main, clean, level with GitHub
 ```
 
-`make release` builds, bumps the patch of what changed (above), runs `make test`, commits and pushes the new versions
+`make release` builds, bumps the shared version when something changed (above), runs `make test`, commits and pushes the new versions
 (both through the secret-scan hooks), then publishes with `tools/publish-catalog.sh`. When nothing changed since the
 published release it stops and publishes nothing.
 
