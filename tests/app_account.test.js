@@ -86,6 +86,8 @@ test('app: another account logs in while answers for the first are on their way:
         svc.state.login = 'logged-out';
         await waitFor(() => s().screen === 'LOGIN', 'the login');
         assert.deepStrictEqual([s().stack, s().favKnown], [[], {}]);
+        // (the code the app asks for by itself makes the fake's login a pending one: before B is in, not after)
+        await waitFor(() => svc.requests.some((r) => r.cmd === 'login-start'), 'the code asked for');
         who = 'B';
         svc.state.login = 'logged-in';
         svc.state.loginPending = null;
