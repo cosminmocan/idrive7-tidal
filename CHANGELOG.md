@@ -8,10 +8,16 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ### What's new
 
-- For finding faults: a debug log, off, and not in Settings until it is asked for (docs/PROTOCOL.md, contract 9). While it is on, what
-  you play and search and data about the car (memory, storage, processor, temperature) go to the app's developer through
-  sentry.io, by themselves, over the car's internet. Never in it: your TIDAL login, name or mail, the car's chassis number, where it is,
-  phones. It also tells when the sound device stutters and when the car had slept. Turned off, what was kept in the car is deleted; what was already sent stays there.
+- A debug log, to help find faults. It is off by default, and Settings does not show it by itself. While it is on, the app
+  records what you play and search, what you open and press in the app, the faults it meets, how downloads go, and how the
+  car's computer is doing (memory, storage, processor, temperature), and sends that by itself, over the car's internet, to
+  the app's developer through Sentry (sentry.io).
+- The debug log never contains your TIDAL login, account name or mail, Wi-Fi names or passwords, the car's chassis number,
+  where the car is, or your phone's name, number or contacts.
+- The debug log also shows glitches in the sound, when the car's computer went to sleep and woke up, and when the app's
+  connection to the speakers was made, lost or taken by another source. This is to help find why music can sound choppy after
+  a long stop. That fault is not fixed yet.
+- Turn the debug log off and it is deleted from the car. What was already sent stays with Sentry.
 
 ## App 0.1.8, service 0.1.8 (2026-12-31)
 
