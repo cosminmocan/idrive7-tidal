@@ -9,6 +9,7 @@
 const C = require('./config');
 const E = require('./errors');
 const H = require('./http');
+const namesOf = require('./session').namesOf;
 
 const SLOW_DOWN_MS = 5000;
 
@@ -46,7 +47,7 @@ function createLogin(ctx) {
                 ctx.log('login: GET sessions answered ' + res.status);
                 return { state: 'pending' };
             }
-            ctx.newSession({ accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, userId: userId, countryCode: country });
+            ctx.newSession({ accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, userId: userId, countryCode: country, names: t.names });
             if (pending === p) pending = null;
             return { state: 'authorized' };
         }, (e) => { ctx.log('login: GET sessions failed: ' + e.message); return { state: 'pending' }; });
@@ -61,7 +62,7 @@ function createLogin(ctx) {
             if (res.status === 200 && typeof j.access_token === 'string' && typeof j.refresh_token === 'string') {
                 p.tokens = {
                     tokenType: 'Bearer', accessToken: j.access_token, refreshToken: j.refresh_token,
-                    expiresAt: ctx.now() + Math.max(0, Number(j.expires_in) || 0) * 1000,
+                    expiresAt: ctx.now() + Math.max(0, Number(j.expires_in) || 0) * 1000, names: namesOf(j),
                 };
                 return finish(p);
             }

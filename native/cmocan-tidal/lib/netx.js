@@ -51,6 +51,8 @@ function classify(err) {
 
 function wrap(err, host) {
     const code = classify(err);
+    // (the certificate's own names are not told: a login page's say where the car is)
+    if (/ALTNAME|altnames/.test(String(err.code || '') + String(err.message || ''))) return netError(code, 'TLS: the certificate is for another name (' + host + ')', { cause: err.code });
     const what = code === 'tidal-error' && /CERT|SIGNATURE|SELF_SIGNED|ISSUER|ALTNAME|UNABLE_TO/.test(String(err.code || '') + String(err.message || ''))
         ? 'TLS: ' : '';
     return netError(code, what + (err.message || String(err)) + ' (' + host + ')', { cause: err.code });
@@ -152,6 +154,16 @@ function createNetx(o) {
         return o;
     }
 
+    /** how long until the name was found, the connection made, TLS agreed (ms from the start); reused: a kept connection */
+    function timed(req) {
+        const t = {}, at = Date.now();
+        req.on('socket', (sock) => {
+            if (sock.__netxUsed) { t.reused = true; return; }
+            [['lookup', 'dns'], ['connect', 'connect'], ['secureConnect', 'tls']].forEach((x) => sock.once(x[0], () => { t[x[1]] = Date.now() - at; }));
+        });
+        return t;
+    }
+
     function parseUrl(s) {
         const u = url.parse(String(s || ''));
         if ((u.protocol !== 'https:' && u.protocol !== 'http:') || !u.hostname) return null;
@@ -178,7 +190,7 @@ function createNetx(o) {
             let timer = null;
             let gotResponse = false;
             let reused = false;
-            let req = null;
+            let req = null, timing = null;
             const finish = (err, val) => {
                 if (done) return;
                 done = true;
@@ -212,10 +224,11 @@ function createNetx(o) {
                     res.on('error', (e) => finish(wrap(e, host)));
                     res.on('end', () => {
                         if (res.complete === false) { finish(netError('offline', 'the connection broke during the answer (' + host + ')')); return; }
-                        finish(null, { status: status, headers: res.headers, body: Buffer.concat(chunks) });
+                        finish(null, { status: status, headers: res.headers, body: Buffer.concat(chunks), timing: timing });
                     });
                 });
             } catch (e) { finish(wrap(e, host)); return; }
+            timing = timed(req);
             req.on('socket', (sock) => {
                 if (sock.__netxUsed) {
                     reused = true;
@@ -258,7 +271,7 @@ function createNetx(o) {
             let timer = null;
             let opened = false;   // the promise is settled
             let ended = false;    // the stream is finished, one way or another
-            let req = null;
+            let req = null, timing = null;
             const pt = new PassThrough();
             const stop = () => { clearTimeout(timer); try { req.abort(); } catch (e) { /* gone */ } };
             const failStream = (err) => { if (ended) return; ended = true; stop(); pt.destroy(err); };
@@ -310,9 +323,10 @@ function createNetx(o) {
                         pt.end();
                     });
                     idle();
-                    resolveP({ status: res.statusCode, headers: res.headers, stream: pt });
+                    resolveP({ status: res.statusCode, headers: res.headers, stream: pt, timing: timing });
                 });
             } catch (e) { failOpen(wrap(e, host)); return; }
+            timing = timed(req);
             req.on('socket', (sock) => {
                 sock.once(isTls ? 'secureConnect' : 'connect', () => { if (!opened) arm(timeoutMs, 'the server did not answer in time'); });
             });

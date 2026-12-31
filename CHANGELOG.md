@@ -6,6 +6,16 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+### What's new
+
+- A debug log, to help find faults. It is off by default, and Settings does not show it by itself. While it is on, the app
+  records what you play and search, what you open and press in the app, the faults it meets, how downloads go, and how the
+  car's computer is doing (memory, storage, processor, temperature), and sends that by itself, over the car's internet, to
+  the app's developer through Sentry (sentry.io).
+- The debug log never contains your TIDAL login, account name or mail, Wi-Fi names or passwords, the car's chassis number,
+  where the car is, or your phone's name, number or contacts.
+- Turn the debug log off, or log out, and it is deleted from the car. What was already sent stays with Sentry.
+
 ### Bug fixes
 
 - In Spanish and Romanian, the car could stop drawing a settings page when it had to translate a word in small letters.

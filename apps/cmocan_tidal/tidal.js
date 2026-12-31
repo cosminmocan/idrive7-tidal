@@ -61,6 +61,7 @@ const QV = require('./queueview');
 const RM = require('./rowmenu');
 const CB = require('./captionbar');
 const LV = require('./lyricsview');
+const { createDebugLog } = require('./debuglog');
 const fs = require('fs');
 
 const HMI_IFACE = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';
@@ -74,8 +75,11 @@ const VIDEO_HEIGHTS = [480, 720, 1080];
 const VID = 1;                  // the video's id at the renderer (its own id space)
 
 function createApp(ctx, kit) {
-    const log = ctx.log;
     const now = kit.now || Date.now;
+    const debugLog = createDebugLog({ log: ctx.log, settings: ctx.settings, version: ctx.spec && ctx.spec.version, now: now,
+        about: () => { const g = (disp && disp.gpu && disp.gpu.info) || {}; return { node_version: process.version, language: I.language(), renderer: renderer(), renderer_video: !!g.video, renderer_touch: !!g.touch, renderer_controller: !!g.controller, screen_size: W + 'x' + H }; },
+        how: () => ({ screen: s.screen, visible: !ctx.ui.isVisible || !!ctx.ui.isVisible('MAIN'), moving: s.moving === true, renderer: renderer() }) });
+    const log = debugLog.log;
     const client = createClient({ socketPath: kit.socketPath || '/run/cmocan-tidal.sock', log: log, timeoutMs: 6000 });
     let s = M.initial(), info = null, toastUntil = 0, stopped = false, loopHandle = null;
     const disp = ctx.display;
@@ -185,11 +189,18 @@ function createApp(ctx, kit) {
         if (s.message && s.message !== before.message) toastUntil = now() + TOAST_MS;
         barWords();
         if (kf) kf.sync();
+        debugLog.screen(s);
+        if (s.message && s.message !== before.message) debugLog.event('message', { message: s.message });
         after();
         render();
     }
     // search: the text typed becomes the page's list once the typing rests (search.js)
-    const typing = createDebounce({ delayMs: kit.searchMs, submit: () => dispatch({ type: 'search-submit' }) });
+    const typing = createDebounce({ delayMs: kit.searchMs, submit: () => {
+        // the hidden setting's word (debuglog.js): not a search
+        if (!debugLog.word(s.search.query, s.service.prefs)) return dispatch({ type: 'search-submit' });
+        dispatch({ type: 'key', key: 'CLEAR' });
+        dispatch({ type: 'notice', text: I.t('Debug log is now in Settings'), done: true });
+    } });
     function after() {
         if (M.wantsLoginCode(s)) login();
         typing.update(s);
@@ -208,7 +219,7 @@ function createApp(ctx, kit) {
 
     /* ---------- requests ---------- */
     // what is no account's: answered whoever is logged in (seek.js waits for its answer before it sends the next)
-    const ANYONES = ['status', 'login-start', 'login-cancel', 'log', 'prefs', 'cover', 'lyrics', 'seek'];
+    const ANYONES = ['status', 'login-start', 'login-cancel', 'log', 'prefs', 'cover', 'lyrics', 'seek', 'debug'];
     /** a request; its answer never comes when the login it was asked for has ended meanwhile (model.js forgetAccount) */
     const ask = (cmd, params, ms) => {
         const who = s.account;
@@ -391,6 +402,7 @@ function createApp(ctx, kit) {
                 // "Keep songs" (contract 8) too
                 const hasK = s.service.prefs && s.service.prefs.keepSongs;
                 if (!keepSent && typeof hasK === 'boolean' && keepSetting() !== hasK) { keepSent = true; sendKeep(); }
+                debugLog.poll(s.service.prefs, ask);
                 checkFile();
             } else if (a.error === 'no-service') dispatch({ type: 'no-service' });
             audio.update(s.player);
@@ -404,6 +416,7 @@ function createApp(ctx, kit) {
     /* ---------- acts: from screens (targets), nav (controller, taps), bar buttons, the wheel ---------- */
     function act(a) {
         if (!a || typeof a !== 'object') return;
+        if (['key', 'cursor', 'queue-cursor', 'focus', 'search-zone'].indexOf(a.type) < 0) debugLog.event('act', { act: a.type, cmd: a.cmd, index: a.index, title: a.title, kind: a.kind });
         if (['play', 'radio', 'jump', 'control'].indexOf(a.type) >= 0) gathering++;    // a list still loading to be played gives way
         switch (a.type) {
             case 'play-list': playList(a); return;
@@ -475,6 +488,7 @@ function createApp(ctx, kit) {
         }
     }
     function input(ev) {
+        debugLog.input(ev);
         // over a video's picture a step of the controller or a tap brings the controls back for 4 s; with none on the
         // screen it does only that (it must not press what nobody saw)
         if (picShown && controls.input()) { render(); return; }
@@ -483,6 +497,7 @@ function createApp(ctx, kit) {
     }
     function playPause() { const cmd = NP.playPause(s.player); if (cmd) act({ type: 'control', cmd: cmd }); }
     function barPress(id) {
+        debugLog.event('button', { id: id });
         if (id === 'BTN_PLAY') playPause();
         else if (id === 'BTN_BACK') N.back(s).forEach(act);
         else if (id === 'BTN_LIBRARY') act({ type: 'open-library' });
@@ -581,7 +596,7 @@ function createApp(ctx, kit) {
     /** the "Keep songs" setting (contract 8): on only when ticked */
     function keepSetting() { return ctx.settings.get('keepSongs') === true; }
     function sendKeep() { if (s.service.prefs && typeof s.service.prefs.keepSongs === 'boolean') ask('prefs', { keepSongs: keepSetting() }); }
-    if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'videoHeight') sendVideoHeight(); else if (k === 'normalize') sendNormalize(); else if (k === 'keepSongs') sendKeep(); });
+    if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'videoHeight') sendVideoHeight(); else if (k === 'normalize') sendNormalize(); else if (k === 'keepSongs') sendKeep(); else debugLog.changed(k, s.service.prefs, ask); });
 
     // the playing track on the instrument cluster, where cluster-render is installed (it runs itself and ends with the app)
     require('./cluster').forApp(ctx, kit, { request: (cmd, p) => ask(cmd, p, SLOW_MS), player: () => s.player, speakers: () => audio.state(), stopped: () => stopped, where: () => progress.at(now()) });

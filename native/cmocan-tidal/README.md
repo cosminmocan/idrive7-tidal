@@ -55,6 +55,24 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   second time is written, once, encrypted, to `state/saved/`. At most 2 GB, and 1 GB of the storage always stays free
   (`df`, looked at at the start and before each song); too little: `saved songs: not enough storage available` in the log. Never on
   a memory filesystem. The one not played for longest goes first. All gone with `keepSongs` off, a logout, another account.
+- **The debug log** (contract 9; `prefs.debugLog`, off by default, and the app does not show its setting by
+  itself): `debuglog.js` keeps entries in `state/debug/` (5 MB at most, none written with less than 1 GB free) and sends them to the
+  project's Sentry (`debugdest.js`; given to the service only as systemd starts it, so no test, desktop run or emulator can send), at most
+  100 at a time, a minute apart, only online and never while the player waits for bytes. What is in it:
+  - every line of the service's log (and the app's own, not the kit's): the songs' ids, breaks, errors with their stacks, the car's audio connection;
+  - `start`, `played`, `silence`, `no sound`, `download`: the song (id, title, artist, album, length), why it plays, how long until sound,
+    codec, quality, gain, where its bytes came from, speed, breaks; `command`: what the app asked for (a search's words too), how it went, how long;
+  - `http`: host (at TIDAL's API the path), status, size, times to the name, the connection, TLS and the answer;
+  - `car` once, `sample` every minute while playing (every fifth else), `settings`: processor, kernel, system version, memory, limits,
+    storage, wear, temperature, load, and the processor and memory of our own processes (`debugcar.js`: files read only);
+  - `screen`, `act`, `input`, `button`, `message`, `app about`, `app sample`: what is on the screen and pressed, whether the car moves, the renderer;
+  - with each: the time, a random id made when it was turned on, the version.
+
+  Never in it (`debugclean.js`): the login, in any form, known by its live values (`session.json`, and what the requests carry) and by its look; the
+  account's id, name, mail; signed addresses (of any address only the host stays); IP and MAC addresses, network names, VIN, phone numbers, places,
+  the names of devices, and whose certificate a login page showed. The account's names come with TIDAL's token answer and are kept in `session.json`; while none is
+  known, what the app shows by name (a playlist's or a page's title, a message) is left out. A logout deletes what is kept.
+  Cleaned when written and again when sent; what cannot be cleaned is dropped. A field whose name is not on the list there is left out.
 - **Shuffle and repeat** (`mode {shuffle, repeat}`, contract 5, F2; `playback.js`): a play order over the queue. Shuffle
   on puts the item playing first and the rest in a random order after it (nothing restarts); off brings back the order
   the queue was made in, at the item playing; a `play` with shuffle on keeps the chosen item first. `prev` goes back

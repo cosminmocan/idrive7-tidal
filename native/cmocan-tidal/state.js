@@ -1,7 +1,7 @@
 'use strict';
 /**
  * state.js - the service's files in its state folder (docs/PROTOCOL.md section 3): prefs.json, queue.json (and the
- * folder itself, 0700). saved/ is saved.js's; session.json and covers/ are the TIDAL module's (lib/tidal.js); this module only removes
+ * folder itself, 0700). saved/ is saved.js's, debug/ debuglog.js's; session.json and covers/ are the TIDAL module's (lib/tidal.js); this module only removes
  * them at logout when that module left them.
  *
  *   const st = createState(dir);
@@ -24,10 +24,11 @@ const isInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === v
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const REPEATS = ['off', 'all', 'one'];
 const VALID = {
-    // shuffle and repeat (F2), normalize (F4, even volume), keepSongs (C1): each absent in a file from before them (off)
+    // shuffle and repeat (F2), normalize (F4, even volume), keepSongs (C1), debugLog (contract 9): each absent in a file from before them (off)
     prefs: (s) => QUALITIES.indexOf(s.quality) >= 0 && (s.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(s.videoHeight) >= 0) &&
         (s.shuffle === undefined || typeof s.shuffle === 'boolean') && (s.repeat === undefined || REPEATS.indexOf(s.repeat) >= 0) &&
-        (s.normalize === undefined || typeof s.normalize === 'boolean') && (s.keepSongs === undefined || typeof s.keepSongs === 'boolean'),
+        (s.normalize === undefined || typeof s.normalize === 'boolean') && (s.keepSongs === undefined || typeof s.keepSongs === 'boolean') &&
+        (s.debugLog === undefined || typeof s.debugLog === 'boolean'),
     // kinds (a queue with videos): 'track' or 'video' for each id
     queue: (s) => Array.isArray(s.tracks) && s.tracks.length <= 1000 && s.tracks.every((t) => isInt(t) && t > 0) &&
         isInt(s.index) && s.index >= -1 && s.index < s.tracks.length && (s.tracks.length > 0 || s.index === -1) &&

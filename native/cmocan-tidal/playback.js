@@ -15,7 +15,8 @@
  *                               onQueue({ tracks, index, position, kinds? }), log, now, retryWaits, outageMs,
  *                               streamTimeoutMs, segmentTries,
  *                               mode: { shuffle, repeat } (at start: prefs.json's), onMode({ shuffle, repeat }) (each change),
- *                               random() -> [0, 1) (Math.random; the tests give their own) });
+ *                               random() -> [0, 1) (Math.random; the tests give their own),
+ *                               debug(name, fields) (debuglog.js: how long until sound, each silence, each download) });
  *   pb.play(ids, index, kinds, { keep })  pb.pause()  pb.resume()  pb.next()  pb.prev()  pb.stop()
  *                           kinds: 'track' or 'video' for each id (none: every id is a track); keep (the radio, F6):
  *                           the item at index, when it is the one on, plays on in the new queue (-> true); with
@@ -103,6 +104,7 @@ function createPlayback(opts) {
     const outageMs = o.outageMs || OUTAGE_MS;
     const streamTimeoutMs = o.streamTimeoutMs || STREAM_TIMEOUT_MS;
     const segmentTries = o.segmentTries || SEGMENT_TRIES;
+    const debug = o.debug || (() => {});
     const tidal = o.tidal, netx = o.netx, saved = o.saved || null;
     const aheadTracks = o.aheadTracks === undefined ? AHEAD : o.aheadTracks;
     const maxTrack = o.maxTrack || MAX_TRACK, budget = o.aheadBudget || BUDGET, skipMs = o.localSkipMs || LOCAL_SKIP_MS;
@@ -134,8 +136,15 @@ function createPlayback(opts) {
     }
 
     /* ---------- one track ---------- */
+    /** the player had run dry in the middle of c: for how long, and how that ended */
+    function silence(c, end) { debug('silence', { song: [c.id, c.kind], ms: Math.round(now() - c.dry), end: end, at_s: Math.round(c.position) }); c.dry = null; }
     function endTrack(c) {
         if (!c) return;
+        if (!c.over) {
+            if (c.dry !== null) silence(c, 'left');
+            if (c.said) debug('played', { song: [c.id, c.kind], end: c.ended ? 'end' : c.error ? 'error' : 'left', at_s: Math.round(c.position), state: c.state, error: c.error || undefined });
+            if (!c.said && c.begun && !c.paused) debug('no sound', { song: [c.id, c.kind], why: c.why, ms: Math.round(now() - c.since), from: c.from, error: c.error || undefined });
+        }
         c.over = true;
         clearTimeout(c.timer);
         if (c.stream) { const s = c.stream; c.stream = null; destroy(s); }
@@ -164,7 +173,8 @@ function createPlayback(opts) {
             startMs: Math.min(Math.round(position * 1000), MAX_START_MS), baseMs: 0,
             duration: typeof f.duration === 'number' ? f.duration : (info && info.duration ? info.duration : null),
             quality: f.quality || null, url: null, codec: null, said: false, error: null, player: null, stream: null, timer: null, paused: !!f.paused, over: false, ended: false, playerError: null,
-            hls: null, video: null, decoder: null, begun: false };
+            hls: null, video: null, decoder: null, begun: false,
+            since: now(), dry: null, from: 'tidal' };   // (for the debug log: asked for at, silent since, where its bytes are from)
         cur = c;
         ended = false;
         idle = { state: 'idle', error: null };
@@ -234,7 +244,7 @@ function createPlayback(opts) {
     function onEvent(c, ev) {
         if (!live(c)) return;
         // a video's length is its playlist's (an MPEG-TS input does not say it)
-        if (ev.ev === 'open') { if (typeof ev.duration === 'number' && !c.hls) c.duration = ev.duration; if (typeof ev.codec === 'string') c.codec = ev.codec; }
+        if (ev.ev === 'open') { if (typeof ev.duration === 'number' && !c.hls) c.duration = ev.duration; if (typeof ev.codec === 'string') c.codec = ev.codec; c.rate = ev.rate; c.channels = ev.channels; }
         else if (ev.ev === 'video') {
             // the picture: there once the player says where it goes; an error: the sound plays alone
             const ok = ev.state === 'open' && typeof ev.file === 'string' && ev.file[0] === '/' && isSize(ev.width) && isSize(ev.height);
@@ -244,6 +254,7 @@ function createPlayback(opts) {
         } else if (ev.ev === 'tick') {
             if (typeof ev.pos === 'number' && ev.pos >= 0) c.position = ev.pos;
             if (ev.state === 'playing') c.quiet = null; else if (c.quiet === null) c.quiet = now();
+            if (ev.state === 'buffering' && c.said && !c.paused) { if (c.dry === null) c.dry = now(); } else if (c.dry !== null) silence(c, c.paused ? 'paused' : 'playing');
             if (c.paused) c.state = 'paused';
             // a player started by a seek says buffering while it throws away the sound before the position: still loading
             else if (ev.state === 'buffering' && c.startMs && !c.said) c.state = 'loading';
@@ -252,6 +263,7 @@ function createPlayback(opts) {
             if (ev.state === 'playing' && !c.said) {
                 c.said = true;
                 skipRun = 0;
+                debug('start', { song: [c.id, c.kind], why: c.why, ms: Math.round(now() - c.since), from: c.from, codec: c.codec, quality: c.quality, rate: c.rate, channels: c.channels, gain_db: c.gain ? c.gain.trackReplayGain : undefined, position: c.startMs / 1000, index: c.index, total: tracks.length, method: c.decoder });
                 const from = c.startMs ? ' from ' + secs(c.startMs / 1000) + ' s' : '';
                 if (c.kind === 'video') log('playing video ' + c.id + ' (' + (c.hls && c.hls.height ? c.hls.height + 'p' : '?p') + (c.decoder ? ', ' + c.decoder : '') + (c.video ? '' : ', no picture') + ')' + from);
                 else log('playing track ' + c.id + ' (' + c.quality + (c.codec ? ', ' + c.codec : '') + ')' + from);
@@ -288,8 +300,8 @@ function createPlayback(opts) {
     /** the track's data: held already (loaded ahead, or a seek), kept in the car (saved.js), else from TIDAL (f: an address known) */
     function obtain(c, f, quality) {
         const h = held.get(c.id);
-        if (h && !h.error && h.url !== null && h.whole()) { h.adopt(); return Promise.resolve(h); }
-        if (h && !h.error && h.complete && h.whole()) return Promise.resolve(h);
+        if (h && !h.error && h.url !== null && h.whole()) { h.adopt(); c.from = 'memory'; return Promise.resolve(h); }
+        if (h && !h.error && h.complete && h.whole()) { c.from = 'memory'; return Promise.resolve(h); }
         if (h) letGo(c.id);
         const net = () => {
             const d = hold(c.id, { quality: quality, url: f.url || null, gain: f.gain || null });
@@ -300,12 +312,13 @@ function createPlayback(opts) {
             if (!live(c)) throw codeError('tidal-error', 'not wanted any more');
             if (!d) return net();
             log('track ' + c.id + ': from the car');
+            c.from = 'car';
             held.set(c.id, d);
             return d;
         });
     }
     function hold(id, x) {
-        const d = createTrackData(Object.assign({ id: id, tidal: tidal, netx: netx, log: log, now: now, waits: waits, streamTimeoutMs: streamTimeoutMs, maxBytes: maxTrack }, x));
+        const d = createTrackData(Object.assign({ id: id, tidal: tidal, netx: netx, log: log, debug: debug, now: now, waits: waits, streamTimeoutMs: streamTimeoutMs, maxBytes: maxTrack }, x));
         held.set(id, d);
         d.on(() => { if ((d.complete || d.error) && held.get(id) === d) plan(); });
         return d;
@@ -662,7 +675,7 @@ function createPlayback(opts) {
         const c = cur;
         if (c && c.paused && c.state === 'paused') {
             c.paused = false;
-            c.quiet = now();
+            c.quiet = c.since = now();
             c.state = c.player ? 'playing' : 'loading';
             log('resume: ' + what(c));
             if (c.player) c.player.ctl('resume');
