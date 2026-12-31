@@ -12,10 +12,13 @@
  *
  *   node tools/release.js plan <dist catalog.json> <published catalog.json | none>   prints the plan as JSON
  *   node tools/release.js apply '<json plan>'                                        applies it to this checkout
+ *   node tools/release.js check <dir> <commit>  the packages GitHub built (its artifact, unpacked in dir) are that
+ *                                              commit's, whole, and at this checkout's versions; else it fails
  *   node tools/release.js versions                                                   prints the versions
  *   node tools/release.js stamp <yyyy-mm-dd>   CHANGELOG.md: its Unreleased entries go under this checkout's versions
  *   node tools/release.js notes                prints the release page: those versions' entries (refused without any)
  */
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -74,6 +77,23 @@ function unchanged(local, published) {
         return sorted;
     }).sort((x, y) => (x.id < y.id ? -1 : 1)));
     return norm(local) === norm(published);
+}
+
+/** dir holds what GitHub's `package` job made for this commit: the commit it names, and both packages as its catalog
+ *  says, at the versions v; throws saying what is wrong */
+function check(dir, commit, v) {
+    const made = fs.readFileSync(path.join(dir, 'commit'), 'utf8').trim();
+    if (!commit || made !== commit) throw new Error('the packages were built from ' + made + ', not from ' + commit);
+    const comps = JSON.parse(fs.readFileSync(path.join(dir, 'catalog.json'), 'utf8')).components;
+    const want = {};
+    want[TOOL] = v.tool; want[APP] = v.app;
+    if (comps.map((c) => c.id).sort().join() !== Object.keys(want).sort().join()) throw new Error('the catalog lists ' + comps.map((c) => c.id).join(', '));
+    comps.forEach((c) => {
+        if (c.version !== want[c.id]) throw new Error(c.id + ' ' + c.version + ' was built, but this checkout says ' + want[c.id]);
+        if (c.artifact.name !== c.id + '@' + c.version + '.tgz') throw new Error('the package of ' + c.id + ' is called ' + c.artifact.name);
+        const data = fs.readFileSync(path.join(dir, c.artifact.name));
+        if (crypto.createHash('sha256').update(data).digest('hex') !== c.artifact.sha256) throw new Error(c.artifact.name + ' is not the file its catalog names');
+    });
 }
 
 /* ---------- the files that hold the versions: each edit changes only the version text ---------- */
@@ -164,7 +184,7 @@ function notes(text, v) {
         + 'Store → Settings → Add source → `cosminmocan/idrive7-tidal` → Releases.\n';
 }
 
-module.exports = { stamp: stamp, notes: notes, unchanged: unchanged, plan: plan, apply: apply, versions: versions, compare: compare, nextPatch: nextPatch };
+module.exports = { check: check, stamp: stamp, notes: notes, unchanged: unchanged, plan: plan, apply: apply, versions: versions, compare: compare, nextPatch: nextPatch };
 
 if (require.main === module) {
     const argv = process.argv.slice(2);
@@ -185,6 +205,8 @@ if (require.main === module) {
             process.stdout.write(notes(fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'), versions(root)));
         } else if (argv[0] === 'unchanged' && argv.length === 3) {
             console.log(unchanged(readJson(argv[1]), argv[2] === 'none' ? null : readJson(argv[2])) ? 'yes' : 'no');
+        } else if (argv[0] === 'check' && argv.length === 3) {
+            check(argv[1], argv[2], versions(root));
         } else if (argv[0] === 'versions' && argv.length === 1) {
             console.log(JSON.stringify(versions(root)));
         } else {

@@ -13,6 +13,23 @@ const R = require('../tools/release');
 
 const cat = (comps) => ({ schema: 2, components: comps.map((c) => ({ id: c[0], kind: c[0] === 'cmocan-tidal' ? 'tool' : 'app', version: c[1], artifact: { name: c[0] + '@' + c[1] + '.tgz', size: 1, sha256: c[2], url: 'x' } })) });
 
+test('check: only the packages built from this commit, whole, at these versions', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-release-check-'));
+    const v = { tool: '0.1.1', app: '0.1.1' }, put = (f, s) => fs.writeFileSync(path.join(dir, f), s);
+    const sha = (s) => require('crypto').createHash('sha256').update(s).digest('hex');
+    put('commit', 'abc\n'); put('cmocan-tidal@0.1.1.tgz', 'tool'); put('cmocan_tidal@0.1.1.tgz', 'app');
+    const c = cat([['cmocan-tidal', '0.1.1', sha('tool')], ['cmocan_tidal', '0.1.1', sha('app')]]);
+    put('catalog.json', JSON.stringify(c));
+    R.check(dir, 'abc', v);
+    assert.throws(() => R.check(dir, 'abd', v), /built from abc, not from abd/);
+    assert.throws(() => R.check(dir, 'abc', { tool: '0.1.2', app: '0.1.1' }), /cmocan-tidal 0\.1\.1 was built, but this checkout says 0\.1\.2/);
+    put('cmocan_tidal@0.1.1.tgz', 'other');
+    assert.throws(() => R.check(dir, 'abc', v), /is not the file its catalog names/);
+    put('cmocan_tidal@0.1.1.tgz', 'app'); c.components.pop(); put('catalog.json', JSON.stringify(c));
+    assert.throws(() => R.check(dir, 'abc', v), /the catalog lists cmocan-tidal$/);
+    fs.readdirSync(dir).forEach((f) => fs.unlinkSync(path.join(dir, f))); fs.rmdirSync(dir);
+});
+
 test('nothing published yet: nothing is bumped (the first release keeps its versions)', () => {
     assert.deepStrictEqual(R.plan(cat([['cmocan-tidal', '0.1.0', 'aa'], ['cmocan_tidal', '0.1.0', 'bb']]), null), []);
 });

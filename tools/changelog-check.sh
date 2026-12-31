@@ -2,7 +2,7 @@
 # changelog-check.sh [<root>] - the first step of `make release`: no release without a changelog entry (the owner's
 # rule, 2026-12-29). Passes when CHANGELOG.md has an entry ("- ...") under "## Unreleased", or when its newest release
 # is the versions in this checkout (a release that was committed but not uploaded is run again).
-# Plain sh, so it answers before the long test gate. Tested by tools/test-release-gate.sh.
+# Plain sh, so it answers before the wait for GitHub's run. Tested by tools/test-release.sh.
 ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 F=$ROOT/CHANGELOG.md
 [ -f "$F" ] || { echo "changelog: no CHANGELOG.md" >&2; exit 1; }

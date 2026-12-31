@@ -1,7 +1,7 @@
 # The tests on the Mac's own CPU (task T1)
 
 The Mac is Apple silicon (arm64); the car is x86-64. Since T1 every test target runs natively on the computer it is
-started on, and as x86-64 when asked, and `make release` runs the tests as x86-64 once before it publishes.
+started on, and as x86-64 when asked. GitHub runs them as x86-64 on every push, and `make release` publishes only what passed there.
 
 | | default (the Mac: arm64, native) | `ARCH=amd64 make <target>` (x86-64, emulated on the Mac) |
 |---|---|---|
@@ -41,15 +41,16 @@ It exists only on x86-64, and only in the car. The arm64 build still looks for `
 in software; `MGU_VIDEO_DECODER=auto` works (the tests for auto without the SDK and with fake SDK libraries pass on
 arm64 too).
 
-## The release gate
+## The x86-64 run
 
-`make release` (`tools/release.sh`), right after its git checks and before anything is asked of GitHub, built,
-committed or published, runs `tools/release-gate.sh`: `ARCH=amd64 make lint`, `make test`, `make test-player`,
-`make test-video-player`, `make e2e`, stopping at the first failure, and refuses ("release: refused") if one fails.
-`make test-release-gate` checks it with stubs in a scratch repository (a failure of each of the five refuses; gh is
-never called; nothing is built, committed or pushed).
+GitHub's runners are x86-64, so `.github/workflows/test.yml` runs `make lint`, `make test`, `make test-player`,
+`make test-video-player`, `make e2e` and `make dist` as the car's CPU does, on every push. `make release` publishes the
+packages of that run and refuses unless all of it passed for exactly the released commit (docs/INSTALL.md, "Publish").
+Until 2026-12-31 the release ran these tests and built the packages on the owner's computer, under emulation.
 
 ## Times
+
+The player tests now run several files at once (`JOBS`, one per CPU); these times are from before that.
 
 One run each, on the owner's Mac (Apple silicon, OrbStack, 10 CPUs), 2026-11-28, binaries and images already built,
 nothing else running.
@@ -60,7 +61,7 @@ nothing else running.
 | `make test-player` | 9 min 37 s (577 s) | 10 min 17 s (617 s) | the player plays in real time: little to gain |
 | `make test-video-player` | 2 min 30 s (150 s) | 2 min 50 s (170 s) | real time as well; the software H.264 decode is fast either way |
 | `make e2e` | 4 min 37 s (277 s) | 4 min 50 s (290 s) | real time (the scenarios play) |
-| all four | 22 min 13 s (1333 s) | 27 min 46 s (1666 s) | the release gate costs the amd64 column once per release |
+| all four | 22 min 13 s (1333 s) | 27 min 46 s (1666 s) | |
 
 Also green on both: `make test-render` (arm64 6 s with the image and renderer already built; amd64 71 s, the first
 run, building its image and renderer under emulation; a frame 60 ms native, 180 ms emulated) and a short
