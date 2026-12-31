@@ -6,6 +6,12 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+## App 0.1.8, service 0.1.8 (2026-12-31)
+
+### What's new
+
+- The app and its service now have the same version number. Nothing else changes from the release before.
+
 ## App 0.1.6, service 0.1.7 (2026-12-30)
 
 ### What's new

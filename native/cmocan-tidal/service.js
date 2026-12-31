@@ -44,7 +44,7 @@ const gain = require('./gain');
 const { createSaved } = require('./saved');
 const storage = require('./storage_probe');
 
-const VERSION = '0.1.7';
+const VERSION = '0.1.8';
 const MAX_LINE = 64 * 1024;
 const LEASE = '/run/mgu-uplink/lease.json';
 const STATE_DIR = '/var/opt/cmocan-tidal/state';
