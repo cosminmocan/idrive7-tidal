@@ -215,7 +215,7 @@ function createLibrary(ctx, api, o) {
 
     const FAVORITES = { tracks: track, albums: album, artists: artist, videos: video };
     function favorites(kind, offset, limit, order) {
-        if (!FAVORITES.hasOwnProperty(kind)) return bad('kind must be tracks, albums, artists or videos');
+        if (!Object.prototype.hasOwnProperty.call(FAVORITES, kind)) return bad('kind must be tracks, albums, artists or videos');
         const by = order === undefined ? 'DATE' : order;
         if (ORDERS[kind].indexOf(by) < 0) return bad('order must be one of ' + ORDERS[kind].join(', '));
         const pg = paging(offset, limit);
@@ -288,7 +288,7 @@ function createLibrary(ctx, api, o) {
         return needLogin() || api.get('pages/mix', { mixId: mixId, deviceType: 'BROWSER' }).then((json) => {
             // a mix's list: TRACK_LIST (tracks, and videos by their type), VIDEO_LIST (a video mix), MIXED_TYPES_LIST
             const LISTS = { TRACK_LIST: null, VIDEO_LIST: 'video', MIXED_TYPES_LIST: null };
-            const list = modules(json).filter((m) => LISTS.hasOwnProperty(m.type) && isObj(m.pagedList))[0];
+            const list = modules(json).filter((m) => Object.prototype.hasOwnProperty.call(LISTS, m.type) && isObj(m.pagedList))[0];
             // tidalapi: a page without its track list means the mix is not there
             if (!list) throw E.tidalError('not-found', 'no such mix: ' + mixId);
             const hint = LISTS[list.type];
@@ -346,7 +346,7 @@ function createLibrary(ctx, api, o) {
     /** albums like an album, artists like an artist (album.py similar, artist.py get_similar); TIDAL's 404: it has none, an empty list */
     const SIMILAR = { album: album, artist: artist };
     function similar(kind, id, offset, limit) {
-        if (!SIMILAR.hasOwnProperty(kind)) return bad('kind must be album or artist');
+        if (!Object.prototype.hasOwnProperty.call(SIMILAR, kind)) return bad('kind must be album or artist');
         if (!posInt(id)) return bad('bad id');
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
@@ -361,7 +361,7 @@ function createLibrary(ctx, api, o) {
     function search(query, offset, limit, kind) {
         if (typeof query !== 'string' || !query.trim() || query.length > 200) return bad('query must be 1 to 200 characters');
         const k = kind === undefined ? 'tracks' : kind;
-        if (typeof k !== 'string' || !SEARCH.hasOwnProperty(k)) return bad('kind must be tracks, albums, artists, playlists or videos');
+        if (typeof k !== 'string' || !Object.prototype.hasOwnProperty.call(SEARCH, k)) return bad('kind must be tracks, albums, artists, playlists or videos');
         const pg = paging(offset, limit);
         if (!pg) return bad('offset or limit out of range');
         return needLogin() || paged('search', { query: query, types: k.toUpperCase() }, pg,

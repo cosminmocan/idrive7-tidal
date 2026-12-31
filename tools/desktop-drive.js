@@ -239,8 +239,8 @@ async function main(argv) {
     }
     let o;
     if (attach) {
-        let run = null;
-        try { run = JSON.parse(fs.readFileSync(desktop.RUNNING, 'utf8')); process.kill(run.pid, 0); } catch (e) { throw new Error('--attach: no `make desktop` is running'); }
+        let run;
+        try { run = JSON.parse(fs.readFileSync(desktop.RUNNING, 'utf8')); process.kill(run.pid, 0); } catch (e) { throw new Error('--attach: no `make desktop` is running', { cause: e }); }
         o = { url: run.url, sock: run.sock };
     } else {
         const c = desktop.parseArgs(opts);

@@ -35,7 +35,7 @@ const NAMES = '(?:access|refresh|id|bearer|auth|api|csrf|session)?[_-]?(?:token|
 const NAMED = new RegExp('(' + NAMES + ')(["\'\\\\]*\\s*[=:]\\s*["\'\\\\]*)(?!\\[removed\\])[^\\s"\',;&}\\\\]+', 'gi');
 const FORMS = [
     // an address: its scheme and host (the rest may be signed, or a login's); also one without its scheme
-    [/\b([a-z][a-z0-9+.-]{1,15}):\\?\/\\?\/(?:[^\s\/@"'\\]*@)?([^\s\/?#"'\\:]+)[^\s"'<>)]*/gi, '$1://$2'],
+    [/\b([a-z][a-z0-9+.-]{1,15}):\\?\/\\?\/(?:[^\s/@"'\\]*@)?([^\s/?#"'\\:]+)[^\s"'<>)]*/gi, '$1://$2'],
     [/\b((?:[a-z0-9-]+\.)+(?:com|net|org|io|de|ro|eu|app|link))\\?\/[^\s"'<>)]*/gi, '$1'],
     [/\beyJ[\w-]{5,}[\w.=-]*/g, GONE],
     [NAMED, '$1$2' + GONE],
@@ -47,8 +47,8 @@ const FORMS = [
     [/\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?/gi, GONE],
     // a VIN: 17 of its letters and digits, both in it
     [/\b(?=[A-HJ-NPR-Z]*\d)(?=\d*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b/gi, GONE],
-    [/(?:\+|\b00)\d[\d ()\/.-]{7,}\d/g, GONE],
-    [/-?\b\d{1,3}\.\d{4,}\s*[,;\/ ]\s*-?\d{1,3}\.\d{4,}/g, GONE],
+    [/(?:\+|\b00)\d[\d ()/.-]{7,}\d/g, GONE],
+    [/-?\b\d{1,3}\.\d{4,}\s*[,;/ ]\s*-?\d{1,3}\.\d{4,}/g, GONE],
     // a long key: capitals, small letters and digits in one run (not the sound device's name), or any run no title or id of TIDAL's has
     [/\b(?!CarLifeMedia_CF_48_STEREO\b)(?=[\w+=-]*[a-z])(?=[\w+=-]*[A-Z])(?=[\w+=-]*\d)[\w+=-]{24,}/g, GONE],
     [/[\w+=-]{41,}/g, GONE],
@@ -102,13 +102,13 @@ function createCleaner(o) {
         if (typeof j === 'number' ? j > 999 : typeof j === 'string') { put(j); if (typeof j === 'string' && j.indexOf('@') > 0) put(j.split('@')[0]); }
     }
     function read(f, parse) {
-        let key = '';
+        let key;
         try { const st = fs.statSync(f); key = st.ino + ':' + st.size + ':' + st.mtime.getTime(); } catch (e) { key = ''; }
         if (files[f] === key) return;
         files[f] = key;
         if (!key) return;
         const b = fs.readFileSync(f);
-        if (parse) { let j = null; try { j = JSON.parse(b.toString('utf8')); } catch (e) { files[f] = ''; return; } values(j, (v) => add(always, v)); } else ['latin1', 'hex', 'base64'].forEach((c) => add(always, b.toString(c)));
+        if (parse) { let j; try { j = JSON.parse(b.toString('utf8')); } catch (e) { files[f] = ''; return; } values(j, (v) => add(always, v)); } else ['latin1', 'hex', 'base64'].forEach((c) => add(always, b.toString(c)));
     }
     function fresh() {
         if (o.sessionFile) read(o.sessionFile, true);
@@ -132,6 +132,7 @@ function createCleaner(o) {
         fresh();
         let s = String(v);
         find(s).sort((a, b) => b[0] - a[0]).forEach((r) => { s = s.slice(0, r[0]) + GONE + s.slice(r[1]); });
+        // eslint-disable-next-line no-control-regex -- control characters are what it takes out
         s = scrub(s.replace(/[\x00-\x1f\x7f]+/g, ' '));
         FORMS.forEach((f) => { s = s.replace(f[0], f[1]); });
         s = s.trim().slice(0, max || 300);

@@ -18,7 +18,16 @@ most of them for the kit's own apps.
 The package also gets "mguHmi" from app.json (build.py does not write it). The archive is deterministic: sorted
 names, owner 0:0, one mtime, a gzip header without a time.
 """
-import calendar, gzip, io, json, os, re, shutil, sys, tarfile, tempfile
+import calendar
+import gzip
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import tarfile
+import tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'kit', 'tools'))

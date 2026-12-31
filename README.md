@@ -52,6 +52,7 @@ Everything else needs Docker only. Tests run on the computer's own CPU (x86-64, 
 x86-64. Every push runs the tests on GitHub (`.github/workflows/test.yml`).
 
 ```sh
+make lint          # ESLint, ShellCheck, Ruff; also: nothing the car's Node 8.9.4 lacks
 make test          # unit tests, Node 8.9.4 and current Node
 make e2e           # the real service, players and app against a fake TIDAL
 make release       # all tests as x86-64, then build and publish to the Store's catalog

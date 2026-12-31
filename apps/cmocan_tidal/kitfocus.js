@@ -53,7 +53,7 @@ function hookDisplay(disp, o) {
     function own() { try { return typeof disp.own === 'function' && !!disp.own(); } catch (e) { return false; } }
     function sync() {
         if (disp.sheet || !own()) return;
-        let p = null;
+        let p;
         try { p = o.place(); } catch (e) { p = null; }
         const k = p ? p.k : null, bar = p && p.bar ? p.bar : null;
         if (disp.focusKey === k && (disp.focused || null) === bar) return;

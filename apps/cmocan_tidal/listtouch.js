@@ -49,9 +49,9 @@ function createListTouch(o) {
     let holdTimer = null;
     function noHold() { if (holdTimer) { never(holdTimer); holdTimer = null; } }
 
-    function geo() { let g = null; try { g = o.where(); } catch (e) { g = null; } return g && isNum(g.rowH) && g.rowH > 0 && isNum(g.count) ? g : null; }
-    function cur() { let c = null; try { c = o.cursor(); } catch (e) { c = null; } return c && typeof c === 'object' ? c : { sel: 0, top: 0 }; }
-    function skipFn() { let f = null; try { f = o.skip && o.skip(); } catch (e) { f = null; } return typeof f === 'function' ? f : () => false; }
+    function geo() { let g; try { g = o.where(); } catch (e) { g = null; } return g && isNum(g.rowH) && g.rowH > 0 && isNum(g.count) ? g : null; }
+    function cur() { let c; try { c = o.cursor(); } catch (e) { c = null; } return c && typeof c === 'object' ? c : { sel: 0, top: 0 }; }
+    function skipFn() { let f; try { f = o.skip && o.skip(); } catch (e) { f = null; } return typeof f === 'function' ? f : () => false; }
     function draw() { if (o.changed) { try { o.changed(); } catch (e) { /* the app's own */ } } }
     const maxPos = (g) => Math.max(0, g.count - g.vis) * g.rowH;
     const shiftOf = (g, p) => p - Math.floor(p / g.rowH + 1e-6) * g.rowH;
@@ -145,7 +145,7 @@ function createListTouch(o) {
                 holdTimer = later(() => {
                     holdTimer = null;
                     if (finger !== f || f.moved) return;
-                    let taken = false;
+                    let taken;
                     try { taken = !!o.hold(f.x, f.y); } catch (e) { taken = false; }
                     if (taken) f.held = true;
                 }, HOLD_MS);

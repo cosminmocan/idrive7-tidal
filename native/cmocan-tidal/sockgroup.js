@@ -22,7 +22,7 @@ const OAP_DIR = '/var/opt/public/oap';
 /** the gid of app `name`'s folder, or null while it is not installed */
 function appGid(name, oapDir) {
     const dir = oapDir || process.env.CMOCAN_OAP_DIR || OAP_DIR;
-    let dirs = [];
+    let dirs;
     try { dirs = fs.readdirSync(dir).filter((d) => /^oap_\d+$/.test(d)); } catch (e) { return null; }
     for (let i = 0; i < dirs.length; i++) {
         try {

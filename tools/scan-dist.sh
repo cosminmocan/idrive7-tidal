@@ -15,7 +15,7 @@ for f in "$DIR"/*; do
     n=$((n + 1))
     b=$(basename "$f")
     case "$b" in
-        *.tgz|*.tar.gz) mkdir -p "$W/files/$b" && tar -xzf "$f" -C "$W/files/$b" || { echo "scan-dist: cannot unpack $b" >&2; exit 1; } ;;
+        *.tgz|*.tar.gz) { mkdir -p "$W/files/$b" && tar -xzf "$f" -C "$W/files/$b"; } || { echo "scan-dist: cannot unpack $b" >&2; exit 1; } ;;
         *) cp "$f" "$W/files/" ;;
     esac
 done

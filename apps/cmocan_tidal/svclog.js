@@ -42,6 +42,7 @@ function createSvcLog(o) {
         const out = [];
         lines.forEach((l) => {
             if (typeof l !== 'string') return;
+            // eslint-disable-next-line no-control-regex -- control characters are what it takes out
             const s = l.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, LINE_MAX);
             if (s) out.push(s);
         });
@@ -110,7 +111,7 @@ function createSvcLog(o) {
             return !!row && row.label === QR_ROW;
         };
         sh.choose = function () {
-            let qr = false;
+            let qr;
             try { qr = onQrRow(); } catch (e) { qr = false; }
             if (!qr) return choose0.apply(sh, arguments);
             const at = sh.focus;

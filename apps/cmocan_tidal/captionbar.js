@@ -42,7 +42,7 @@ const MENUS = {
 const orderOn = (s) => SO.orderOf(M.top(s));
 const PRESS = {
     sort: (s) => { const items = SO.ORDERS[M.top(s).source.params.kind]; return [{ type: 'caption-menu', btn: 'sort', items: items.slice(), sel: items.indexOf(orderOn(s)) }]; },
-    more: (s) => [{ type: 'caption-menu', btn: 'more', items: M.CAPTION_MENUS.more.slice() }],
+    more: () => [{ type: 'caption-menu', btn: 'more', items: M.CAPTION_MENUS.more.slice() }],
     shuffle: L.shuffleActs,
     folders: () => [L.FOLDERS],
 };

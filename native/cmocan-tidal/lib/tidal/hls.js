@@ -19,7 +19,7 @@ const E = require('./errors');
 
 function lines(text) {
     if (typeof text !== 'string') throw E.tidalError('tidal-error', 'the playlist is not text');
-    const l = text.replace(/^﻿/, '').split(/\r?\n/).map((s) => s.trim()).filter((s) => s.length);
+    const l = text.replace(/^\uFEFF/, '').split(/\r?\n/).map((s) => s.trim()).filter((s) => s.length);
     if (l[0] !== '#EXTM3U') throw E.tidalError('tidal-error', 'not an HLS playlist');
     return l;
 }

@@ -15,7 +15,6 @@
  * more than one player is alive; the service's memory passes 100 MiB or grows by more than 5 MiB between the third
  * and the last quarter of the run; open files grow; a process is left at the end.
  */
-const assert = require('assert');
 const cp = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -31,7 +30,6 @@ const OUT = process.env.SOAK_OUT || '/out';
 const PLAYER = process.env.E2E_PLAYER;
 const FIXTURES = process.env.E2E_FIXTURES;
 const RATE = 48000, FRAME = 4;
-const MIB = 1024 * 1024;
 
 const A = 17927864, B = 17927865, C = 17927866, D = 77777702, E = 77777703;
 const TONES = {};

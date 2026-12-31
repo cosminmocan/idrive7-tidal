@@ -127,4 +127,5 @@ for n in current node8; do
 done
 
 echo "== $OUT"
+# shellcheck disable=SC2012  # our own file names
 ls -l "$OUT" | sed 1d | awk '{ printf "  %10d  %s\n", $5, $9 }'

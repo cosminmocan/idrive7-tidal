@@ -47,6 +47,7 @@ sh tools/scan-dist.sh "$WORK/scan" || { echo "publish: the release's catalog.jso
 gh release upload catalog -R "$REPO" --clobber "$WORK/catalog.json"
 gh release edit catalog -R "$REPO" --notes-file "$WORK/notes.md" >/dev/null
 
+# shellcheck disable=SC2012  # our own file names
 keep=$(cd "$OUT" && ls ./*.tgz ./*.png | sed 's#^\./##'; echo catalog.json)
 gh release view catalog -R "$REPO" --json assets --jq '.assets[].name' | while read -r a; do
     echo "$keep" | grep -qxF "$a" || { echo "removing the old asset $a"; gh release delete-asset catalog "$a" -R "$REPO" --yes; }

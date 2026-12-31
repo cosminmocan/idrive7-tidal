@@ -63,8 +63,8 @@ const BROWSERIFIED = /^\s*(?:\/\*[\s\S]*?\*\/\s*)?(?:\(function\(\)\{function r\
 // ---- what no shipped file may hold: a token, a login, an account, the car's addresses
 const SECRET_PATTERNS = [
     ['a JSON web token', /eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}/],
-    ['an access or refresh token with a value', /["']?(access_token|refresh_token|accessToken|refreshToken|id_token|deviceCode|device_code)["']?\s*[:=]\s*["'][A-Za-z0-9._~+\/=-]{16,}["']/],
-    ['a bearer token', /Bearer\s+[A-Za-z0-9._~+\/=-]{20,}/],
+    ['an access or refresh token with a value', /["']?(access_token|refresh_token|accessToken|refreshToken|id_token|deviceCode|device_code)["']?\s*[:=]\s*["'][A-Za-z0-9._~+/=-]{16,}["']/],
+    ['a bearer token', /Bearer\s+[A-Za-z0-9._~+/=-]{20,}/],
     ['a GitHub token', /\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b/],
     ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
     ['an e-mail address (an account name)', /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.(com|net|org|de|ro|io|me|eu|co\.uk|uk|fr|it|es|nl|at|ch)\b/i],

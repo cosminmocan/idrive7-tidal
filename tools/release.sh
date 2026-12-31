@@ -5,7 +5,7 @@
 #
 #   1. refuses unless on main, with a clean tree, level with origin/main: what is published is what is committed;
 #   1a. refuses without a changelog entry (tools/changelog-check.sh): every release says what is new and what is fixed;
-#   1b. the release gate (tools/release-gate.sh, task T1): make test, test-player, test-video-player and e2e as
+#   1b. the release gate (tools/release-gate.sh, task T1): make lint, test, test-player, test-video-player and e2e as
 #      x86-64, the car's CPU; refuses if any fails, before anything is asked of GitHub, built or published;
 #   2. make dist, and the published catalog.json (none before the first release);
 #   3. tools/release.js plan: when a component's new package differs from the published one at the same version, the

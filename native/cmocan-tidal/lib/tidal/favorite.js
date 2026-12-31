@@ -103,7 +103,7 @@ function createFavorite(ctx, api, playlists, folders) {
 
     function setFavorite(kind, id, on) {
         const k = KINDS[kind];
-        if (!KINDS.hasOwnProperty(kind)) return bad(BAD_KIND);
+        if (!Object.prototype.hasOwnProperty.call(KINDS, kind)) return bad(BAD_KIND);
         if (!validId(kind, id)) return bad('bad id');
         if (typeof on !== 'boolean') return bad('on must be true or false');
         const no = needLogin();
@@ -190,7 +190,7 @@ function createFavorite(ctx, api, playlists, folders) {
     }
 
     function isFavorite(kind, id, background) {
-        if (!KINDS.hasOwnProperty(kind)) return bad(BAD_KIND);
+        if (!Object.prototype.hasOwnProperty.call(KINDS, kind)) return bad(BAD_KIND);
         if (!validId(kind, id)) return bad('bad id');
         const no = needLogin();
         if (no) return no;
