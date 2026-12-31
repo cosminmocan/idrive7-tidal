@@ -123,6 +123,55 @@ test('on in the app and off in the service (its state was lost): sent once', asy
     try { await waitFor(() => t.sent().length); await sleep(200); assert.deepStrictEqual(t.sent(), [true]); } finally { await t.end(); }
 });
 
+test('the setting and the service differ: sent again until they agree, both ways, not with every status', async () => {
+    const v = { debugShown: true, debugLog: false }, asked = [];
+    let clock = 1000;
+    const d = D.createDebugLog({ log: { info() {}, warn() {}, error() {}, debug() {} }, settings: { get: (k) => v[k], set(k, x) { v[k] = x; } }, now: () => clock });
+    const lost = (cmd, p) => { if (cmd === 'prefs') asked.push(p.debugLog); return Promise.resolve({ ok: false, error: 'no-service' }); };
+    const minute = (service) => { for (let i = 0; i < 120; i++) { clock += 500; d.poll({ debugLog: service }, lost); } };
+    for (const way of [false, true]) {
+        v.debugLog = way; asked.length = 0;
+        d.changed('debugLog', { debugLog: !way }, lost);
+        assert.deepStrictEqual(asked, [way]);
+        d.poll({ debugLog: !way }, lost);
+        assert.strictEqual(asked.length, 1, 'not at once again');
+        minute(!way);
+        assert.ok(asked.length >= 6 && asked.length <= 31 && asked.every((x) => x === way), JSON.stringify(asked));
+        asked.length = 0;
+        minute(way);
+        assert.deepStrictEqual(asked, [], 'they agree');
+    }
+});
+
+test('ticked off just as the service restarts: the service hears it', async () => {
+    const t = await start({ debugLog: false }, { debugShown: true, debugLog: true });
+    try {
+        await waitFor(() => t.app.state().service.prefs.debugLog === true);
+        t.svc.conns.slice().forEach((c) => c.destroy());
+        t.ctx.settings.set('debugLog', false);
+        await waitFor(() => t.app.state().service.prefs.debugLog === false, 'off in the service');
+        assert.strictEqual(t.sent().slice(-1)[0], false);
+    } finally { await t.end(); }
+});
+
+test('off: no line, act or screen is kept for later; on: of what the audio manager answers only the numbers and states', () => {
+    const v = { debugShown: true, debugLog: false }, asked = [], out = [];
+    const d = D.createDebugLog({ log: { info(m) { out.push(m); }, warn(m) { out.push(m); }, error(m) { out.push(m); }, debug() {} }, settings: { get: (k) => v[k], set(k, x) { v[k] = x; } }, now: () => 1000 });
+    ['info', 'warn', 'error'].forEach((k) => d.log[k]('while off ' + k));
+    d.event('act', { act: 'while off' }); d.screen({ screen: 'while off' }); d.input({ tilt: 'W' });
+    v.debugLog = true;
+    d.log.info('while on');
+    const lists = ['car volume: not in the list of sinks: {"listMainSinks":[{"sinkID":1024,"name":"iPhone von Ana","volume":7,"muteState":"MS_UNMUTED","sinkClassID":3},{"sinkID":7,"name":"Ana\'s Bud...', 'car audio: connect {"amError":"E_OK","mainConnectionID":7,"displayName":"Ana iPhone"}',
+        'car audio: 287 is in use (5) and claimed by no app (the car brought it back): ending it [{"mainConnectionID":5,"sourceID":287,"sourceName":"Ana"}]'];
+    lists.forEach((l) => d.log.info(l));
+    d.poll({ debugLog: true }, (cmd, p) => { asked.push([cmd, p]); });
+    const lines = asked.filter((a) => a[0] === 'debug')[0][1].lines, text = lines.map((l) => l.text);
+    assert.ok(JSON.stringify(lines).indexOf('while off') < 0 && lines.every((l) => l.text !== 'input'), JSON.stringify(lines));
+    assert.deepStrictEqual(text.filter((x) => !/^app /.test(x)), ['while on', 'car volume: not in the list of sinks: sinkID=1024 volume=7 muteState=MS_UNMUTED sinkID=7', 'car audio: connect amError=E_OK mainConnectionID=7',
+        'car audio: 287 is in use (5) and claimed by no app (the car brought it back): ending it mainConnectionID=5 sourceID=287']);
+    assert.deepStrictEqual(out.slice(-3), lists, 'the app\'s own log has them as before');
+});
+
 test('the lines kept: the last 60, cut, none of the service\'s own; what one request cannot take goes with the next', () => {
     const v = { debugShown: true, debugLog: true }, out = [], asked = [];
     let clock = 1000;

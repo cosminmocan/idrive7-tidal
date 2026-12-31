@@ -93,6 +93,18 @@ test('authorized: the session is saved (contract shape, 0600) with the user and 
         return env.tidal.loginPoll();
     }).then((r) => { assert.strictEqual(r.state, 'authorized'); assert.strictEqual(tokenPolls(env).length, 1); })));
 
+test('the names TIDAL gives with the token are kept with the session, for the debug log to leave out; none given: no field', () => withEnv({}, (env) => {
+    const login = () => env.tidal.loginStart().then(() => { env.fake.approve(); env.clock.t += 2000; return env.tidal.loginPoll(); });
+    env.fake.user = { firstName: 'Ștefănia', lastName: null, fullName: '', username: 'x@example.org', nickname: 'Stef', facebookUid: 0, newsletter: false };
+    return login().then(() => {
+        const s = JSON.parse(fs.readFileSync(env.sessionFile, 'utf8'));
+        assert.deepStrictEqual(P.validateState('session', s), []);
+        assert.deepStrictEqual(s.names, { firstName: 'Ștefănia', username: 'x@example.org', nickname: 'Stef' });
+        assert.strictEqual(fs.statSync(env.sessionFile).mode & 511, 384, 'mode 0600');
+        return env.tidal.logout();
+    }).then(() => { env.fake.user = null; return login(); }).then(() => assert.strictEqual(JSON.parse(fs.readFileSync(env.sessionFile, 'utf8')).names, undefined));
+}));
+
 test('expired: TIDAL says the code expired', () => withEnv({}, (env) =>
     env.tidal.loginStart().then(() => { env.fake.expireLogin(); env.clock.t += 2000; return env.tidal.loginPoll(); })
         .then((r) => { assert.deepStrictEqual(r, { state: 'expired' }); assert.strictEqual(env.tidal.loggedIn(), false); })));

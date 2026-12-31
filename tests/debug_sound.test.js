@@ -117,6 +117,14 @@ test('the connection to the speakers: made, ended, lost, with its number and age
     assert.strictEqual(got.length, m); r.next('wake');
     await w.call('p', 'getListMainConnections', {});
     assert.deepStrictEqual([got.length - m, got[got.length - 1].why, m > n], [1, 'wake', true]);
+    // of a connection only its numbers and its state: a field more may be a phone's name
+    const odd = manager(), wo = createRouteLog({ event: (k, f) => got.push(Object.assign({ n: k }, JSON.parse(JSON.stringify(f)))), now: () => 1000 }), at = got.length;
+    odd.list = [{ mainConnectionID: 5, sourceID: 12, sourceName: 'iPhone von Ana', sinkID: 'Ana', delay: 0, connectionState: 'Ana iPhone', owner: 'Ana', extra: 7 }];
+    const so = odd.signals.call;
+    odd.signals.call = (p, method, args) => (method === 'connect' ? Promise.resolve({ amError: 'E_NOT_POSSIBLE for Ana iPhone' }) : so(p, method, args));
+    await wo.wrap(odd.signals).call('p', 'getListMainConnections', {});
+    await wo.wrap(odd.signals).call('p', 'connect', { sourceID: 287 });
+    assert.deepStrictEqual([got.length - at, got[at].connections, got[at + 1].error], [2, 'mainConnectionID=5 sourceID=12 delay=0', 'no answer']);
     const c = createCleaner({});
     got.forEach((g) => { const f = Object.assign({}, g); delete f.n; const out = c.fields(f); Object.keys(f).forEach((k) => assert.ok(FIELDS.indexOf(k) >= 0 && (f[k] === '' || (out[k] !== undefined && (typeof f[k] !== 'string' || out[k] === f[k]))), k + ': ' + f[k] + ' > ' + out[k])); });
 });

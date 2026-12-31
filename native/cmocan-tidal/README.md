@@ -74,7 +74,9 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   - with each: the time, a random id made when it was turned on, the version.
 
   Never in it (`debugclean.js`): the login, in any form, known by its live values (`session.json`, and what the requests carry) and by its look; the
-  account's id, name, mail; signed addresses (of any address only the host stays); IP and MAC addresses, network names, VIN, phone numbers, places.
+  account's id, name, mail; signed addresses (of any address only the host stays); IP and MAC addresses, network names, VIN, phone numbers, places,
+  the names of devices, and whose certificate a login page showed. The account's names come with TIDAL's token answer and are kept in `session.json`; while none is
+  known, what the app shows by name (a playlist's or a page's title, a message) is left out. A logout deletes what is kept.
   Cleaned when written and again when sent; what cannot be cleaned is dropped. A field whose name is not on the list there is left out.
 - **Shuffle and repeat** (`mode {shuffle, repeat}`, contract 5, F2; `playback.js`): a play order over the queue. Shuffle
   on puts the item playing first and the rest in a random order after it (nothing restarts); off brings back the order

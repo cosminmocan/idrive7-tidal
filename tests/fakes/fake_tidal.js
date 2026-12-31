@@ -123,6 +123,7 @@ function createFakeTidal(o) {
         lyrics: {}, radio: {}, playbackInfo: {}, removed: [],
         data: JSON.parse(fs.readFileSync(LIBRARY, 'utf8')),
         pageMax: opts.pageMax || 100, tokenLifetime: opts.tokenLifetime || 604800,
+        user: null,   // more of the token answers' user (names)
         rotateRefreshTokens: !!opts.rotateRefreshTokens,
         counts: { refresh: 0, deviceToken: 0, sessions: 0 },
         login: null, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET,
@@ -196,7 +197,7 @@ function createFakeTidal(o) {
             l.state = 'used';
             const t = newTokens();
             return send(res, 200, {
-                scope: SCOPE, user: { userId: fake.data.userId, countryCode: fake.data.countryCode },
+                scope: SCOPE, user: Object.assign({ userId: fake.data.userId, countryCode: fake.data.countryCode }, fake.user),
                 clientName: 'fake', token_type: 'Bearer', access_token: t.accessToken, refresh_token: t.refreshToken,
                 expires_in: fake.tokenLifetime, user_id: fake.data.userId,
             });
@@ -207,7 +208,7 @@ function createFakeTidal(o) {
             seq++;
             const a = 'fake-access-' + seq + '-' + Date.now();
             access[a] = 'ok';
-            const answer = { scope: SCOPE, user: { userId: fake.data.userId, countryCode: fake.data.countryCode }, token_type: 'Bearer', access_token: a, expires_in: fake.tokenLifetime, user_id: fake.data.userId };
+            const answer = { scope: SCOPE, user: Object.assign({ userId: fake.data.userId, countryCode: fake.data.countryCode }, fake.user), token_type: 'Bearer', access_token: a, expires_in: fake.tokenLifetime, user_id: fake.data.userId };
             if (fake.rotateRefreshTokens) {
                 refresh[form.refresh_token] = 'revoked';
                 const r = 'fake-refresh-' + seq + '-' + Date.now();

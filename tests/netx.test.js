@@ -215,8 +215,12 @@ test('a certificate for another name is refused', () => {
     let env;
     return listen(server).then((port) => setup(['other.test']).then((e) => {
         env = e;
-        return expectCode(env.netx.request({ url: 'https://other.test:' + port + '/' }), 'tidal-error');
-    })).then(() => { env.done(); return closeServer(server); });
+        return env.netx.request({ url: 'https://other.test:' + port + '/' });
+    })).then(() => { throw new Error('taken'); }, (e) => {
+        assert.strictEqual(e.code, 'tidal-error', e.message);
+        // not whose it is: a hotel's or a phone's login page has one that says where the car is
+        assert.strictEqual(e.message, 'TLS: the certificate is for another name (other.test)');
+    }).then(() => { env.done(); return closeServer(server); });
 });
 
 test('the bundled cacert.pem is used when no ca is given, and it does not trust the test CA', () => {
