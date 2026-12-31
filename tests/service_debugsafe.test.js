@@ -72,11 +72,15 @@ test('names and tokens are never forgotten for signed addresses; those are, the 
     await n.request({ method: 'POST', url: 'https://auth.tidal.com/v1/oauth2/token', headers: { Authorization: 'Bearer 0paque~early.value' }, body: 'refresh_token=r3fresh.value.1' });
     const sig = (i) => 'sIgn-' + i + '-' + 'Qz7'.repeat(3) + i;
     for (let i = 0; i < 200; i++) await n.openStream({ url: 'https://sp-ad-cf.audio.tidal.com/x/0.mp4?Signature=' + sig(i) });
+    // whose lists are asked for, also while the account's number is known from nowhere
+    await n.request({ method: 'GET', url: 'https://api.tidal.com/v1/users/660011223/favorites/tracks?countryCode=RO' });
     h.dl.line('A Stefania B Branzescu C stefania77 D 0paque~early.value E r3fresh.value.1 F an0ther-opaque-value G ' + sig(199) + ' H');
     h.dl.start();
     const got = () => h.all().filter((e) => /^A /.test(e.body))[0];
     await until(got);
     assert.strictEqual(got().body.replace(/\[removed\]/g, '-'), 'A - B - C - D - E - F - G - H');
+    const paths = h.all().filter((e) => e.body === 'http' && e.attributes.host.value === 'api.tidal.com').map((e) => e.attributes.path.value);
+    assert.deepStrictEqual(paths, ['/v1/users/-/favorites/tracks']);
     h.end();
 });
 
@@ -108,14 +112,15 @@ test('while no name of the account is known: no title from the app and no messag
     h.answer = () => new Promise(() => {});
     h.dl.line('hold');
     await until(() => h.all().some((e) => e.body === 'hold'));
-    h.dl.app({ version: '1', lines: [{ level: 'info', text: 'act', data: { act: 'open-playlist', title: 'Vali list 5' } }] });
+    h.dl.app({ version: '1', lines: [{ level: 'info', text: 'act', data: { act: 'open-five', title: 'Vali list 5' } }] });
     h.dl.close();
     write(h.root, SESSION);
     h.answer = () => Promise.resolve({ status: 200, headers: {} });
     h.dl = h.make();
     h.dl.start();
-    await until(() => h.all().some((e) => e.body === 'act' && !e.attributes.title));
-    assert.deepStrictEqual(told(5), []);
+    const five = () => h.all().filter((e) => e.body === 'act' && e.attributes.act.value === 'open-five');
+    await until(() => five().length);
+    assert.deepStrictEqual([told(5), five()[0].attributes.title], [[], undefined]);
     h.end();
 });
 
