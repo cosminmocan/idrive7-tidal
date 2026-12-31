@@ -139,8 +139,13 @@ test('changelog: no page without entries for these versions; entries outside the
     assert.throws(un('- Loose.'), /outside/);
     assert.throws(un('### Other\n\n- X.'), /Other/);
     assert.throws(un('### What\'s new\n\n- X.\n\n### Bug fixes'), /Bug fixes" is empty/);
-    assert.throws(() => R.stamp(LOG, { app: '0.1.0', tool: '0.1.0' }, '2026-12-29'), /already has/);
+    const older = R.stamp(LOG, V, '2026-12-29').replace('## Unreleased\n', '## Unreleased\n\n### Bug fixes\n\n- X.\n');
+    assert.throws(() => R.stamp(older, { app: '0.1.0', tool: '0.1.0' }, '2026-12-30'), /is not the newest release/);
     assert.throws(() => R.stamp(LOG, V, 'today'), /yyyy-mm-dd/);
+});
+test('changelog: a release committed but not published yet takes what came to Unreleased since', () => {
+    const s = R.stamp(LOG, { app: '0.1.0', tool: '0.1.0' }, '2026-12-29');
+    assert.strictEqual(s, '# Changelog\n\nIntro.\n\n## Unreleased\n\n## App 0.1.0, service 0.1.0 (2026-12-29)\n\n### What\'s new\n\n- A bar.\n\n### Bug fixes\n\n- Old.\n- A fix,\n  on two lines.\n');
 });
 test('the repository\'s own changelog can be released', () => {
     const text = fs.readFileSync(path.join(__dirname, '..', 'CHANGELOG.md'), 'utf8');

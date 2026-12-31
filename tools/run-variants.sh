@@ -7,7 +7,7 @@
 #   asan      $OUT/<binary>-asan, with ASan + UBSan (TIDAL_PLAYER_SANITIZER=1)
 # $JOBS at a time: the player plays at the speed of sound, so a test mostly waits. Every file has its own folder and its
 # own player; the longest files go first. One line per file, a failure with its output (all of them with
-# TIDAL_PLAYER_VERBOSE). Non-zero when a file failed or did not run.
+# TIDAL_PLAYER_VERBOSE). $LIMIT: seconds a file may take. Non-zero when a file failed or did not run.
 set -u
 BIN=$1 VAR=$2 WHAT=$3; shift 3
 R=$(mktemp -d) || exit 1
@@ -27,7 +27,7 @@ done | sort -s -k1,1n | cut -d' ' -f2- | xargs -P "$JOBS" -L1 sh -c '
     variant=$1 f=$2
     out=$R/$variant-$(basename "$f")
     if [ "$variant" = asan ]; then bin=$OUT/$BIN-asan san=1; else bin=$OUT/$BIN san=0; fi
-    if env "$VAR=$bin" TIDAL_PLAYER_SANITIZER=$san timeout 900 node "$f" >"$out" 2>&1; then
+    if env "$VAR=$bin" TIDAL_PLAYER_SANITIZER=$san timeout "$LIMIT" node "$f" >"$out" 2>&1; then
         { echo "ok    $variant $f"; [ -z "${TIDAL_PLAYER_VERBOSE:-}" ] || sed "s/^/      /" "$out"; } >"$out.report"
         : >"$out.ok"
     else

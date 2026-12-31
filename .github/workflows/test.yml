@@ -9,7 +9,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: test-${{ github.ref }}
+  # a push to main keeps its own run (make release waits for it); a newer push to a pull request replaces the older one
+  group: test-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 jobs:
   lint:

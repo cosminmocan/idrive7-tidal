@@ -165,15 +165,29 @@ function wrong(body) {
     const bad = Object.keys(count).filter((g) => GROUPS.indexOf(g) < 0 || !count[g])[0];
     return bad ? '"' + bad + '" is empty or not one of ' + GROUPS.join(', ') : null;
 }
-/** the changelog with its Unreleased entries under the versions and the date; unchanged when there are none */
+/** the entries of one group of a section, or '' */
+function group(body, name) {
+    const lines = body.split('\n'), at = lines.indexOf(name);
+    if (at < 0) return '';
+    const rest = lines.slice(at + 1), end = rest.findIndex((l) => /^#/.test(l));
+    return (end < 0 ? rest : rest.slice(0, end)).join('\n').trim();
+}
+/** the changelog with its Unreleased entries under the versions and the date; unchanged when there are none. A release
+ *  that was committed but never published takes what came to Unreleased since: its entries go after its own, group by group */
 function stamp(text, v, date) {
     if (!/^\d{4}-\d\d-\d\d$/.test(date)) throw new Error('date ' + date + ' is not yyyy-mm-dd');
     const s = section(text, (l) => l === UNRELEASED);
     if (!s || !s.body) return text;
     const why = wrong(s.body);
     if (why) throw new Error('CHANGELOG.md, Unreleased: ' + why);
-    if (section(text, (l) => l.indexOf(heading(v) + ' (') === 0)) throw new Error('CHANGELOG.md already has ' + heading(v).slice(3) + ': its Unreleased entries need a new version');
-    return s.lines.slice(0, s.at).concat([UNRELEASED, '', heading(v) + ' (' + date + ')', '', s.body, ''], s.lines.slice(s.end)).join('\n');
+    const mine = section(text, (l) => l.indexOf(heading(v) + ' (') === 0);
+    if (mine && mine.at !== s.end) throw new Error('CHANGELOG.md: ' + heading(v).slice(3) + ' is not the newest release');
+    const parts = mine ? [mine.body, s.body] : [s.body];
+    const body = GROUPS.map((g) => {
+        const entries = parts.map((p) => group(p, g)).filter(Boolean);
+        return entries.length ? g + '\n\n' + entries.join('\n') : '';
+    }).filter(Boolean).join('\n\n');
+    return s.lines.slice(0, s.at).concat([UNRELEASED, '', heading(v) + ' (' + date + ')', '', body, ''], s.lines.slice(mine ? mine.end : s.end)).join('\n');
 }
 /** the release page for these versions */
 function notes(text, v) {

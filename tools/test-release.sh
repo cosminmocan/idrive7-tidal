@@ -6,7 +6,8 @@
 #   3. GitHub's run failed, was cancelled, or is not there; its packages are missing, another commit's, damaged, or at
 #      other versions: refused, nothing committed, pushed or published
 #   4. the run for the release's own commit fails: nothing published; run again once it passes: published, no new commit
-#   5. no changelog entry, uncommitted changes, another branch, not level with GitHub: refused before GitHub is asked
+#      and so does one whose push failed, or after another change came to main meanwhile (its entry joins the release)
+#   5. no changelog entry (also when only the packages show that something changed), uncommitted changes, another branch, not level with GitHub: refused before GitHub is asked
 # gh and docker are stubs (docker runs the node command here), publish-catalog.sh only writes down what it was given;
 # PATH is cut to the stubs and /usr/bin:/bin, with the stubs first, so the real gh is never reached.
 # Usage: sh tools/test-release.sh     (git, sh, node; exit 0 = all passed)
@@ -35,6 +36,10 @@ echo "$*" >> "$LOG/gh"
 remote() { git -C "$T/remote.git" "$@"; }
 case "$1 $2" in
     "run list")
+        # GH_FAILS: the looks that GitHub does not answer, after LOOKS that found the run still going
+        n=$(($(cat "$LOG/looks" 2>/dev/null || echo 0) + 1)); echo "$n" > "$LOG/looks"
+        if [ "$n" -gt "${LOOKS:-0}" ] && [ "$n" -le $((${LOOKS:-0} + ${GH_FAILS:-0})) ]; then echo 'no network' >&2; exit 1; fi
+        [ "$n" -gt "${LOOKS:-0}" ] || { echo "7 in_progress "; exit 0; }
         while [ "$1" != --commit ]; do shift; done
         sha=$2 end=$RUN
         case "$(remote log -1 --format=%s "$sha")" in Release:*) end=${RUN_RELEASE:-$RUN} ;; esac
@@ -128,6 +133,10 @@ for c in "failure:" "cancelled:" "none:" "success:missing" "success:commit" "suc
     untouched "$what"
 done
 RUN=success PACKAGES=
+fresh; before=$(head_ "$R"); LOOKS=20 GH_FAILS=3 release; check "3. GitHub does not answer for a moment, late: goes on" $? 0
+fresh; before=$(head_ "$R"); GH_FAILS=99 release; check "3. GitHub never answers: exits non-zero" $? 1
+has "3. GitHub never answers: it says so" "$LOG/out" "refused: GitHub does not answer"
+untouched "3. GitHub never answers"
 
 echo "-- 4. the release's own run"
 fresh; RUN_RELEASE=failure; release; check "4. it fails: exits non-zero" $? 1
@@ -135,12 +144,28 @@ absent "4. nothing published" "$LOG/published"
 before=$(head_ "$R"); RUN_RELEASE=success; release; check "4. run again once it passes" $? 0
 check "4. no new commit" "$(head_ "$R")" "$before"
 check "4. published" "$(tr '\n' ' ' < "$LOG/published")" "$before $V1 "
+fresh; RUN_RELEASE=cancelled; release; check "4. it is cancelled: exits non-zero" $? 1
+echo '// meanwhile' >> "$R/native/cmocan-tidal/service.js"
+sed -i.bak "s/^## Unreleased\$/## Unreleased\n\n### Bug fixes\n\n- Meanwhile./" "$R/CHANGELOG.md"; rm "$R/CHANGELOG.md.bak"; save meanwhile
+RUN_RELEASE=success; release; check "4. another change came meanwhile: run again" $? 0
+check "4. published with it, at the same versions" "$(tr '\n' ' ' < "$LOG/published")" "$(head_ "$T/remote.git") $V1 "
+check "4. its entry is in the release" "$(grep -E '^(#|-)' "$R/CHANGELOG.md" | sed 's/ (.*//' | tr '\n' '|')" \
+    "# Changelog|## Unreleased|## App 0.1.1, service 0.1.1|### What's new|- New.|### Bug fixes|- Meanwhile.|## App 0.1.0, service 0.1.0|### What's new|- Old.|"
+fresh; printf '#!/bin/sh\nexit 1\n' > "$R/.git/hooks/pre-push"; chmod +x "$R/.git/hooks/pre-push"
+release; check "4. its push fails: exits non-zero" $? 1
+absent "4. its push fails: nothing published" "$LOG/published"
+rm "$R/.git/hooks/pre-push"; before=$(head_ "$R"); release; check "4. its push failed: run again" $? 0
+check "4. published, no new commit" "$(tr '\n' ' ' < "$LOG/published")" "$before $V1 "
 
 echo "-- 5. refused before GitHub is asked"
 early() { release; check "5. $1: exits non-zero" $? 1; absent "5. $1: gh never called" "$LOG/gh"; absent "5. $1: nothing published" "$LOG/published"; }
 fresh; sed -i.bak '/^- New/d' "$R/CHANGELOG.md"; rm "$R/CHANGELOG.md.bak"
 sed -i.bak 's/0\.1\.0/0.1.1/' "$R/apps/cmocan_tidal/app.json"; rm "$R/apps/cmocan_tidal/app.json.bak"; save 'no entry'
 early "no changelog entry"; has "5. it says why" "$LOG/out" "refused: no changelog entry"
+fresh; sed -i.bak '/^- New/d' "$R/CHANGELOG.md"; rm "$R/CHANGELOG.md.bak"; save 'no entry'; before=$(head_ "$R")
+release; check "5. a changed package without an entry: exits non-zero" $? 1
+has "5. it says why" "$LOG/out" "refused: no changelog entry for what changed"
+untouched "5. a changed package without an entry"; check "5. the tree is clean" "$(git -C "$R" status --porcelain)" ""
 fresh; echo x > "$R/left"; early "uncommitted changes"
 fresh; git -C "$R" switch -q -c other; early "another branch"
 fresh; git -C "$R" commit -q --allow-empty -m ahead; early "not level with GitHub"

@@ -23,5 +23,5 @@ docker run --rm --platform "$PLATFORM" --shm-size 512m -v "$root:/w:ro" -w /w -e
     sh tests/fixtures/video/make-clips.sh /tmp/clips >/dev/null
     export TIDAL_VIDEO_FIXTURES=/tmp/clips TIDAL_PLAYER
     echo "== $(node --version), $(uname -m), $($OUT/tidal-video --version 2>&1 | head -1)"
-    sh tools/run-variants.sh tidal-video TIDAL_VIDEO "video player" ${FILES:-tests/video_player*.test.js}
+    LIMIT=900 sh tools/run-variants.sh tidal-video TIDAL_VIDEO "video player" ${FILES:-tests/video_player*.test.js}
 '

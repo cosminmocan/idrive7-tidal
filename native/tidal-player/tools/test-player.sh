@@ -21,5 +21,5 @@ docker run --rm --platform "$PLATFORM" -v "$root:/w:ro" -w /w -e JOBS="$JOBS" -e
     sh tests/fixtures/player/make-tones.sh /tmp/fixtures >/dev/null
     export TIDAL_PLAYER_FIXTURES=/tmp/fixtures
     echo "== $(node --version), $(uname -m), $($OUT/tidal-player --version)"
-    sh tools/run-variants.sh tidal-player TIDAL_PLAYER player ${FILES:-tests/player_*.test.js}
+    LIMIT=600 sh tools/run-variants.sh tidal-player TIDAL_PLAYER player ${FILES:-tests/player_*.test.js}
 '

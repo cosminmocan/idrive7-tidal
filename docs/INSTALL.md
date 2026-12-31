@@ -83,8 +83,8 @@ tested and packaged as x86-64, the car's CPU, on GitHub's runners (`.github/work
 its packages. When something changed since the published release it raises the shared version (above), commits and pushes
 that (both through the secret-scan hooks), waits for GitHub's run of that commit too, and publishes its packages with
 `tools/publish-catalog.sh`. When nothing changed it stops and publishes nothing. Refused after its commit (a test
-failed, say): run it again; it goes on with those versions. A fix made in between goes into the changelog under those
-versions, not under "Unreleased". `make test-release` checks all this against a made-up GitHub.
+failed, say): run it again; it goes on with those versions. What came to "Unreleased" in between goes under
+them too. `make test-release` checks all this against a made-up GitHub.
 
 **Changelog.** Every release says what is new and what is fixed: the entries under "Unreleased" in `CHANGELOG.md`.
 Without one `make release` refuses before anything else; else it puts the versions and the date over them, and they
