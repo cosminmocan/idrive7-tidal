@@ -14,6 +14,9 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
   the app's developer through Sentry (sentry.io).
 - The debug log never contains your TIDAL login, account name or mail, Wi-Fi names or passwords, the car's chassis number,
   where the car is, or your phone's name, number or contacts.
+- The debug log also shows glitches in the sound, when the car's computer went to sleep and woke up, and when the app's
+  connection to the speakers was made, lost or taken by another source. This is to help find why music can sound choppy after
+  a long stop. That fault is not fixed yet.
 - Turn the debug log off, or log out, and it is deleted from the car. What was already sent stays with Sentry.
 
 ### Bug fixes

@@ -271,7 +271,7 @@ void output_thread() {
         /* on the clock: what is due, and a little more */
         /* to the device no faster than it plays: what it holds plays first */
         const double due = (g_clock.now() + kLead + sink.delay()) * kRate;
-        if ((double) written >= due) { sleep_s(0.005); continue; }
+        if ((double) written >= due) { output_sleep(0.005); continue; }
         const size_t want = (size_t) std::min<double>(kChunk, due - (double) written + 1);
         const size_t n = g_q.pop(buf.data(), want, 0.01);
         if (!n) {
@@ -531,8 +531,8 @@ void tick_thread() {
         next += 0.5;
         if (next < mono()) next = mono() + 0.5;   /* held up for a while (a slow machine): no burst */
         const double pos = std::min(g_clock.now(), (double) g_written.load() / kRate);
-        event(fmt("{\"ev\":\"tick\",\"pos\":%.3f,\"state\":\"%s\",\"buffered\":%.2f,\"dropped\":%llu}",
-                  pos < 0 ? 0 : pos, state(), (double) g_q.frames() / kRate, g_dropped.load()));
+        event(fmt("{\"ev\":\"tick\",\"pos\":%.3f,\"state\":\"%s\",\"buffered\":%.2f,\"dropped\":%llu%s}",
+                  pos < 0 ? 0 : pos, state(), (double) g_q.frames() / kRate, g_dropped.load(), sound_fields().c_str()));
     }
 }
 std::thread g_ticker;

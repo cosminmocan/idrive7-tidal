@@ -31,7 +31,8 @@ const FIELDS = ('ms s mb kb kbytes_s kbit_s breaks ahead windowed why from end a
     'host method path status dns_ms connect_ms tls_ms reused version left_out dropped unsent_kb up_min queue ahead_mb kept_mb kept_songs online storage free_mb ' +
     'cpu_pct cpu_service_pct cpu_client_pct cpu_player_pct load1 load5 load15 mem_total_mb mem_free_mb cgroup_mb cgroup_limit_mb rss_mb heap_mb client_mb player_mb files files_limit temp_c freq_mhz ' +
     'cpu_model cores arch kernel os board node_version screen_size emmc emmc_life emmc_eol iface system_up_min zones ' +
-    'screen list act input id turns app_mb app_heap_mb app_cpu_pct renderer renderer_video renderer_touch renderer_controller language moving visible speakers source').split(' ');
+    'screen list act input id turns app_mb app_heap_mb app_cpu_pct renderer renderer_video renderer_touch renderer_controller language moving visible speakers source ' +
+    'xruns again part late_ms delay_min_ms delay_max_ms rate_hz ticks abnormal buffered_s awake_min old_route asleep_min slept_min jump_s gap_s connection connections others own age_min by').split(' ');
 
 const NAMES = '(?:access|refresh|id|bearer|auth|api|csrf|session)?[_-]?(?:token|secret|verifier|challenge|signature|credentials?|private[_-]?key|api[_-]?key|' +
     'client[_-]?(?:id|secret)|(?:user|device|auth)[_-]?code|session[_-]?id|user[_-]?id|latitude|longitude|msisdn|phone(?:[_-]?number)?)|\\b(?:sig|hmac|uid|sid|e?mail|vin|imei|imsi|gps)';
@@ -224,7 +225,7 @@ function createCleaner(o) {
         Object.keys(a || {}).forEach((k) => {
             let v = a[k];
             if (FIELDS.indexOf(k) < 0 || v === undefined || v === null) return;
-            if (typeof v === 'number') { v = Math.round(v * 100) / 100; if (!isFinite(v) || text(v) !== String(v)) return; } else if (typeof v !== 'boolean') { v = text(typeof v === 'string' ? v : '', 200); if (!v) return; }
+            if (typeof v === 'number') { v = Math.round(v * 100) / 100; if (!isFinite(v) || text(v) !== String(v)) return; } else if (typeof v !== 'boolean') { v = text(typeof v === 'string' ? v : '', k === 'connections' ? 700 : 200); if (!v) return; }
             out[k] = v; n++;
         });
         return n ? out : null;

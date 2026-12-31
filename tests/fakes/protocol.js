@@ -294,7 +294,9 @@ const EVENT_FIELDS = {
         if (v.video !== undefined && need(e, isObj(v.video), 'open.video must be an object')) { oneOf(e, v.video, 'codec', ['h264']); int(e, v.video, 'width', 16, 2048); int(e, v.video, 'height', 16, 2048); } },
     audio: (e, v) => { oneOf(e, v, 'state', ['open', 'busy', 'error']); nestr(e, v, 'device'); str(e, v, 'message', true); },
     video: (e, v) => { oneOf(e, v, 'state', ['open', 'error']); oneOf(e, v, 'decoder', ['msdk', 'sw']); int(e, v, 'width', 16, 2048, true); int(e, v, 'height', 16, 2048, true); str(e, v, 'file', true); str(e, v, 'message', true); },
-    tick: (e, v) => { num(e, v, 'pos', 0); oneOf(e, v, 'state', ['playing', 'paused', 'buffering']); num(e, v, 'buffered', 0); int(e, v, 'dropped', 0); int(e, v, 'vframes', 0, undefined, true); int(e, v, 'vdropped', 0, undefined, true); },
+    tick: (e, v) => { num(e, v, 'pos', 0); oneOf(e, v, 'state', ['playing', 'paused', 'buffering']); num(e, v, 'buffered', 0); int(e, v, 'dropped', 0); int(e, v, 'vframes', 0, undefined, true); int(e, v, 'vdropped', 0, undefined, true);
+        // contract 9: what the sound device did
+        ['xruns', 'taken', 'again', 'part'].forEach((k) => int(e, v, k, 0, undefined, true)); ['taken_ms', 'late_ms', 'delay_min_ms', 'delay_max_ms'].forEach((k) => { if (v[k] !== undefined) num(e, v, k, 0); }); },
     end: () => {},
     error: (e, v) => { oneOf(e, v, 'code', PLAYER_ERROR_CODES); str(e, v, 'message'); },
 };
