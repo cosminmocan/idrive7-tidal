@@ -64,7 +64,6 @@ const LV = require('./lyricsview');
 const { createDebugLog } = require('./debuglog');
 const { createRouteLog } = require('./routelog');
 const fs = require('fs');
-const VERSION = require('./app.json').version;
 
 const HMI_IFACE = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';
 const W = 1600, H = 520;
@@ -79,7 +78,7 @@ const VID = 1;                  // the video's id at the renderer (its own id sp
 
 function createApp(ctx, kit) {
     const now = kit.now || Date.now;
-    const debugLog = createDebugLog({ log: ctx.log, settings: ctx.settings, version: VERSION, now: now,
+    const debugLog = createDebugLog({ log: ctx.log, settings: ctx.settings, version: ctx.spec && ctx.spec.version, now: now,
         about: () => { const g = (disp && disp.gpu && disp.gpu.info) || {}; return { node_version: process.version, language: I.language(), renderer: renderer(), renderer_video: !!g.video, renderer_touch: !!g.touch, renderer_controller: !!g.controller, screen_size: W + 'x' + H }; },
         how: () => ({ screen: s.screen, visible: !ctx.ui.isVisible || !!ctx.ui.isVisible('MAIN'), moving: s.moving === true, renderer: renderer() }) });
     const log = debugLog.log;

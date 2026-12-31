@@ -77,9 +77,14 @@ gh auth status        # signed in with an account that may write this repository
 make release          # on main, clean, level with GitHub
 ```
 
-`make release` builds, bumps the shared version when something changed (above), runs `make test`, commits and pushes the new versions
-(both through the secret-scan hooks), then publishes with `tools/publish-catalog.sh`. When nothing changed since the
-published release it stops and publishes nothing.
+**GitHub builds the car's packages, this computer publishes them** (the owner, 2026-12-31). Every push to main is linted,
+tested and packaged as x86-64, the car's CPU, on GitHub's runners (`.github/workflows/test.yml`, read-only, no secret).
+`make release` compiles nothing: it waits for the run of the commit it is on, refuses unless all of it passed, and takes
+its packages. When something changed since the published release it raises the shared version (above), commits and pushes
+that (both through the secret-scan hooks), waits for GitHub's run of that commit too, and publishes its packages with
+`tools/publish-catalog.sh`. When nothing changed it stops and publishes nothing. Refused after its commit (a test
+failed, say): run it again; it goes on with those versions. What came to "Unreleased" in between goes under
+them too. `make test-release` checks all this against a made-up GitHub.
 
 **Changelog.** Every release says what is new and what is fixed: the entries under "Unreleased" in `CHANGELOG.md`.
 Without one `make release` refuses before anything else; else it puts the versions and the date over them, and they

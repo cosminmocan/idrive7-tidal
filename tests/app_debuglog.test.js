@@ -36,7 +36,7 @@ function fakeCtx(sets) {
         settings: { get: (k) => values[k], onChange: (fn) => setL.push(fn), set(k, v) { if (values[k] === v) return; values[k] = v; setL.forEach((f) => f(k, v)); } },
         theme: () => themes.theme('m_tricolour'), canvas: (w, h) => spyCanvas(w, h), loop: () => ({ stop() {}, kick() {} }),
         signals: { watch: () => Promise.resolve({ available: true }), proxy: () => Promise.reject(new Error('none')), call: () => Promise.reject(new Error('none')), on: () => Promise.reject(new Error('none')), onAvailable() {} },
-        controller: { grab() {}, onInput() {} }, onTap() {},
+        controller: { grab() {}, onInput() {} }, onTap() {}, spec: { id: SPEC.id, version: SPEC.version },
     };
 }
 /** the app against a service whose prefs are given; type(text): on the search page, as the keyboard does */
@@ -55,6 +55,16 @@ async function start(prefs, sets) {
 }
 /** whether Settings offers it (the kit's rule: not hidden, and its `when` holds) */
 const offered = (ctx, key) => { const s = SPEC.settings.filter((x) => x.key === key)[0]; return !s.hidden && Object.keys(s.when || {}).every((k) => [].concat(s.when[k]).indexOf(ctx.values[k]) >= 0); };
+
+test('what the app requires is there in the car: of apps/cmocan_tidal only the .js files are installed, no app.json', () => {
+    const dir = path.join(__dirname, '..', 'apps', 'cmocan_tidal'), files = fs.readdirSync(dir).filter((f) => /\.js$/.test(f));
+    const missing = [];
+    files.forEach((f) => (fs.readFileSync(path.join(dir, f), 'utf8').match(/require\('\.\/(?!kit\/)[^']+'\)/g) || []).forEach((r) => {
+        const name = r.slice(11, -2);
+        if (files.indexOf(name.replace(/\.js$/, '') + '.js') < 0) missing.push(f + ': ' + r);
+    }));
+    assert.deepStrictEqual(missing, []);
+});
 
 test('off and not offered; its label says what is sent and to whom', () => {
     const by = (k) => SPEC.settings.filter((s) => s.key === k)[0];

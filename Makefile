@@ -3,8 +3,8 @@
 
 # The tests (test, test-player, test-video-player, e2e, soak, test-render) run on this computer's own CPU: arm64 on the
 # Mac, natively. ARCH=amd64 make <target> runs them as x86-64, the car's CPU (tools/arch.sh; docs/arm64.md). The car's
-# binaries (make player, make video-player, check-target, dist) are x86-64 whatever ARCH says; `make release` runs
-# the tests as x86-64 before it publishes (tools/release-gate.sh).
+# binaries (make player, make video-player, check-target, dist) are x86-64 whatever ARCH says. Day to day GitHub makes
+# them: it runs all of this as x86-64 on every push, and `make release` publishes the packages it built.
 ARCH ?= $(shell uname -m | sed -e 's/^x86_64$$/amd64/' -e 's/^aarch64$$/arm64/')
 export ARCH
 ARCH_SUFFIX = $(if $(filter amd64,$(ARCH)),,-$(ARCH))
@@ -139,15 +139,15 @@ hooks:
 test-hooks:
 	@sh tools/test-git-hooks.sh && sh tools/test-scan-dist.sh && sh tools/test-repo-email.sh
 
-# build, bump the service's and the app's shared version, test, commit, push, publish the Store's catalog release (tools/release.sh);
-# first the release gate: make lint, test, test-player, test-video-player and e2e as x86-64 (tools/release-gate.sh)
+# publish the packages GitHub built and tested for main: raises the service's and the app's shared version, commits,
+# pushes, waits for GitHub's run, scans, uploads the Store's catalog release (tools/release.sh). Compiles nothing here
 release:
 	@sh tools/release.sh
 
-# the gate's refusal, with stubs in a scratch repository (on the Mac: git and sh; nothing is published)
-.PHONY: test-release-gate
-test-release-gate:
-	@sh tools/test-release-gate.sh
+# release.sh against a made-up GitHub in a scratch repository (git, sh and node; nothing is published)
+.PHONY: test-release
+test-release:
+	@sh tools/test-release.sh
 
 # I3, the long run: 2 hours of the real service, client and player with random faults, detached (tools/e2e/soak.sh);
 # the verdict lands in build/soak/report.json. A shorter one: make soak SOAK_SECONDS=600

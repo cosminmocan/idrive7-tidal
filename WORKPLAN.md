@@ -153,8 +153,8 @@ These apply to every task below.
    what is fixed, in plain words, under "Unreleased" in `CHANGELOG.md`, written
    with the change itself. `make release` refuses without it and shows it on
    the release page.
-10. **The linters pass** (the owner, 2026-12-31): `make lint` finds nothing, on every push (CI) and before every release (the
-   gate). A finding is fixed; a deliberate exception is written where it applies, with its reason.
+10. **The linters pass** (the owner, 2026-12-31): `make lint` finds nothing, on every push (CI) and before every release
+   (it publishes only what passed there). A finding is fixed; a deliberate exception is written where it applies, with its reason.
 
 ### Safety rules that must each have a test
 
@@ -470,6 +470,9 @@ frame each second would be 870 KB a second); tests first with the stand-in clust
   exact on arm64 with no tolerance: tidal-player now opens FFmpeg with `av_force_cpu_flags(0)`, like tidal-video
   (x86-64 output byte-identical). Times, arm64 vs emulated amd64: `make test` 329 s vs 589 s, test-player 577 vs
   617, test-video-player 150 vs 170, e2e 277 vs 290, test-render 6 vs 71; the playback-bound tests gain little.
+
+- **Changed** 2026-12-31 (the owner): GitHub builds and tests the x86-64 packages on every push, and `make release`
+  publishes those (docs/INSTALL.md, "Publish"); the local gate (tools/release-gate.sh) is gone.
 
 ### Releases and car checks in this phase
 
