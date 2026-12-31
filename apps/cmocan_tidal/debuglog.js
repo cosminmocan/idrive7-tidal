@@ -36,6 +36,7 @@ function createDebugLog(o) {
     const on = () => set.get('debugShown') === true && set.get('debugLog') === true;
     const now = o.now || Date.now;
     let lines = [], sentAt = null, told = false, howAt = 0, cpu = null, where = null, turns = 0;
+    let run = 0;                     // another one each time it is turned on or off
 
     function keep(level, args) {
         if (!on()) return;
@@ -92,13 +93,18 @@ function createDebugLog(o) {
             return;
         }
         if (prefs.debugLog === on()) sentAt = null; else if (sentAt === null || now() - sentAt >= AGAIN_MS || now() < sentAt) tell(ask);
-        if (!on()) { lines = []; told = false; howAt = 0; cpu = null; where = null; return; }
+        if (!on()) { lines = []; told = false; run++; howAt = 0; cpu = null; where = null; return; }
         if (!prefs.debugLog) return;
         try { sample(); } catch (e) { /* the rest goes */ }
-        if (lines.length) ask('debug', { app: o.version, lines: take() });
+        if (lines.length) hand(ask);
+    }
+    /** the oldest lines to the service; ones it did not get (the connection broke) wait for the next status */
+    function hand(ask) {
+        const l = take(), r = run;
+        ask('debug', { app: o.version, lines: l }).then((a) => { if (!a.ok && a.error !== 'bad-request' && r === run && on()) lines = l.concat(lines).slice(-KEPT); });
     }
     function tell(ask) { sentAt = now(); ask('prefs', { debugLog: on() }); }
-    function changed(key, prefs, ask) { if ((key === 'debugLog' || key === 'debugShown') && has(prefs)) tell(ask); }
+    function changed(key, prefs, ask) { if ((key === 'debugLog' || key === 'debugShown') && has(prefs)) { run++; lines = []; tell(ask); } }
     return { log: log, on: on, event: event, screen: screen, input: input, word: word, poll: poll, changed: changed };
 }
 

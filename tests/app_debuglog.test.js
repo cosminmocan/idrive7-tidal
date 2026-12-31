@@ -143,6 +143,32 @@ test('the setting and the service differ: sent again until they agree, both ways
     }
 });
 
+test('lines the service did not get (the connection broke) are sent again, in their order; not ones it refused, nor after it was turned off', async () => {
+    const v = { debugShown: true, debugLog: true }, got = [], on = { debugLog: true };
+    const d = D.createDebugLog({ log: { info() {}, warn() {}, error() {}, debug() {} }, settings: { get: (k) => v[k], set(k, x) { v[k] = x; } }, now: () => 1000 });
+    const poll = async (answer, prefs) => { d.poll(prefs || on, (cmd, p) => { if (cmd === 'debug') got.push(p.lines.map((l) => l.text)); return Promise.resolve(answer); }); await sleep(0); };
+    const lost = { ok: false, error: 'no-service' }, fine = { ok: true };
+    d.log.info('one'); d.log.info('two');
+    await poll(lost);
+    d.log.info('three');
+    await poll(fine); await poll(fine);
+    const first = ['one', 'two', 'app about', 'app sample'];
+    assert.deepStrictEqual(got.splice(0), [first, first.concat('three')]);
+    d.log.info('refused');
+    await poll({ ok: false, error: 'bad-request' }); await poll(fine);
+    assert.deepStrictEqual(got.splice(0), [['refused']]);
+    // off and on again before the answer: what was kept before is gone
+    d.log.info('before');
+    let answer;
+    d.poll(on, () => new Promise((r) => { answer = r; }));
+    const quiet = () => Promise.resolve(fine);
+    v.debugLog = false; d.changed('debugLog', on, quiet); v.debugLog = true; d.changed('debugLog', on, quiet);
+    answer(lost); await sleep(0);
+    d.log.info('after');
+    await poll(fine);
+    assert.ok(got.length === 1 && got[0].indexOf('after') >= 0 && got[0].indexOf('before') < 0, JSON.stringify(got));
+});
+
 test('ticked off just as the service restarts: the service hears it', async () => {
     const t = await start({ debugLog: false }, { debugShown: true, debugLog: true });
     try {
@@ -164,7 +190,7 @@ test('off: no line, act or screen is kept for later; on: of what the audio manag
     const lists = ['car volume: not in the list of sinks: {"listMainSinks":[{"sinkID":1024,"name":"iPhone von Ana","volume":7,"muteState":"MS_UNMUTED","sinkClassID":3},{"sinkID":7,"name":"Ana\'s Bud...', 'car audio: connect {"amError":"E_OK","mainConnectionID":7,"displayName":"Ana iPhone"}',
         'car audio: 287 is in use (5) and claimed by no app (the car brought it back): ending it [{"mainConnectionID":5,"sourceID":287,"sourceName":"Ana"}]'];
     lists.forEach((l) => d.log.info(l));
-    d.poll({ debugLog: true }, (cmd, p) => { asked.push([cmd, p]); });
+    d.poll({ debugLog: true }, (cmd, p) => { asked.push([cmd, p]); return Promise.resolve({ ok: true }); });
     const lines = asked.filter((a) => a[0] === 'debug')[0][1].lines, text = lines.map((l) => l.text);
     assert.ok(JSON.stringify(lines).indexOf('while off') < 0 && lines.every((l) => l.text !== 'input'), JSON.stringify(lines));
     assert.deepStrictEqual(text.filter((x) => !/^app /.test(x)), ['while on', 'car volume: not in the list of sinks: sinkID=1024 volume=7 muteState=MS_UNMUTED sinkID=7', 'car audio: connect amError=E_OK mainConnectionID=7',
@@ -176,7 +202,7 @@ test('the lines kept: the last 60, cut, none of the service\'s own; what one req
     const v = { debugShown: true, debugLog: true }, out = [], asked = [];
     let clock = 1000;
     const d = D.createDebugLog({ log: { info(m) { out.push(m); }, warn() {}, error() {}, debug() {} }, settings: { get: (k) => v[k], set(k, x) { v[k] = x; } }, version: '1.2.3', now: () => clock });
-    const poll = () => { const n = asked.length; d.poll({ debugLog: true }, (cmd, p) => asked.push([cmd, p])); return asked.length > n ? asked[n][1].lines : null; };
+    const poll = () => { const n = asked.length; d.poll({ debugLog: true }, (cmd, p) => { asked.push([cmd, p]); return Promise.resolve({ ok: true }); }); return asked.length > n ? asked[n][1].lines : null; };
     assert.deepStrictEqual(poll().map((l) => l.text), ['app about', 'app sample']);
     for (let i = 0; i < 80; i++) d.log.info('line ' + i);
     d.log.info('svc: 12:00:00 play');
