@@ -1,10 +1,10 @@
 #!/bin/sh
 # test-release-gate.sh - checks the release gate (task T1; tools/release-gate.sh, called by tools/release.sh): before
-# `make release` publishes anything, `make test`, `make test-player`, `make test-video-player` and `make e2e` run as
+# `make release` publishes anything, `make lint`, `make test`, `make test-player`, `make test-video-player` and `make e2e` run as
 # x86-64 (ARCH=amd64, the car's CPU), and a failure of any of them refuses the release. Runs on the Mac (git and sh
 # only, no Docker), in a scratch repository whose main is level with its scratch "remote", so release.sh gets past its
 # own checks:
-#   1. the gate alone runs the four targets in order, each with ARCH=amd64 even when ARCH=arm64 is set, and passes;
+#   1. the gate alone runs the five targets in order, each with ARCH=amd64 even when ARCH=arm64 is set, and passes;
 #   2. the gate alone fails (exit 1, naming the target) when one fails, and runs nothing after it;
 #   3. release.sh with a failing gate refuses: non-zero, "refused", gh never called, nothing built, committed, pushed;
 #   4. release.sh with a passing gate goes on to the release (the first gh call), the gate having run first;
@@ -52,18 +52,18 @@ head0=$(git -C "$T/repo" rev-parse HEAD)
 echo "-- the gate alone"
 fresh
 (cd "$T/repo" && ARCH=arm64 PATH="$SAFE_PATH" sh tools/release-gate.sh) > "$LOG/out" 2>&1
-check "1. all four pass: the gate passes" $? 0
+check "1. all five pass: the gate passes" $? 0
 check "1. in order, each as x86-64 (ARCH=arm64 set outside)" "$(tr '\n' ',' < "$LOG/gate-make")" \
-    "ARCH=amd64 test,ARCH=amd64 test-player,ARCH=amd64 test-video-player,ARCH=amd64 e2e,"
+    "ARCH=amd64 lint,ARCH=amd64 test,ARCH=amd64 test-player,ARCH=amd64 test-video-player,ARCH=amd64 e2e,"
 
 fresh
 (cd "$T/repo" && FAIL_AT=test-player PATH="$SAFE_PATH" sh tools/release-gate.sh) > "$LOG/out" 2>&1
 check "2. test-player fails: the gate fails" $? 1
 has "2. it names the target" "$LOG/out" "make test-player"
-check "2. nothing runs after it" "$(tr '\n' ',' < "$LOG/gate-make")" "ARCH=amd64 test,ARCH=amd64 test-player,"
+check "2. nothing runs after it" "$(tr '\n' ',' < "$LOG/gate-make")" "ARCH=amd64 lint,ARCH=amd64 test,ARCH=amd64 test-player,"
 
 echo "-- make release (tools/release.sh)"
-for at in test test-player test-video-player e2e; do
+for at in lint test test-player test-video-player e2e; do
     fresh
     (cd "$T/repo" && FAIL_AT=$at PATH="$SAFE_PATH" sh tools/release.sh test/test) > "$LOG/out" 2>&1
     rc=$?
@@ -78,8 +78,8 @@ check "3. the tree is still clean" "$(git -C "$T/repo" status --porcelain)" ""
 
 fresh
 (cd "$T/repo" && PATH="$SAFE_PATH" sh tools/release.sh test/test) > "$LOG/out" 2>&1
-check "4. the gate passes: the four ran first" "$(tr '\n' ',' < "$LOG/gate-make")" \
-    "ARCH=amd64 test,ARCH=amd64 test-player,ARCH=amd64 test-video-player,ARCH=amd64 e2e,"
+check "4. the gate passes: the five ran first" "$(tr '\n' ',' < "$LOG/gate-make")" \
+    "ARCH=amd64 lint,ARCH=amd64 test,ARCH=amd64 test-player,ARCH=amd64 test-video-player,ARCH=amd64 e2e,"
 has "4. then the release goes on (asks gh what is published)" "$LOG/gh" "release view catalog"
 
 echo "-- no release without a changelog entry"

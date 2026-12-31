@@ -44,9 +44,9 @@ arm64 too).
 ## The release gate
 
 `make release` (`tools/release.sh`), right after its git checks and before anything is asked of GitHub, built,
-committed or published, runs `tools/release-gate.sh`: `ARCH=amd64 make test`, `make test-player`,
+committed or published, runs `tools/release-gate.sh`: `ARCH=amd64 make lint`, `make test`, `make test-player`,
 `make test-video-player`, `make e2e`, stopping at the first failure, and refuses ("release: refused") if one fails.
-`make test-release-gate` checks it with stubs in a scratch repository (a failure of each of the four refuses; gh is
+`make test-release-gate` checks it with stubs in a scratch repository (a failure of each of the five refuses; gh is
 never called; nothing is built, committed or pushed).
 
 ## Times
