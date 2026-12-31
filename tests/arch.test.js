@@ -1,7 +1,7 @@
 'use strict';
 /**
  * T1: which CPU the tests run on. By default the computer's own (the Mac: arm64; tools/arch.sh reads `uname -m`);
- * ARCH=amd64 runs them as x86-64, the car's CPU (the release gate, tools/release-gate.sh). tools/run-tests.sh picks
+ * ARCH=amd64 runs them as x86-64, the car's CPU (what GitHub's runs do). tools/run-tests.sh picks
  * the Docker platform from it for both Node images; RUN_TESTS_DRY_RUN=1 prints the docker command instead of running
  * it. ARCH_HOST_UNAME stands in for `uname -m` here. Node 8.9.4 syntax.
  */

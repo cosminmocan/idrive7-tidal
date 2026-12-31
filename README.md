@@ -55,7 +55,7 @@ x86-64. Every push runs the tests on GitHub (`.github/workflows/test.yml`).
 make lint          # ESLint, ShellCheck, Ruff; also: nothing the car's Node 8.9.4 lacks
 make test          # unit tests, Node 8.9.4 and current Node
 make e2e           # the real service, players and app against a fake TIDAL
-make release       # all tests as x86-64, then build and publish to the Store's catalog
+make release       # publish to the Store's catalog what GitHub built and tested for the car
 ```
 
 `make hooks` installs the git hooks (a secret scan before every commit and push). The Python tools that need a package
