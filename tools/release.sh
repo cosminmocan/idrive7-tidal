@@ -1,5 +1,5 @@
 #!/bin/sh
-# release.sh [<owner>/<repo>] - `make release`: build, bump the patch of every component that changed, test, commit,
+# release.sh [<owner>/<repo>] - `make release`: build, bump the patch of the service and the app together when either changed, test, commit,
 # push, and publish the Store's `catalog` release (docs/INSTALL.md). The owner's rules (2026-11-27): the catalog
 # layout, patch versions bumped automatically, nothing secret ever leaves this computer.
 #
@@ -8,8 +8,8 @@
 #   1b. the release gate (tools/release-gate.sh, task T1): make test, test-player, test-video-player and e2e as
 #      x86-64, the car's CPU; refuses if any fails, before anything is asked of GitHub, built or published;
 #   2. make dist, and the published catalog.json (none before the first release);
-#   3. tools/release.js plan: a component whose new package differs from the published one at the same version
-#      gets the next patch (builds are byte-identical, so "differs" means "changed"); applied, rebuilt, planned
+#   3. tools/release.js plan: when a component's new package differs from the published one at the same version, the
+#      service and the app both get the next patch, the same one (byte-identical builds: "differs" = "changed"); applied, rebuilt, planned
 #      again until nothing more changes (a new service version changes the app's requirement, so the app follows);
 #   4. nothing changed since the published release: stops, nothing is published;
 #   5. CHANGELOG.md's Unreleased entries go under the new versions; make test, then a commit "Release ..." (pre-commit scan) and a push (pre-push scan);
@@ -65,7 +65,7 @@ if [ -n "$(git status --porcelain)" ]; then
     git add CHANGELOG.md native/cmocan-tidal/component.json native/cmocan-tidal/service.js apps/cmocan_tidal/app.json
     git commit -q -m "Release: $v
 
-Patch versions bumped by make release for the components whose packages changed.
+The service and the app share one version, raised by make release when either package changed.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
     git push -q origin main

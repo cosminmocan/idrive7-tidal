@@ -2,9 +2,9 @@
 /**
  * release.js - the automatic patch bump for `make release` (tools/release.sh). Node 8.9.4 syntax, no npm packages.
  *
- * Builds are byte-identical, so a component is bumped exactly when its new package differs from the published one
- * at the same version (same sha256 = unchanged = no bump: the car is never asked to reinstall an unchanged part).
- * A version raised by hand, or a component not published yet, is kept as it is.
+ * The service and the app always carry the same version. Builds are byte-identical, so a component changed exactly
+ * when its new package differs from the published one at the same version (same sha256 = unchanged). When either
+ * changed, both get the next patch of the higher one; a version raised by hand is kept, and the other one follows it.
  *
  *   plan(localCatalog, publishedCatalog|null) -> [{ id, from, to }]
  *   apply(root, { id, from, to })   writes the new version into the files that hold it
@@ -41,20 +41,25 @@ function compare(a, b) {
 
 function nextPatch(v) { const p = parse(v); return p[0] + '.' + p[1] + '.' + (p[2] + 1); }
 
+/** one version for the service and the app (the owner's rule, 2026-12-31): when either changed, both get the same new
+ *  one, above everything published; one raised by hand takes the other with it. Nothing changed: nothing is bumped. */
 function plan(local, published) {
-    const pub = {};
+    const pub = {}, comps = local.components || [];
     ((published && published.components) || []).forEach((c) => { pub[c.id] = c; });
-    const out = [];
-    (local.components || []).forEach((c) => {
+    const highest = (vs) => vs.reduce((a, b) => (compare(a, b) < 0 ? b : a));
+    let changed = false, raised = false;
+    comps.forEach((c) => {
         const p = pub[c.id];
-        if (!p) return;                                   // not published yet: kept
+        if (!p) { raised = true; return; }                // not published yet: goes out as it is, or with the other's version
         const cmp = compare(c.version, p.version);
         if (cmp < 0) throw new Error(c.id + ' ' + c.version + ' is lower than the published ' + p.version + ': the car would never take it');
-        if (cmp > 0) return;                              // raised by hand: kept
-        if (c.artifact.sha256 === p.artifact.sha256) return;   // unchanged
-        out.push({ id: c.id, from: c.version, to: nextPatch(c.version) });
+        if (cmp > 0) raised = true;                       // raised by hand
+        else if (c.artifact.sha256 !== p.artifact.sha256) changed = true;
     });
-    return out;
+    if (!changed && !raised) return [];
+    let to = highest(comps.map((c) => c.version));
+    if (changed && comps.some((c) => pub[c.id] && compare(to, pub[c.id].version) <= 0)) to = nextPatch(to);
+    return comps.filter((c) => c.version !== to).map((c) => ({ id: c.id, from: c.version, to: to }));
 }
 
 /** the same catalog as the published one? Every field of every component counts, except the artifact's address

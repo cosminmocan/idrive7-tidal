@@ -1,9 +1,8 @@
 'use strict';
 /**
- * tools/release.js: the automatic patch bump (owner's decision 2026-11-27: "bump patch automatically").
- * Builds are byte-identical (make dist twice gives the same archives), so a component is bumped exactly when its new
- * package differs from the published one at the same version. Unchanged components keep their version: the car is
- * never asked to reinstall something that did not change. Node 8.9.4 syntax.
+ * tools/release.js: the automatic patch bump (owner's decision 2026-11-27: "bump patch automatically"), one version for
+ * the service and the app (owner's decision 2026-12-31). Builds are byte-identical (make dist twice gives the same
+ * archives), so a changed package means a changed component; when either changed, both go up. Node 8.9.4 syntax.
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -23,17 +22,28 @@ test('same version, same bytes: unchanged, not bumped', () => {
     assert.deepStrictEqual(R.plan(c, c), []);
 });
 
-test('same version, other bytes: the patch goes up by one', () => {
+test('either package changed: both get the same next patch', () => {
     const pub = cat([['cmocan-tidal', '0.1.0', 'aa'], ['cmocan_tidal', '0.1.0', 'bb']]);
     assert.deepStrictEqual(R.plan(cat([['cmocan-tidal', '0.1.0', 'XX'], ['cmocan_tidal', '0.1.0', 'bb']]), pub),
-        [{ id: 'cmocan-tidal', from: '0.1.0', to: '0.1.1' }]);
+        [{ id: 'cmocan-tidal', from: '0.1.0', to: '0.1.1' }, { id: 'cmocan_tidal', from: '0.1.0', to: '0.1.1' }]);
+    assert.deepStrictEqual(R.plan(cat([['cmocan-tidal', '0.1.0', 'aa'], ['cmocan_tidal', '0.1.0', 'YY']]), pub).map((b) => b.to), ['0.1.1', '0.1.1'], 'the app alone');
     assert.deepStrictEqual(R.plan(cat([['cmocan-tidal', '0.1.9', 'XX'], ['cmocan_tidal', '0.1.0', 'YY']]), cat([['cmocan-tidal', '0.1.9', 'aa'], ['cmocan_tidal', '0.1.0', 'bb']])),
-        [{ id: 'cmocan-tidal', from: '0.1.9', to: '0.1.10' }, { id: 'cmocan_tidal', from: '0.1.0', to: '0.1.1' }]);
+        [{ id: 'cmocan-tidal', from: '0.1.9', to: '0.1.10' }, { id: 'cmocan_tidal', from: '0.1.0', to: '0.1.10' }], 'different before: the next one above both');
 });
 
-test('a version already raised by hand is kept; a new component is kept', () => {
-    const pub = cat([['cmocan-tidal', '0.1.0', 'aa']]);
-    assert.deepStrictEqual(R.plan(cat([['cmocan-tidal', '0.2.0', 'XX'], ['cmocan_tidal', '0.1.0', 'bb']]), pub), []);
+test('once both were raised and built again, the plan is empty: the release settles', () => {
+    const pub = cat([['cmocan-tidal', '0.1.9', 'aa'], ['cmocan_tidal', '0.1.0', 'bb']]);
+    assert.deepStrictEqual(R.plan(cat([['cmocan-tidal', '0.1.10', 'cc'], ['cmocan_tidal', '0.1.10', 'dd']]), pub), []);
+});
+
+test('a version raised by hand is kept, and the other one follows it, also when that one changed or is new', () => {
+    const pub = cat([['cmocan-tidal', '0.1.0', 'aa'], ['cmocan_tidal', '0.1.0', 'bb']]);
+    const follows = [{ id: 'cmocan_tidal', from: '0.1.0', to: '0.2.0' }];
+    assert.deepStrictEqual(R.plan(cat([['cmocan-tidal', '0.2.0', 'XX'], ['cmocan_tidal', '0.1.0', 'bb']]), pub), follows);
+    assert.deepStrictEqual(R.plan(cat([['cmocan-tidal', '0.2.0', 'XX'], ['cmocan_tidal', '0.1.0', 'YY']]), pub), follows);
+    assert.deepStrictEqual(R.plan(cat([['cmocan-tidal', '0.2.0', 'XX'], ['cmocan_tidal', '0.1.0', 'bb']]), cat([['cmocan-tidal', '0.1.0', 'aa']])), follows);
+    // raised, but not above what the other one has published: that number is taken
+    assert.deepStrictEqual(R.plan(cat([['cmocan-tidal', '0.1.5', 'XX'], ['cmocan_tidal', '0.1.7', 'YY']]), cat([['cmocan-tidal', '0.1.4', 'aa'], ['cmocan_tidal', '0.1.7', 'bb']])).map((b) => b.to), ['0.1.8', '0.1.8']);
 });
 
 test('a version lower than the published one is refused (the car would never take it)', () => {
@@ -126,6 +136,7 @@ test('the repository\'s own version files agree with each other', () => {
     const v = R.versions(root);
     assert.strictEqual(v.tool, v.service, 'component.json and service.js');
     assert.strictEqual(v.appRequiresTool, v.tool, 'the app requires the current service');
+    assert.strictEqual(v.app, v.tool, 'one version for both');
 });
 
 run();
