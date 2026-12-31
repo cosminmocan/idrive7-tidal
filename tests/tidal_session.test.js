@@ -79,6 +79,18 @@ test('a refresh rewrites the file whole: 0600, contract shape, no temporary file
 
 /* ---------- refresh ---------- */
 
+test('a login from before the names were kept gets them with the next refresh, which asks for nothing more; an answer without any leaves them', () => withEnv({ loggedIn: true }, (env) => {
+    assert.strictEqual(readSession(env).names, undefined);
+    env.fake.user = { firstName: 'Ana', lastName: 'Pop' };
+    const go = () => { env.clock.t = readSession(env).expiresAt - 30 * 1000; return env.tidal._get(ME(env), { offset: 0, limit: 2 }); };
+    return go().then(() => {
+        assert.deepStrictEqual(readSession(env).names, { firstName: 'Ana', lastName: 'Pop' });
+        assert.deepStrictEqual([env.fake.counts.refresh, env.fake.requests('/api/v1/sessions').length, env.fake.requests('/api/v1/users/' + env.fake.data.userId).length], [1, 0, 0]);
+        env.fake.user = null;
+        return go();
+    }).then(() => { assert.strictEqual(env.fake.counts.refresh, 2); assert.deepStrictEqual(readSession(env).names, { firstName: 'Ana', lastName: 'Pop' }); });
+}));
+
 test('the token is refreshed shortly before it expires, with tidalapi\'s form, and the new one is used', () => withEnv({ loggedIn: true }, (env) => {
     const before = readSession(env);
     env.clock.t = before.expiresAt - 59 * 1000;

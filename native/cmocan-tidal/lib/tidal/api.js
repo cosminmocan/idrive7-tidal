@@ -20,6 +20,7 @@
 const C = require('./config');
 const E = require('./errors');
 const H = require('./http');
+const namesOf = require('./session').namesOf;
 
 const EXPIRY_MARGIN_MS = 60 * 1000;
 /** RFC 6749's token errors that say nothing about the saved login: it is kept, the request fails with tidal-error */
@@ -48,7 +49,7 @@ function createApi(ctx) {
                     accessToken: j.access_token,
                     refreshToken: typeof j.refresh_token === 'string' && j.refresh_token ? j.refresh_token : s.refreshToken,
                     expiresAt: ctx.now() + Math.max(0, Number(j.expires_in) || 0) * 1000,
-                    userId: s.userId, countryCode: s.countryCode,
+                    userId: s.userId, countryCode: s.countryCode, names: namesOf(j) || s.names,
                 });
                 return undefined;
             }

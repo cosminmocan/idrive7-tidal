@@ -11,7 +11,7 @@
  *   dl.screen(state)         the screen and list on it, told when it is another
  *   dl.input(ev)             a step of the controller, a tap, a button (turns are only counted, told with the next)
  *   dl.word(text, prefs)     true: it was the word, and the setting is there now
- *   dl.poll(prefs, ask)      with each status: the setting sent once when the service has another, then the lines kept
+ *   dl.poll(prefs, ask)      with each status: the setting sent while the service has another (every AGAIN_MS), then the lines kept
  *   dl.changed(key, prefs, ask)   a setting was changed
  *
  * about(): what the app runs on, told once; how(): how it does, once a minute. Node 8.9.4 syntax.
@@ -19,18 +19,27 @@
 const WORD = 'debuglog';
 const KEPT = 60, LINE_MAX = 300, STACK_MAX = 900;
 const SEND_MAX = 40000;              // characters a request: the service takes 64 KB
+const AGAIN_MS = 2000;               // a setting the service did not take (it had just ended, say) is sent again
 const HOW_MS = 60000, MB = 1024 * 1024;
+
+/** a line of car_audio.js or car_volume.js: of what the audio manager answered only numbers and states (it has names of phones too) */
+function known(text) {
+    const at = /^car (?:audio|volume)\b/.test(text) ? text.search(/[[{]/) : -1;
+    if (at < 0) return text;
+    const kept = text.slice(at).match(/"(?:mainConnectionID|sourceID|sinkID|connectionState|delay|amError|volume|muteState)":(?:-?\d{1,9}|"[A-Z]{1,3}_[A-Z_]{1,30}")(?=[,}\]])/g) || [];
+    return text.slice(0, at) + kept.map((x) => x.replace(/"/g, '').replace(':', '=')).join(' ');
+}
 
 function createDebugLog(o) {
     const set = o.settings;
     const has = (prefs) => !!prefs && typeof prefs.debugLog === 'boolean';
     const on = () => set.get('debugShown') === true && set.get('debugLog') === true;
     const now = o.now || Date.now;
-    let lines = [], sent = false, told = false, howAt = 0, cpu = null, where = null, turns = 0;
+    let lines = [], sentAt = null, told = false, howAt = 0, cpu = null, where = null, turns = 0;
 
     function keep(level, args) {
         if (!on()) return;
-        const text = args.map((a) => (a instanceof Error ? a.stack : String(a))).join(' ');
+        const text = known(args.map((a) => (a instanceof Error ? a.stack : String(a))).join(' '));
         // the service's own lines, copied into the app's log for the QR log (svclog.js): it has them
         if (text.slice(0, 5) === 'svc: ') return;
         push({ level: level, text: text.slice(0, level === 'info' ? LINE_MAX : STACK_MAX) });
@@ -82,13 +91,14 @@ function createDebugLog(o) {
             if (typeof set.set === 'function') ['debugLog', 'debugShown'].forEach((k) => { if (set.get(k) === true) set.set(k, false, 'app'); });
             return;
         }
-        if (!sent && prefs.debugLog !== on()) { sent = true; ask('prefs', { debugLog: on() }); }
+        if (prefs.debugLog === on()) sentAt = null; else if (sentAt === null || now() - sentAt >= AGAIN_MS || now() < sentAt) tell(ask);
         if (!on()) { lines = []; told = false; howAt = 0; cpu = null; where = null; return; }
         if (!prefs.debugLog) return;
         try { sample(); } catch (e) { /* the rest goes */ }
         if (lines.length) ask('debug', { app: o.version, lines: take() });
     }
-    function changed(key, prefs, ask) { if ((key === 'debugLog' || key === 'debugShown') && has(prefs)) ask('prefs', { debugLog: on() }); }
+    function tell(ask) { sentAt = now(); ask('prefs', { debugLog: on() }); }
+    function changed(key, prefs, ask) { if ((key === 'debugLog' || key === 'debugShown') && has(prefs)) tell(ask); }
     return { log: log, on: on, event: event, screen: screen, input: input, word: word, poll: poll, changed: changed };
 }
 

@@ -318,6 +318,8 @@ const STATE_FIELDS = {
     session: (e, s) => {
         nestr(e, s, 'accessToken'); nestr(e, s, 'refreshToken'); oneOf(e, s, 'tokenType', ['Bearer']);
         int(e, s, 'expiresAt', 0); int(e, s, 'userId', 1); if (str(e, s, 'countryCode')) need(e, /^[A-Z]{2}$/.test(s.countryCode), 'countryCode must be two capital letters');
+        // names (contract 9): optional
+        if (s.names !== undefined) need(e, isObj(s.names) && Object.keys(s.names).length > 0 && Object.keys(s.names).every((k) => typeof s.names[k] === 'string' && s.names[k].length > 0), 'names must be texts by their names');
     },
     // videoHeight: optional (a file written before videos has none: 720 then)
     // normalize, shuffle, repeat (contract 5): optional (absent: off, off, off)

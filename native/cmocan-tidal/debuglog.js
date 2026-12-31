@@ -13,6 +13,7 @@
  *   dl.event(name, fields)   a measurement; the fields' names are debugclean.js's FIELDS
  *   dl.app({ version, lines: [{ level, text, data }] })   what the app hands over (the `debug` command)
  *   dl.learn(value | object) a secret (debugclean.js)
+ *   dl.wipe()                the login ended: what is kept is deleted, unsent; it stays on, as another install
  *   dl.watch(netx)           netx, its requests told (host, status, how long) and what they carry of the login learned
  *   dl.start() / dl.close()
  *
@@ -23,7 +24,8 @@
  * Sending: Sentry's envelope with one `log` item, at most 100 entries, a minute apart (a few seconds while more waits); only
  * online and while the music does not wait for the network (busy()). An envelope that is lost goes again later, one the
  * server refuses for good is dropped, and its wait (429, Retry-After, X-Sentry-Rate-Limits) is kept. An answer lost on
- * its way back means the entries are there twice. No user and no address are in it, and Sentry is not asked to note the one it
+ * its way back means the entries are there twice. While no name of the account is known (session.json's `names`), what the app
+ * shows by name (a playlist's or a page's title, a message) is left out: nobody could tell whether the driver's is in it. No user and no address are in it, and Sentry is not asked to note the one it
  * came from (`ingest_settings` left out); that it does not keep it is also a setting of the project there.
  * Node 8.9.4.
  */
@@ -53,9 +55,9 @@ function createDebugLog(o) {
     const dir = o.dir, dest = o.dest || null;
     const sendMs = o.sendMs || SEND_MS, moreMs = o.moreMs || MORE_MS, firstMs = o.firstMs || FIRST_MS;
     const maxBytes = o.maxBytes || MAX_BYTES, fileBytes = o.fileBytes || FILE_BYTES;
-    let on = false, run = 0;             // run: another one each time it is turned on or off (an answer from before does not count)
+    let on = false, run = 1;             // run: another one each time it is turned on or off (an answer from before does not count)
     let st = null, files = [], room = null, spaceAt = null, samples = 0, clean = null, trace = null;
-    let mem = [], flushTimer = null, sendTimer = null, statsTimer = null, sending = false, started = false, closed = false, fresh = true;
+    let mem = [], flushTimer = null, sendTimer = null, statsTimer = null, sending = 0, started = false, closed = false, fresh = true;
     let holdUntil = 0, fails = 0, minute = 0, inMinute = 0, dropped = 0, left = 0, said = {};
 
     const file = (n) => path.join(dir, n + '.jsonl');
@@ -67,7 +69,7 @@ function createDebugLog(o) {
         const tmp = path.join(dir, 'state.tmp');
         try { fs.writeFileSync(tmp, JSON.stringify(st) + '\n', { mode: 0o600 }); fs.renameSync(tmp, path.join(dir, 'state.json')); } catch (e) { /* full or read-only: sent twice at worst */ }
     }
-    function open() {
+    function open(knows) {
         try { fs.mkdirSync(dir, 0o700); } catch (e) { /* there */ }
         let s;
         try { s = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')); } catch (e) { s = null; }
@@ -76,13 +78,20 @@ function createDebugLog(o) {
         files = [];
         try { files = fs.readdirSync(dir).map((n) => /^(\d{1,9})\.jsonl$/.exec(n)).filter(Boolean).map((m) => Number(m[1])).sort((a, b) => a - b); } catch (e) { /* none */ }
         if (st.file !== files[0]) { st.file = files[0] || 0; st.sent = 0; }
-        clean = createCleaner({ sessionFile: o.sessionFile, secrets: (o.secrets || []).concat(dest.key), files: o.secretFiles });
+        clean = knows || createCleaner({ sessionFile: o.sessionFile, secrets: (o.secrets || []).concat(dest.key), files: o.secretFiles });
         trace = crypto.randomBytes(16).toString('hex');
-        mem = []; holdUntil = 0; fails = 0; inMinute = 0; dropped = 0; said = {}; fresh = true; room = null; spaceAt = null; samples = 0;
+        mem = []; if (!knows) { holdUntil = 0; fails = 0; } inMinute = 0; dropped = 0; said = {}; fresh = true; room = null; spaceAt = null; samples = 0;
         saveState();
     }
 
     /* ---------- in ---------- */
+    /** the fields that may be told now: what the app shows by name only while the account's own is known */
+    function told(f) {
+        if (!f || f.source !== 'app' || (f.title === undefined && f.message === undefined) || clean.named()) return f;
+        const x = Object.assign({}, f);
+        delete x.title; delete x.message;
+        return x;
+    }
     function add(level, m, fields) {
         if (closed) return;
         const t = mono();
@@ -91,7 +100,7 @@ function createDebugLog(o) {
         let e;
         try {
             e = { t: now(), l: level, m: clean.text(m, TEXT_MAX) };
-            const a = clean.fields(fields);
+            const a = clean.fields(told(fields));
             if (a) e.a = a;
         } catch (x) { left++; return; }
         if (!e.m) return;
@@ -141,7 +150,7 @@ function createDebugLog(o) {
         Object.keys(q.headers || {}).forEach((k) => { if (/^(authorization|cookie|x-tidal-token)$/i.test(k)) { const v = String(q.headers[k]); clean.learn(v.replace(/^\w+\s+/, '')); } });
         const form = (t) => t.split('&').forEach((p) => { const i = p.indexOf('='), v = p.slice(i + 1); if (i > 0 && LOGIN.test(p.slice(0, i)) && v.length >= 6) clean.learn(decodeURIComponent(v.replace(/\+/g, ' '))); });
         if (typeof q.body === 'string' || Buffer.isBuffer(q.body)) form(String(q.body));
-        if (u.query && !/(^|\.)api\.tidal\.com$/.test(u.hostname)) u.query.split('&').forEach((p) => { const v = p.slice(p.indexOf('=') + 1); if (v.length >= 12) clean.learn(v); });
+        if (u.query && !/(^|\.)api\.tidal\.com$/.test(u.hostname)) u.query.split('&').forEach((p) => { const v = p.slice(p.indexOf('=') + 1); if (v.length >= 12) clean.sign(v); });
         else if (u.query) form(u.query);
     }
     /** of an address: the host, and at TIDAL's API the path, without an account's or a session's part */
@@ -150,7 +159,7 @@ function createDebugLog(o) {
         return { host: u.hostname, path: api ? String(u.pathname).replace(/\/(users|sessions)\/[^/]+/g, '/$1/-') : undefined };
     }
     function watch(net) {
-        const told = (kind, q, fn) => {
+        const seen = (kind, q, fn) => {
             if (!on) return fn();
             const at = mono(), u = url.parse(String(q.url || ''));
             const t = Object.assign({ method: q.method || 'GET', kind: kind }, place(u));
@@ -165,7 +174,7 @@ function createDebugLog(o) {
                 return a;
             }, (e) => { end({ error: (e && e.code) || 'error', message: e && e.message }); throw e; });
         };
-        return Object.assign({}, net, { request: (q) => told('whole', q, () => net.request(q)), openStream: (q) => told('stream', q, () => net.openStream(q)) });
+        return Object.assign({}, net, { request: (q) => seen('whole', q, () => net.request(q)), openStream: (q) => seen('stream', q, () => net.openStream(q)) });
     }
 
     /* ---------- out ---------- */
@@ -188,7 +197,7 @@ function createDebugLog(o) {
     /** cleaned once more, with what is known of the login now; and nothing that only shows when the lines are put together */
     function wash(entries) {
         const out = [];
-        entries.forEach((e) => { try { out.push({ t: e.t, l: e.l, m: clean.text(e.m, TEXT_MAX), a: clean.fields(e.a) }); } catch (x) { left++; } });
+        entries.forEach((e) => { try { out.push({ t: e.t, l: e.l, m: clean.text(e.m, TEXT_MAX), a: clean.fields(told(e.a)) }); } catch (x) { left++; } });
         const bad = clean.across(out.map((e) => e.m));
         left += bad.length;
         return out.filter((e, i) => bad.indexOf(i) < 0);
@@ -225,7 +234,9 @@ function createDebugLog(o) {
         return Math.min(s, 24 * 3600) * 1000;
     }
     function send() {
-        if (!on || !started || sending) return;
+        // (sending: the run an envelope is on its way for; one from before the last off and on is none of this one's)
+        if (!on || !started || sending === run) return;
+        later(sendMs);       // whatever happens below, it comes back here
         flush();
         const wait = holdUntil - mono();
         if (wait > 0) return later(Math.min(wait, sendMs));
@@ -234,11 +245,12 @@ function createDebugLog(o) {
         if (!b.entries.length) { done(b); return later(files.length ? moreMs : sendMs); }
         const hold = (ms) => { holdUntil = mono() + ms; };
         const retry = () => { fails++; hold(Math.min(o.retryMs ? o.retryMs * fails : 60000 * Math.pow(2, fails - 1), HOLD_MAX_MS)); };
-        sending = true;
+        sending = r;
+        clearTimeout(sendTimer);
         Promise.resolve().then(() => o.netx.request({ method: 'POST', url: dest.url, body: Buffer.from(envelope(b.entries)), timeoutMs: 20000, maxBytes: 64 * 1024,
             headers: { 'Content-Type': 'application/x-sentry-envelope', 'User-Agent': 'cmocan-tidal', 'X-Sentry-Auth': 'Sentry sentry_version=7, sentry_key=' + dest.key + ', sentry_client=cmocan-tidal/' + o.version } })).then((a) => {
-            sending = false;
             if (r !== run) return;
+            sending = 0;
             const s = a.status, ms = asked(a.headers || {}, s);
             if (s === 429) { hold(ms); return later(sendMs); }
             if (s >= 500 || s === 408 || s < 200 || (s >= 300 && s < 400)) { retry(); return later(sendMs); }
@@ -250,8 +262,8 @@ function createDebugLog(o) {
             later(files.length ? moreMs : sendMs);
         }, () => {
             // no connection, or a certificate that is not theirs (a hotel's login page, a wrong clock): later
-            sending = false;
             if (r !== run) return;
+            sending = 0;
             retry();
             later(sendMs);
         });
@@ -291,8 +303,19 @@ function createDebugLog(o) {
         }
         timers();
     }
+    /** the login ended: none of its entries is sent any more; what is known of it stays known */
+    function wipe() {
+        if (!on) return;
+        const knows = clean;
+        run++;
+        clearTimeout(flushTimer); flushTimer = null;
+        files.forEach((n) => { delete sizes[n]; });
+        rmrf(dir);
+        open(knows);
+        timers();
+    }
     if (o.on === true && dest) { on = true; open(); } else if (fs.existsSync(dir)) rmrf(dir);
-    return { available: !!dest, on: () => on, setOn: setOn, line: line, event: event, app: app, watch: watch,
+    return { available: !!dest, on: () => on, setOn: setOn, wipe: wipe, line: line, event: event, app: app, watch: watch,
         learn: (v) => { if (on) { if (v && typeof v === 'object') clean.learnAll(v); else clean.learn(v); } },
         start: () => { started = true; timers(); },
         close: () => { flush(); closed = true; started = false; clearInterval(statsTimer); clearTimeout(sendTimer); } };

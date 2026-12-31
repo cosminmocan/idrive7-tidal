@@ -506,6 +506,7 @@ function createService(opts) {
                 saved.logout();
                 rmrf(path.join(o.stateDir, 'covers'));
                 cache.clear();
+                dbg.wipe();
                 return {};
             });
         },

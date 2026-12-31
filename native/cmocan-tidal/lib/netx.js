@@ -51,6 +51,8 @@ function classify(err) {
 
 function wrap(err, host) {
     const code = classify(err);
+    // (the certificate's own names are not told: a login page's say where the car is)
+    if (/ALTNAME|altnames/.test(String(err.code || '') + String(err.message || ''))) return netError(code, 'TLS: the certificate is for another name (' + host + ')', { cause: err.code });
     const what = code === 'tidal-error' && /CERT|SIGNATURE|SELF_SIGNED|ISSUER|ALTNAME|UNABLE_TO/.test(String(err.code || '') + String(err.message || ''))
         ? 'TLS: ' : '';
     return netError(code, what + (err.message || String(err)) + ' (' + host + ')', { cause: err.code });

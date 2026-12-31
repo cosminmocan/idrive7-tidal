@@ -925,7 +925,7 @@ last gave this account a stream address (until it does again).
 
 With `prefs {debugLog: true}` (off by default) the service keeps what it logs, what is played, searched and asked for, and how
 the head unit does, in `debug/`, and sends it by itself to the project's Sentry (`debuglog.js`; README.md lists what). Nothing
-of the login is ever in it (`debugclean.js`). `debugLog: false` deletes what is kept. `prefs.debugLog` is in `status` and in the
+of the login is ever in it (`debugclean.js`). `debugLog: false` deletes what is kept, and so does `logout` (the setting stays as it is). `prefs.debugLog` is in `status` and in the
 `prefs` answer only when the service has somewhere to send it to (`debugdest.js`); without, the request is taken and nothing changes.
 
 ```json request
@@ -1091,7 +1091,8 @@ rename) and has `"version": 1`; a file that does not parse or has another versio
 
 ### `session.json` (0600)
 
-`expiresAt` is the access token's end in milliseconds since 1970.
+`expiresAt` is the access token's end in milliseconds since 1970. `names` (contract 9, optional): what TIDAL's token answer calls
+the account (`firstName`, `username`, ...), kept only so that the debug log can leave it out.
 
 ```json state session
 {"version": 1, "tokenType": "Bearer", "accessToken": "eyJ...", "refreshToken": "eyJ...",
@@ -1154,7 +1155,7 @@ The songs kept in the car (contract 8; `saved.js` has the format): `<track id>.b
 ### `debug/`
 
 The debug log (contract 9; `debuglog.js` has the format): `<n>.jsonl`, 64 KB each and 5 MB in all at most (none is written with less than 1 GB free), and `state.json` (a
-random id made when it was turned on). A file goes once it is sent; all of it when `debugLog` is turned off.
+random id made when it was turned on). A file goes once it is sent; all of it when `debugLog` is turned off and at a logout (then a new id).
 
 ---
 
