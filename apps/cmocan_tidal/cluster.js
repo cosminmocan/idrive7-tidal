@@ -269,7 +269,7 @@ function createCluster(o) {
         setImage: (id, w, h, d) => { pixels[id] = { w: w, h: h, d: d }; } });
     function coverOf(coverId) {
         if (!coverId) return null;
-        let c = null;
+        let c;
         try { c = covers.get(coverId); } catch (e) { c = null; }
         return c && pixels[c.id] ? pixels[c.id] : null;
     }

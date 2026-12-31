@@ -69,7 +69,7 @@ function createDebugLog(o) {
     }
     function open() {
         try { fs.mkdirSync(dir, 0o700); } catch (e) { /* there */ }
-        let s = null;
+        let s;
         try { s = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')); } catch (e) { s = null; }
         const good = s && typeof s === 'object' && /^[0-9a-f]{32}$/.test(s.install) && s.sent >= 0;
         st = good ? { install: s.install, file: s.file, sent: s.sent } : { install: crypto.randomBytes(16).toString('hex'), file: 0, sent: 0 };
@@ -147,7 +147,7 @@ function createDebugLog(o) {
     /** of an address: the host, and at TIDAL's API the path, without an account's or a session's part */
     function place(u) {
         const api = /(^|\.)(api|openapi)\.tidal\.com$/.test(u.hostname || '');
-        return { host: u.hostname, path: api ? String(u.pathname).replace(/\/(users|sessions)\/[^\/]+/g, '/$1/-') : undefined };
+        return { host: u.hostname, path: api ? String(u.pathname).replace(/\/(users|sessions)\/[^/]+/g, '/$1/-') : undefined };
     }
     function watch(net) {
         const told = (kind, q, fn) => {

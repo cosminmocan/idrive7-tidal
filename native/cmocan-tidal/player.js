@@ -75,7 +75,7 @@ function createPlayerProcess(opts) {
                 while ((i = out.indexOf('\n')) >= 0) {
                     const line = out.slice(0, i); out = out.slice(i + 1);
                     if (line.slice(0, 4) !== 'MGU ') { if (line) log('player: ' + line.slice(0, 300)); continue; }
-                    let ev = null;
+                    let ev;
                     try { ev = JSON.parse(line.slice(4)); } catch (e) { ev = null; }
                     if (ev && typeof ev === 'object' && typeof ev.ev === 'string') {
                         if (ev.ev !== 'tick') log('player ' + p.pid + ': ' + line.slice(4, 300));

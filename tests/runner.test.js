@@ -59,7 +59,7 @@ test('a test that never finishes fails after its time limit, and the next test s
     assert.notStrictEqual(r.signal, 'SIGTERM', 'the harness itself hung');
     assert.strictEqual(r.status, 1, r.stdout + r.stderr);
     assert.ok(/FAIL never ends[\s\S]*timed out after 300 ms/.test(r.stdout), r.stdout);
-    assert.ok(/ok   after the hang/.test(r.stdout), r.stdout);
+    assert.ok(/ok {3}after the hang/.test(r.stdout), r.stdout);
 });
 
 run();

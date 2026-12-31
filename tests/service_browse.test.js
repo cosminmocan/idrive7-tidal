@@ -57,7 +57,7 @@ test('from the top: sections, links, a page of several sections, a section of ea
     assert.strictEqual(pagesAsked(env).filter((e) => e.path === '/api/v1/pages/mood_party').length, 1, 'read once, not for each section');
 }));
 
-test('what TIDAL does not give: nothing known on a page is an empty list; one of the two top pages missing: the other, and asked again; both: the error', () => withService(async (browse, env, d) => {
+test('what TIDAL does not give: nothing known on a page is an empty list; one of the two top pages missing: the other, and asked again; both: the error', () => withService(async (browse, env) => {
     const top = await browse(), classical = await browse(at(await browse(at(top, 'Genres')), 'Classical'));
     assert.deepStrictEqual([classical.kind, classical.items, classical.total], ['pages', [], 0]);
     await env.tidal.logout();
@@ -133,7 +133,7 @@ test('sections as tidalapi reads them: tracks wrapped with their type, types in 
     assert.deepStrictEqual([songs.length, songs[songs.length - 1].kind], [tracks.length + 1, 'video']);
 }));
 
-test('ids: never a path of TIDAL\'s; one from before is found again by a new service; a made-up one is not found, and nothing but the way to it is asked', () => withService(async (browse, env) => {
+test('ids: never a path of TIDAL\'s; one from before is found again by a new service; a made-up one is not found, and nothing but the way to it is asked', () => withService(async (browse) => {
     const party = await browse(at(await browse(at(await browse(), 'Moods & Activities')), 'Party')), id = at(party, 'Party Tracks');
     assert.ok(!/mood|pages\//.test(JSON.stringify(party.items)));
     for (const bad of ['pages/moods', '../x', '', 5, 'AAAAAAAA']) assert.strictEqual((await browse(null, { page: bad })).error, 'bad-request', String(bad));

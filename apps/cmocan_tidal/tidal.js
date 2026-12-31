@@ -151,7 +151,7 @@ function createApp(ctx, kit) {
         const t = ctx.theme();
         const cv = ctx.canvas(W, H).clear(t.bg);
         const p = progress.at(now()), tg = seeker.target();
-        let vol = null;
+        let vol;
         try { vol = volume.popup(); } catch (e) { vol = null; }
         try {
             const tb = P.tabs(s);

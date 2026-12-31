@@ -39,7 +39,6 @@ const savedDir = (h) => path.join(h.stateDir, 'saved');
 const bins = (h) => { try { return fs.readdirSync(savedDir(h)).filter((n) => /\.bin$/.test(n)).sort(); } catch (e) { return []; } };
 const said = (h, re) => h.logs.some((l) => re.test(l));
 const ids = (a) => a.items.map((t) => t.id);
-const asked = (files, id) => files.requests.filter((r) => r.url === '/t' + id).length;
 /** the track played to its end, n times */
 async function playOut(h, id, n) {
     for (let i = 0; i < n; i++) {

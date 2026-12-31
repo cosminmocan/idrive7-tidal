@@ -125,6 +125,12 @@ dist: player video-player
 usb:
 	@sh tools/dist.sh usb "$(STICK)" "$(FROM)"
 
+# the linters in Docker, all at once: ESLint (also: nothing in the app or the service that the car's Node 8.9.4 lacks),
+# ShellCheck and Ruff; versions pinned in tools/lint.sh and tools/lint/package-lock.json. CI runs it on every push
+.PHONY: lint
+lint:
+	@sh tools/lint.sh
+
 # the kingfisher secret scan on every commit and push (docs/SECRETS.md); run once after cloning
 hooks:
 	@git config core.hooksPath tools/git-hooks && echo "hooks installed: pre-commit and pre-push scan with kingfisher (docs/SECRETS.md)"
@@ -134,7 +140,7 @@ test-hooks:
 	@sh tools/test-git-hooks.sh && sh tools/test-scan-dist.sh && sh tools/test-repo-email.sh
 
 # build, bump the service's and the app's shared version, test, commit, push, publish the Store's catalog release (tools/release.sh);
-# first the release gate: make test, test-player, test-video-player and e2e as x86-64 (tools/release-gate.sh)
+# first the release gate: make lint, test, test-player, test-video-player and e2e as x86-64 (tools/release-gate.sh)
 release:
 	@sh tools/release.sh
 

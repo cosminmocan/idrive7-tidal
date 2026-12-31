@@ -28,7 +28,7 @@ function attempt() {
         over = true;
         clearTimeout(t);
         c.destroy();
-        let a = null;
+        let a;
         try { a = JSON.parse(buf.slice(0, i)); } catch (e) { a = null; }
         if (a && a.id === 1 && a.ok === true && a.state) {
             console.log('cmocan-tidal ' + a.state.version + ' answers: ' + a.state.login + ', ' + (a.state.online ? 'online' : 'offline'));

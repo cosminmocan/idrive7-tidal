@@ -17,7 +17,11 @@ fonts.js takes the 40 px atlas when it has every character of a text, else the 2
 The renderer keeps one copy of an atlas for all apps by family, size and cacheKey: the key is the content's hash.
 Needs Pillow with raqm (pyproject.toml). The atlases are committed: a build needs neither Pillow nor the fonts.
 """
-import hashlib, importlib.util, json, os, sys
+import hashlib
+import importlib.util
+import json
+import os
+import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 FONTS = os.path.join(ROOT, 'kit', 'runtime', 'fonts')
@@ -51,7 +55,7 @@ def latin(font):
         _, var, sizes = b.FAMILIES[name]
         before = json.load(open(os.path.join(FONTS, name + '.json'), encoding='utf-8'))['sizes']
         baked = []
-        for (size, charset), old in zip(sizes, before):
+        for (size, charset), old in zip(sizes, before, strict=False):
             a = b.bake(os.path.basename(font), var, size, charset + LATIN if charset == b.TEXT else charset)
             for code, g in old['glyphs'].items():
                 if a['glyphs'].get(int(code)) != g:

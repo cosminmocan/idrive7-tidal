@@ -110,7 +110,7 @@ test('every module the service loads is in the package', () => {
     // stream A's modules, once merged: each one under lib/ is shipped
     const lib = [];
     (function walk(d, rel) {
-        let names = [];
+        let names;
         try { names = fs.readdirSync(d); } catch (e) { return; }
         names.forEach((n) => { const p = path.join(d, n); if (fs.statSync(p).isDirectory()) walk(p, rel + n + '/'); else if (/\.js$/.test(n)) lib.push(rel + n); });
     })(path.join(DIR, 'lib'), 'lib/');
@@ -166,7 +166,7 @@ test('no file in the package comes from oap-sdk, and nothing requires it', () =>
 function listAll(d) {
     const out = {};
     (function walk(p) {
-        let names = [];
+        let names;
         try { names = fs.readdirSync(p); } catch (e) { return; }
         names.forEach((n) => { const q = path.join(p, n); const s = fs.lstatSync(q); out[path.relative(d, q)] = s.isDirectory() ? 'dir' : s.size; if (s.isDirectory()) walk(q); });
     })(d);

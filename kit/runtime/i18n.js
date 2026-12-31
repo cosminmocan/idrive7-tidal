@@ -42,7 +42,8 @@ function caseLike(word, text) {
     if (/[A-Z]/.test(word) && word === word.toUpperCase()) return text.toUpperCase();
     if (language === 'de') return text;     // (German nouns keep their capital)
     if (/^[A-Z]/.test(word)) return text.charAt(0).toUpperCase() + text.slice(1);
-    if (/^[a-z]/.test(word) && /^.\p{Ll}/u.test(text)) return text.charAt(0).toLowerCase() + text.slice(1);
+    // (a small second letter: Node 8 on the car has no \p{Ll} and throws at it)
+    if (/^[a-z]/.test(word) && text.charAt(1) !== text.charAt(1).toUpperCase()) return text.charAt(0).toLowerCase() + text.slice(1);
     return text;
 }
 let folded, pattern;

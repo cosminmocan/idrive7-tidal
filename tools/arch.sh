@@ -1,3 +1,4 @@
+# shellcheck shell=sh disable=SC2034  # sourced: the scripts that do use these
 # arch.sh - sourced by the test scripts (T1): which CPU the Docker containers run on.
 #   ARCH        arm64 or amd64: from the environment (ARCH=amd64 make test), else this computer's own (`uname -m`;
 #               ARCH_HOST_UNAME stands in for it in tests/arch.test.js)

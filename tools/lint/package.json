@@ -1,0 +1,11 @@
+{
+  "name": "idrive7-tidal-lint",
+  "private": true,
+  "description": "The linters' own packages, for this computer and CI only: nothing here goes to the car (make lint)",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-n": "18.6.0",
+    "globals": "17.15.1"
+  }
+}

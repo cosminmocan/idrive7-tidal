@@ -99,7 +99,7 @@ const WAYS = {
 function leaks(out, v) {
     const squeezed = out.replace(/\\n/g, '').replace(/[\s"',\\]+/g, ''), all = [out, squeezed];
     try { all.push(decodeURIComponent(squeezed)); } catch (e) { /* not that */ }
-    (squeezed.match(/[\w+\/-]{8,}/g) || []).forEach((w) => { for (let k = 0; k < 4; k++) all.push(Buffer.from(w.slice(k), 'base64').toString('latin1')); all.push(Buffer.from(w, 'hex').toString('latin1')); });
+    (squeezed.match(/[\w+/-]{8,}/g) || []).forEach((w) => { for (let k = 0; k < 4; k++) all.push(Buffer.from(w.slice(k), 'base64').toString('latin1')); all.push(Buffer.from(w, 'hex').toString('latin1')); });
     const n = Math.min(8, v.length), parts = pieces(v, n);
     return parts.filter((p) => all.some((t) => t.toLowerCase().indexOf(p.toLowerCase()) >= 0));
 }
@@ -414,7 +414,8 @@ test('the real service, off: plays, and nothing comes to the server; turned on: 
             ['audio: org.example took the speakers: pausing', { source: 'app' }], ['track ' + IDS[0] + ': downloaded, 700001 bytes', { source: 'service' }], ['track ' + IDS[0] + ': download broke at byte 300000'], ['cover x: [removed]'], ['the code [removed]']];
         want.forEach((w) => { if (w[1]) Object.keys(w[1]).forEach((k) => { if (w[1][k] === undefined) delete w[1][k]; }); });
         const missing = () => want.filter((w) => !has(w[0], w[1]));
-        try { await until(() => !missing().length, 8000); } catch (e) { throw new Error('not sent: ' + JSON.stringify(missing()) + '\n' + all().map((e) => e.body + ' ' + JSON.stringify(e.attributes)).join('\n').slice(0, 9000)); }
+        await until(() => !missing().length, 8000).catch(() => { /* what is missing is told next */ });
+        assert.ok(!missing().length, 'not sent: ' + JSON.stringify(missing()) + '\n' + all().map((e) => e.body + ' ' + JSON.stringify(e.attributes)).join('\n').slice(0, 9000));
         const raw = sentry.got.map((r) => r.url + JSON.stringify(Object.assign({}, r.headers, { host: 0 })) + r.text).join('\n');
         [LOGIN.accessToken, LOGIN.refreshToken, String(LOGIN.userId), LOGIN.userName, SIGNED, 'link.tidal.com/ABCDE', os.hostname()].forEach((v) => assert.deepStrictEqual(leaks(raw, v), [], 'sent: ' + v));
         ['"token"', '"QZ"', '10.0.0.2', '10.0.0.1'].forEach((v) => assert.ok(raw.indexOf(v) < 0, 'sent: ' + v));

@@ -122,7 +122,7 @@ const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const SCRUBBED_URL = 'https://stream.example.invalid/track';
 /** a playbackinfo manifest (base64): a BTS one (JSON) keeps its format with its addresses replaced; any other is dropped */
 function scrubManifest(m) {
-    let j = null;
+    let j;
     try { j = JSON.parse(Buffer.from(String(m), 'base64').toString('utf8')); } catch (e) { j = null; }
     if (!j || typeof j !== 'object' || Array.isArray(j)) return 'redacted (not a BTS manifest)';
     const out = scrub(j);
@@ -437,7 +437,7 @@ function main(o) {
             }));
             if (!to) return undefined;
             print('  a link of ' + name + ': ' + to);
-            return /^pages\/[A-Za-z0-9_\/-]+$/.test(to) ? ask(name + '_link', to, page) : undefined;
+            return /^pages\/[A-Za-z0-9_/-]+$/.test(to) ? ask(name + '_link', to, page) : undefined;
         }
         const ORDERS = { tracks: ['NAME', 'ARTIST', 'ALBUM', 'DATE', 'LENGTH'], albums: ['NAME', 'ARTIST', 'DATE', 'RELEASE_DATE'], artists: ['NAME', 'DATE'], videos: ['NAME', 'ARTIST', 'DATE'] };
         const steps = [];
@@ -474,7 +474,7 @@ function main(o) {
         const words = (n) => Object.keys(n).sort().map((k) => k + ' ' + n[k]).join(', ') || 'none';
         const modules = (a) => itemsOf({ items: a && a.json && a.json.rows }).reduce((l, r) => l.concat((r && r.modules) || []), []).filter(isObj);
         steps.push(() => {
-            const m = seen.reduce((l, a) => l.concat(modules(a)), []).filter((x) => isObj(x.showMore) && /^\/?pages\/[A-Za-z0-9_\/-]+$/.test(String(x.showMore.apiPath)))[0];
+            const m = seen.reduce((l, a) => l.concat(modules(a)), []).filter((x) => isObj(x.showMore) && /^\/?pages\/[A-Za-z0-9_/-]+$/.test(String(x.showMore.apiPath)))[0];
             if (!m) { c.showMore = { outcome: 'none' }; print('  "show more": none on the pages read'); return undefined; }
             return get(String(m.showMore.apiPath).replace(/^\//, ''), { deviceType: 'BROWSER', limit: 1000 }).then((j) => {
                 const s = modules({ json: j }).sort((a, b) => itemsOf(b.pagedList).length - itemsOf(a.pagedList).length)[0] || {}, x = c.showMore = { outcome: 'ok', here: itemsOf(m.pagedList).length, hereTotal: totalOf(m.pagedList), there: itemsOf(s.pagedList).length, thereTotal: totalOf(s.pagedList) };

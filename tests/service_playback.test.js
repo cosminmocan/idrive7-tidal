@@ -158,7 +158,7 @@ test('prev after 3 s restarts the track; before, it goes back one', async () => 
 
 test('a track that is not available is skipped, and the skip is reported', async () => {
     const files = await createFileServer({ size: 50000 });
-    const h = await setup(files, { tidal: { streamUrl: (id, q) => (id === 1 ? { error: 'not-available' } : { url: files.url('t' + id), codec: 'flac', quality: 'HIGH' }) } });
+    const h = await setup(files, { tidal: { streamUrl: (id) => (id === 1 ? { error: 'not-available' } : { url: files.url('t' + id), codec: 'flac', quality: 'HIGH' }) } });
     try {
         await h.req({ cmd: 'play', tracks: [1, 2], index: 0 });
         await until(() => recorded(h, 2), 8000, 'the second track');
@@ -539,7 +539,7 @@ test('the position of a seek is kept in queue.json', async () => {
 test('the service ends the player and the client before it exits', async () => {
     const files = await createFileServer({ size: 50000 });
     let atExit = null;
-    const h = await setup(files, { seconds: '100', service: { exit: (code) => { atExit = h.pids.player.concat(h.pids.client).filter(alive); } } });
+    const h = await setup(files, { seconds: '100', service: { exit: () => { atExit = h.pids.player.concat(h.pids.client).filter(alive); } } });
     try {
         await h.req({ cmd: 'play', tracks: [1], index: 0 });
         await until(() => st(h).then((x) => x.state === 'playing'), 8000, 'playing');
