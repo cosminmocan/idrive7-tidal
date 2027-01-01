@@ -245,8 +245,9 @@ function createService(opts) {
         boot: () => { try { return Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000; } catch (e) { return null; } } }, o.debugClocks || {}));
     /** the uplink's interface, by name (its address is not told) */
     function uplink() { try { return JSON.parse(fs.readFileSync(o.leasePath, 'utf8')).interface; } catch (e) { return undefined; } }
+    const eqText = () => (eq().some((x) => x !== 0) ? eq().join(' ') : 'off');
     function debugSettings() {
-        return { quality: prefs.quality, video_height: videoHeight(), even_volume: normalize(), keep_songs: prefs.keepSongs === true, equalizer: eq().some((x) => x !== 0) ? eq().join(' ') : 'off', shuffle: prefs.shuffle === true, repeat: prefs.repeat || 'off' };
+        return { quality: prefs.quality, video_height: videoHeight(), even_volume: normalize(), keep_songs: prefs.keepSongs === true, equalizer: eqText(), shuffle: prefs.shuffle === true, repeat: prefs.repeat || 'off' };
     }
     /** a measurement of playback.js; song: [id, kind] is told with what is known of it */
     function debugPlay(name, f) {
@@ -411,7 +412,7 @@ function createService(opts) {
     const pb = createPlayback({
         // an address given is TIDAL's word that the account is good
         tidal: Object.assign({}, tidal, { streamUrl: (id, q) => tidal.streamUrl(id, q).then((r) => { saved.confirmed(); return r; }) }),
-        debug: debugPlay, debugTick: (ev) => { if (dbg.on()) sound.tick(ev); }, saved: saved, aheadTracks: o.aheadTracks, maxTrack: o.maxTrack, aheadBudget: o.aheadBudget, localSkipMs: o.localSkipMs, netx: netx, log: log, now: mono, retryWaits: o.retryWaits, outageMs: o.outageMs, segmentTries: o.segmentTries,
+        debug: debugPlay, debugTick: (ev) => { if (dbg.on()) sound.tick(ev, eqText()); }, saved: saved, aheadTracks: o.aheadTracks, maxTrack: o.maxTrack, aheadBudget: o.aheadBudget, localSkipMs: o.localSkipMs, netx: netx, log: log, now: mono, retryWaits: o.retryWaits, outageMs: o.outageMs, segmentTries: o.segmentTries,
         quality: () => prefs.quality,
         videoHeight: videoHeight,
         trackInfo: trackInfo,

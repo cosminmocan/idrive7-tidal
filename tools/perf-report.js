@@ -22,17 +22,24 @@ const { execFileSync } = require('child_process');
 const TARGET = 'cosmin-mocan/tidal-car', MIN = 10, WORSE_BY = 0.25, LONG_MS = 5000;
 const LIMIT = 1000, PAGES = 20;         // entries the command line gives at most at once; so often it is asked for older ones
 const NUMBERS = ['ms', 'n', 'p50_ms', 'p95_ms', 'max_ms', 'xruns', 'late_ms', 'ticks', 'started_ms', 'first_status_ms', 'first_draw_ms', 'app_mb', 'app_cpu_pct', 'rss_mb', 'cgroup_mb', 'cpu_pct', 'cpu_service_pct', 'cpu_player_pct',
-    'load1', 'iowait_pct', 'disk_write_mb', 'throttled_ms', 'span_s'];
-const TEXTS = ['what', 'why', 'cmd', 'host', 'state', 'error', 'source', 'version'];
-const MESSAGES = ['start', 'silence', 'command', 'http', 'perf', 'sound of a song', 'car', 'app about', 'app sample', 'sample'];
+    'load1', 'status', 'iowait_pct', 'disk_write_mb', 'throttled_ms', 'span_s', 'player_cpu_pct', 'eq_cpu_pct'];
+const TEXTS = ['what', 'why', 'cmd', 'host', 'state', 'error', 'source', 'version', 'equalizer'];
+const MESSAGES = ['start', 'no sound', 'silence', 'command', 'http', 'perf', 'sound of a song', 'car', 'app about', 'app sample', 'sample'];
 
 /**
  * The measures: of: an entry's value or null, one list a name; least: a smaller difference than this is none. per: counted, not
  * measured: [name, how many it adds, out of how many it adds], told per 100; 'one': each is one of them or not, 'any': one may have several.
  */
-const failed = (what, e) => [[what + ': all', e.error ? 1 : 0, 1]].concat(e.cmd || e.host ? [[what + ': ' + (e.cmd || e.host), e.error ? 1 : 0, 1]] : []);
+// (a request the server refused has no error, only its status)
+const bad = (e) => !!e.error || e.status >= 400;
+const failed = (what, e) => [[what + ': all', bad(e) ? 1 : 0, 1]].concat(e.cmd || e.host ? [[what + ': ' + (e.cmd || e.host), bad(e) ? 1 : 0, 1]] : []);
+/** a song's equalizer: 'on' or 'off'; null: none told, or changed in the middle */
+const bands = (e) => (e.m !== 'sound of a song' || !e.equalizer || e.equalizer === 'changed' ? null : e.equalizer === 'off' ? 'off' : 'on');
+/** a song that did not sound: not one that was skipped before it could */
+const mute = (e) => e.m === 'no sound' && (!!e.error || e.ms > LONG_MS);
 const MEASURES = [
     { per: 'one', of: (e) => (e.m === 'start' && e.ms !== undefined ? [['until sound: over ' + LONG_MS / 1000 + ' s, of 100', e.ms > LONG_MS ? 1 : 0, 1]] : []), least: 5 },
+    { per: 'one', of: (e) => (e.m === 'start' || mute(e) ? [['songs that never sounded, of 100', e.m === 'start' ? 0 : 1, 1]] : []), least: 2 },
     { per: 'any', of: (e) => (e.m === 'start' ? [['silences: in 100 songs', 0, 1]] : e.m === 'silence' ? [['silences: in 100 songs', 1, 0]] : []), least: 5 },
     { per: 'one', of: (e) => (e.m === 'sound of a song' && e.xruns !== undefined ? [['sound: songs that ran dry, of 100', e.xruns > 0 ? 1 : 0, 1]] : []), least: 5 },
     { per: 'one', of: (e) => (e.m === 'command' ? failed('failed, of 100 commands', e) : []), least: 2 },
@@ -40,11 +47,14 @@ const MEASURES = [
     { of: (e) => (e.m === 'start' ? ['until sound: ' + (e.why === 'next' || e.why === 'prev' || e.why === 'jump' ? 'next' : e.why), e.ms] : null), unit: 'ms', least: 100 },
     { of: (e) => (e.m === 'silence' ? ['silences: how long', e.ms] : null), unit: 'ms', least: 200 },
     { of: (e) => (e.m === 'command' && !e.error ? ['command: ' + e.cmd, e.ms] : null), unit: 'ms', least: 50 },
-    { of: (e) => (e.m === 'http' && !e.error ? ['internet: ' + e.host, e.ms] : null), unit: 'ms', least: 100 },
+    { of: (e) => (e.m === 'http' && !bad(e) ? ['internet: ' + e.host, e.ms] : null), unit: 'ms', least: 100 },
     { of: (e) => (e.m === 'perf' ? [e.what + ', most of them', e.p50_ms] : null), unit: 'ms', least: 2 },
     { of: (e) => (e.m === 'perf' ? [e.what + ', the slow ones', e.p95_ms] : null), unit: 'ms', least: 10 },
     { of: (e) => (e.m === 'sound of a song' ? ['sound: runs dry a song', e.xruns] : null), unit: '', least: 1 },
     { of: (e) => (e.m === 'sound of a song' ? ['sound: most late in a song', e.late_ms] : null), unit: 'ms', least: 5 },
+    // (with and without it, one below the other: what the equalizer costs)
+    { of: (e) => (bands(e) ? ['a song: processor, equalizer ' + bands(e) + ', all of the player', e.player_cpu_pct] : null), unit: '%', least: 1 },
+    { of: (e) => (bands(e) ? ['a song: processor, equalizer ' + bands(e) + ', the equalizer alone', e.eq_cpu_pct] : null), unit: '%', least: 0.3 },
     { of: (e) => (e.m === 'car' ? ['start: the service', e.started_ms] : null), unit: 'ms', least: 200 },
     { of: (e) => (e.m === 'app about' ? ['start: the app, to the service\'s first answer', e.first_status_ms] : null), unit: 'ms', least: 200 },
     { of: (e) => (e.m === 'app about' ? ['start: the app\'s first picture', e.first_draw_ms] : null), unit: 'ms', least: 50 },
@@ -103,7 +113,7 @@ function compare(entries, oldR, newR) {
     });
     return { old: a, new: b, rows: Object.keys(rows).sort().map((k) => {
         if (rows[k].per) return share(rows[k]);
-        const r = rows[k], of = (v) => ({ n: v.length, mid: v.length ? Math.round(middle(v) * 10) / 10 : null }), x = of(r.a), y = of(r.b);
+        const r = rows[k], of = (v) => ({ n: v.length, mid: v.length ? Math.round(middle(v) * 100) / 100 : null }), x = of(r.a), y = of(r.b);
         const d = x.n && y.n ? y.mid - x.mid : null, far = d !== null && Math.abs(d) > r.least && Math.abs(d) > x.mid * WORSE_BY;
         return { name: k, unit: r.unit, old: x, new: y, change: d !== null && x.mid > 0 ? Math.round(d / x.mid * 100) : null,
             verdict: !x.n || !y.n ? 'only one' : x.n < MIN || y.n < MIN ? 'few' : !far ? 'same' : d > 0 ? 'WORSE' : 'better' };

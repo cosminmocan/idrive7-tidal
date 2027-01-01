@@ -46,6 +46,12 @@ public:
             at_[k] = {cos(w), sin(w), cos(2 * w), sin(2 * w)};
         }
     }
+    /* run, and its processor time told in the ticks: what the equalizer costs in the car (flat, it costs next to nothing) */
+    void timed(int16_t *s, size_t n) {
+        const double t = cpu(CLOCK_THREAD_CPUTIME_ID);
+        run(s, n);
+        g_sound.eq_ns += (unsigned long long) (std::max(0.0, cpu(CLOCK_THREAD_CPUTIME_ID) - t) * 1e9);
+    }
     /* n frames of stereo, in place */
     void run(int16_t *s, size_t n) {
         if (!started_) { started_ = true; for (int i = 0; i < kEqBands; i++) db_[i] = g_eq[i] / 100.0; make(); now_ = level_ = full_; std::fill(want_, want_ + kHold, full_); }

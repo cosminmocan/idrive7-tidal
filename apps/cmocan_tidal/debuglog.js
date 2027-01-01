@@ -113,7 +113,7 @@ function createDebugLog(o) {
         ask('debug', { app: o.version, lines: l }).then((a) => { if (!a.ok && a.error !== 'bad-request' && r === run && on()) lines = l.concat(lines).slice(-KEPT); });
     }
     function tell(ask) { sentAt = now(); ask('prefs', { debugLog: on() }); }
-    function changed(key, prefs, ask) { if ((key === 'debugLog' || key === 'debugShown') && has(prefs)) { run++; lines = []; perfAt = null; perf.forget(); tell(ask); } }
+    function changed(key, prefs, ask) { if ((key === 'debugLog' || key === 'debugShown') && has(prefs)) { run++; lines = []; howAt = 0; cpu = null; perfAt = null; perf.forget(); tell(ask); } }
     return { log: log, on: on, event: event, measure: measure, beat: beat, screen: screen, input: input, word: word, poll: poll, changed: changed };
 }
 

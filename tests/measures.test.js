@@ -80,12 +80,25 @@ test('the report: what goes wrong now and then is WORSE though the middle stays,
     const plays = (r, n, silent) => many(n, r, 'start', () => ({ why: 'next', 'tags[ms,number]': 900 })).concat(many(silent, r, 'silence', () => ({ 'tags[ms,number]': 700 })));
     const asks = (r, n, bad) => many(n, r, 'command', (i) => (i < bad ? { cmd: 'play', error: 'offline' } : { cmd: 'play', 'tags[ms,number]': 9 }));
     const nets = (r, n, bad) => many(n, r, 'http', (i) => (i < bad ? { host: 'x.tidal.com', error: 'timeout' } : { host: 'x.tidal.com', 'tags[ms,number]': 9 }));
+    const refused = (r, n, no) => many(n, r, 'http', (i) => ({ host: 'y.tidal.com', 'tags[status,number]': i < no ? 403 : 200, 'tags[ms,number]': 9 }));
+    const mute = (r, n, no) => many(n - no, r, 'start', () => ({ why: 'play', 'tags[ms,number]': 900 })).concat(many(no, r, 'no sound', (i) => (i % 2 ? { error: 'decode', 'tags[ms,number]': 100 } : { 'tags[ms,number]': 9000 })),
+        many(7, r, 'no sound', () => ({ 'tags[ms,number]': 300 })));   // (skipped before they could sound: in neither number)
     const long = (r, n, slow) => many(n, r, 'start', (i) => ({ why: 'play', 'tags[ms,number]': i < slow ? 9000 : 900 }));
-    [[songs, 'sound: songs that ran dry, of 100'], [plays, 'silences: in 100 songs'], [asks, 'failed, of 100 commands: play'], [asks, 'failed, of 100 commands: all'], [nets, 'failed, of 100 requests: x.tidal.com'], [long, 'until sound: over 5 s, of 100']].forEach((x) => {
+    [[songs, 'sound: songs that ran dry, of 100'], [plays, 'silences: in 100 songs'], [asks, 'failed, of 100 commands: play'], [asks, 'failed, of 100 commands: all'], [nets, 'failed, of 100 requests: x.tidal.com'], [refused, 'failed, of 100 requests: y.tidal.com'], [refused, 'failed, of 100 requests: all'], [mute, 'songs that never sounded, of 100'], [long, 'until sound: over 5 s, of 100']].forEach((x) => {
         const of = (a, b) => verdicts(x[0].apply(null, ['0.1.9'].concat(a)).concat(x[0].apply(null, ['0.1.10'].concat(b))))[x[1]];
         assert.deepStrictEqual([of([40, 0], [40, 12]), of([40, 12], [40, 0]), of([40, 12], [40, 12]), of([40, 0], [40, 1]), of([9, 0], [40, 12])], ['WORSE', 'better', 'same', 'same', 'few'], x[1]);
     });
+    const times = R.compare(refused('0.1.9', 40, 0).concat(refused('0.1.10', 40, 12)).map(R.entry)).rows.filter((r) => r.name === 'internet: y.tidal.com')[0];
+    assert.deepStrictEqual([times.old.n, times.new.n], [40, 28], 'how long a refusal took is no time of an answer');
     assert.strictEqual(verdicts(songs('0.1.9', 40, 0).concat(songs('0.1.10', 40, 12)))['sound: runs dry a song'], 'same', 'which the middle alone does not show');
+});
+
+test('the report: what the equalizer costs, songs with it and without it apart; one changed in the middle in neither', () => {
+    const songs = (r, eq, all, own) => many(12, r, 'sound of a song', () => ({ equalizer: eq, 'tags[player_cpu_pct,number]': all, 'tags[eq_cpu_pct,number]': own }));
+    const c = R.compare(songs('0.1.9', 'off', 3, 0.02).concat(songs('0.1.10', 'off', 3, 0.02), songs('0.1.10', '6 0 0 0 0 0 0 0 0 0', 3.6, 0.55), songs('0.1.10', 'changed', 9, 9)).map(R.entry));
+    const row = (n) => { const x = c.rows.filter((r) => r.name === 'a song: processor, equalizer ' + n)[0]; return [x.old.mid, x.new.mid, x.new.n, x.verdict]; };
+    assert.deepStrictEqual([row('on, all of the player'), row('on, the equalizer alone'), row('off, all of the player'), row('off, the equalizer alone')],
+        [[null, 3.6, 12, 'only one'], [null, 0.55, 12, 'only one'], [3, 3, 12, 'same'], [0.02, 0.02, 12, 'same']]);
 });
 
 test('the report: what has grown is told a minute, whatever time it covers; without that time it is no value', () => {
@@ -119,9 +132,9 @@ test('the report: of each release all that was sent, however much the newer one 
     const base = Date.now() - 20 * 86400000, when = (s) => new Date(base + Math.floor(s) * 1000).toISOString().slice(0, 19) + '+00:00';
     const sent = (r, m, n, from, every) => Array.from({ length: n }, (x, i) => ({ timestamp: when(from + i * every), message: m, 'sentry.release': 'cmocan-tidal@' + r, 'tags[ms,number]': 5, cmd: 'search', state: 'playing', 'tags[rss_mb,number]': 50 }));
     // (several a second: the pages' edges fall into one)
-    const all = sent('0.1.8', 'car', 1, 0, 1).concat(sent('0.1.9', 'car', 2, 10, 1), sent('0.1.10', 'car', 2, 9000, 1), sent('0.1.9', 'command', 30, 20, 1), sent('0.1.10', 'command', 2500, 9000, 0.3), sent('0.1.10', 'sample', 12, 9000, 60), sent('0.1.10', 'app sample', 12, 9000, 60));
+    const all = sent('0.1.8', 'car', 1, 0, 1).concat(sent('0.1.9', 'car', 2, 10, 1), sent('0.1.10', 'car', 2, 9000, 1), sent('0.1.9', 'command', 30, 20, 1), sent('0.1.10', 'command', 2500, 9000, 0.3), sent('0.1.10', 'sample', 12, 9000, 60), sent('0.1.10', 'app sample', 12, 9000, 60), sent('0.1.10', 'no sound', 3, 9000, 60));
     const asked = [], got = R.read('30d', commandLine(all, asked)), count = (r, m) => got.filter((e) => e['sentry.release'] === 'cmocan-tidal@' + r && e.message === m).length;
-    assert.deepStrictEqual([count('0.1.8', 'car'), count('0.1.9', 'command'), count('0.1.10', 'command'), count('0.1.10', 'sample'), count('0.1.10', 'app sample')], [0, 30, 2500, 12, 12]);
+    assert.deepStrictEqual([count('0.1.8', 'car'), count('0.1.9', 'command'), count('0.1.10', 'command'), count('0.1.10', 'sample'), count('0.1.10', 'app sample'), count('0.1.10', 'no sound')], [0, 30, 2500, 12, 12, 3]);
     const row = R.compare(got.map(R.entry)).rows.filter((r) => r.name === 'command: search')[0];
     assert.deepStrictEqual([row.old.n, row.new.n, row.verdict], [30, 2500, 'same']);
     const two = []; R.read('30d', commandLine(all, two), '0.1.8', '0.1.10');

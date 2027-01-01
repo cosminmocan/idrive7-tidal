@@ -240,6 +240,20 @@ test('off: no line, act or screen is kept for later; on: of what the audio manag
     assert.deepStrictEqual(out.slice(-3), lists, 'the app\'s own log has them as before');
 });
 
+test('turned off and on again with no status between: the processor\'s share is not told for the time it was off', () => {
+    const v = { debugShown: true, debugLog: true }, sent = [];
+    let clock = 1e12;
+    const dl = D.createDebugLog({ log: { info() {}, warn() {}, error() {} }, settings: { get: (k) => v[k] }, version: '1.0.0', now: () => clock });
+    const ask = (cmd, p) => { if (cmd === 'debug') sent.push.apply(sent, p.lines); return Promise.resolve({ ok: true }); };
+    const minute = () => { clock += 60001; dl.poll({ debugLog: true }, ask); return sent.filter((l) => l.text === 'app sample').map((l) => l.data.app_cpu_pct !== undefined); };
+    assert.deepStrictEqual(minute(), [false]);
+    assert.deepStrictEqual(minute(), [false, true]);
+    v.debugLog = false; dl.changed('debugLog', { debugLog: true }, ask);
+    v.debugLog = true; dl.changed('debugLog', { debugLog: true }, ask);
+    assert.deepStrictEqual(minute(), [false, true, false]);
+    assert.deepStrictEqual(minute(), [false, true, false, true]);
+});
+
 test('the lines kept: the last 60, cut, none of the service\'s own; what one request cannot take goes with the next', () => {
     const v = { debugShown: true, debugLog: true }, out = [], asked = [];
     let clock = 1000;

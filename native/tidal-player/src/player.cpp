@@ -283,7 +283,7 @@ void output_thread() {
             if (!g_q.eof() && !g_quit) { logf("the input ran dry at %.2f s: buffering", g_clock.now()); g_clock.set_stalled(true); }
             continue;
         }
-        eq.run(buf.data(), n);
+        eq.timed(buf.data(), n);
         const int v = g_volume_milli.load();
         if (v != 1000)
             for (size_t i = 0; i < n * 2; i++) buf[i] = (int16_t) ((int32_t) buf[i] * v / 1000);

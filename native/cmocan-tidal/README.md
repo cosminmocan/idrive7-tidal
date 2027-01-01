@@ -73,7 +73,8 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
     picture, an answer to the app, how late each process gets to run) how many, the middle, the slow ones (95 %), the slowest (`measures.js`);
     with the times above they tell whether a release made something slower: `node tools/perf-report.js` puts two next to each other;
   - `screen`, `act`, `input`, `button`, `message`, `app about`, `app sample`: what is on the screen and pressed, whether the car moves, the renderer;
-  - `sound` when the device does not do as it should and `sound of a song` for each song: runs dry, frames lost, how late the player's thread
+  - `sound` when the device does not do as it should and `sound of a song` for each song: what the player took of the processor and the
+    equalizer alone of that (% of one core), runs dry, frames lost, how late the player's thread
     woke, what the device held, the rate it really took, the unit's load then; `woke`, `stood still`, `time set`: the head unit slept (its boot clock
     against the monotonic one), and with each song after that how long ago and whether the connection to the speakers is still the one from before
     (`debugsound.js`); `route`, `connections`: that connection made, ended, lost or taken, its number and age, and the audio manager's whole list

@@ -4,9 +4,10 @@
  * looks; nothing is connected, started or changed by it.
  *
  *   const s = createSound({ event(name, fields), load() -> fields, mono });
- *   s.tick(ev)       a player's tick (docs/PROTOCOL.md, contract 9): one that is not as it should be is told, with the unit's load
+ *   s.tick(ev, eq)   eq: the equalizer's bands as text, or 'off'. ev: a player's tick (docs/PROTOCOL.md, contract 9): one that is not as it should be is told, with the unit's load
  *                    then; at most one every 5 s and 60 a song, the ones between counted in it
- *   s.end()          the song's sum, or null when its player told nothing of a device
+ *   s.end()          the song's sum, or null when its player told nothing of a device; in it what the player and its equalizer
+ *                    alone took of the processor while it sounded (% of one core), and the equalizer ('changed': not the same all along)
  *
  *   const w = createWake({ event, log, mono, now, boot() -> ms since the unit's start, asleep too });
  *   w.check()        every few seconds: asleep (the boot clock went on, the monotonic one stood), standing still (we were not
@@ -25,20 +26,23 @@ const EVERY = 5000, A_SONG = 60, SETTLED = 4;   // (the first ticks fill the dev
 const ASLEEP = 5000, STILL = 60000, JUMP = 5000;
 
 function createSound(o) {
-    const fresh = () => ({ ticks: 0, bad: 0, told: 0, toldAt: -Infinity, x: 0, d: 0, taken: 0, ms: 0, late: 0, min: null, max: null, again: 0, part: 0, w: { taken: 0, ms: 0 }, now: null });
+    const fresh = () => ({ ticks: 0, bad: 0, told: 0, toldAt: -Infinity, x: 0, d: 0, taken: 0, ms: 0, late: 0, min: null, max: null, again: 0, part: 0, w: { taken: 0, ms: 0 }, now: null, eq: undefined, cpu: { ms: 0, all: 0, eq: 0 } });
     let s = fresh();
     const add = (t, ev, dx, dd) => {
         t.xruns += dx; t.dropped += dd; t.again += ev.again || 0; t.part += ev.part || 0; t.late_ms = Math.max(t.late_ms, ev.late_ms || 0); t.ticks++;
         if (ev.delay_min_ms !== undefined) { t.delay_min_ms = Math.min(t.delay_min_ms === undefined ? Infinity : t.delay_min_ms, ev.delay_min_ms); t.delay_max_ms = Math.max(t.delay_max_ms || 0, ev.delay_max_ms); }
     };
+    const pct = (x) => Math.round(x * 10000) / 100;
     const none = () => ({ xruns: 0, dropped: 0, again: 0, part: 0, late_ms: 0, ticks: 0 });
-    function tick(ev) {
+    function tick(ev, eq) {
         if (ev.taken_ms === undefined) return;
         const dx = Math.max(0, ev.xruns - s.x), dd = Math.max(0, (ev.dropped || 0) - s.d);
         s.x = ev.xruns; s.d = ev.dropped || 0;
         if (ev.state !== 'playing') { s.w = { taken: 0, ms: 0 }; return; }
         s.sum = s.sum || none();
         add(s.sum, ev, dx, dd);
+        s.eq = s.eq === undefined || s.eq === eq ? eq : 'changed';
+        if (ev.cpu_ms !== undefined) { s.cpu.ms += ev.taken_ms; s.cpu.all += ev.cpu_ms; s.cpu.eq += ev.eq_ms; }
         if (++s.ticks >= SETTLED) { s.taken += ev.taken; s.ms += ev.taken_ms; s.w.taken += ev.taken; s.w.ms += ev.taken_ms; }
         let rate = null;
         if (s.w.ms >= WINDOW) { rate = s.w.taken / s.w.ms * 1000; s.w = { taken: 0, ms: 0 }; }
@@ -54,7 +58,8 @@ function createSound(o) {
         const e = s;
         s = fresh();
         if (!e.sum) return null;
-        return Object.assign(e.sum, { abnormal: e.bad, rate_hz: e.ms > 0 ? Math.round(e.taken / e.ms * 1000) : undefined });
+        return Object.assign(e.sum, { abnormal: e.bad, rate_hz: e.ms > 0 ? Math.round(e.taken / e.ms * 1000) : undefined },
+            e.cpu.ms > 0 ? { player_cpu_pct: pct(e.cpu.all / e.cpu.ms), eq_cpu_pct: pct(e.cpu.eq / e.cpu.ms), equalizer: e.eq } : {});
     }
     return { tick: tick, end: end };
 }
