@@ -287,6 +287,11 @@ void output_thread() {
         if (!sink.is_open()) g_dev_ok = false;
         written += n;
         g_written = written;
+        if (sink.stuck()) {
+            g_clock.set_stalled(true);
+            g_clock.set_back((double) (written - sink.unheard()) / kRate);
+            if (!sink.mend()) g_dev_ok = false;
+        }
     }
     /* the last of it is heard before the end */
     while (!g_quit && g_clock.now() * kRate < (double) written) sleep_s(0.005);

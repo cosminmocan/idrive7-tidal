@@ -1015,7 +1015,8 @@ second and keeps decoding into its queue meanwhile. After **30 s** without the d
 `tick` every 500 ms: `pos` (seconds played), `state` (`playing`, `paused`, `buffering`), `buffered` (seconds
 queued), `dropped` (sound frames lost, total). Before playing starts (the prebuffer) and while the device is not
 open, the state is `buffering`. Sound the device does not take within 250 ms is dropped and counted in `dropped`;
-the clock goes on.
+the clock goes on. While a device that got stuck is opened anew (1.2 s, the second time 3 s) the state is `buffering` too, and `pos` may
+be up to 65 ms less than in the tick before.
 
 With an ALSA device a tick also says what the device did (contract 9, each optional; measured only, nothing depends on it):
 `xruns` (times it had run dry or failed and was brought back, total), and since the tick before: `taken` (frames it took) in

@@ -21,6 +21,8 @@ public:
     }
     void set_paused(bool p) { set(&paused_, p); }
     void set_stalled(bool s) { set(&stalled_, s); }
+    /* while it stands: back to what was really played, when it had run ahead of the sound */
+    void set_back(double s) { std::lock_guard<std::mutex> l(mu_); if (!running_locked() && s < base_) base_ = s; }
 
 private:
     bool running_locked() const { return started_ && !paused_ && !stalled_; }

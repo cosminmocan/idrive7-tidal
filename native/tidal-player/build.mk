@@ -18,7 +18,7 @@ endif
 
 .PHONY: target asan
 target: $(OUT)/tidal-player
-asan: $(OUT)/tidal-player-asan
+asan: $(OUT)/tidal-player-asan $(OUT)/slow-alsa/libasound.so.2
 
 # the head unit's loader is /lib/ld-linux-x86-64.so.2 (no /lib64)
 $(OUT)/tidal-player: $(SRC) VERSION $(COMMONSRC) $(FFLIBS)
@@ -32,3 +32,8 @@ $(OUT)/tidal-player-asan: $(SRC) VERSION $(COMMONSRC) $(FFLIBS)
 	@mkdir -p $(@D)
 	$(CXX) $(COMMON) -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 	    -o $@ $(SRC) $(FFLIBS) -lpthread -ldl -lm
+
+# for the tests: a sound device that gets stuck as the car's did (../common/test/slow_alsa.c); not for the unit
+$(OUT)/slow-alsa/libasound.so.2: ../common/test/slow_alsa.c
+	@mkdir -p $(@D)
+	$(CC) -std=gnu99 -Wall -Wextra -O1 -shared -fPIC -Wl,-soname,libasound.so.2 -o $@ $<
