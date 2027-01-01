@@ -23,7 +23,7 @@
  *       videoBin, videoArgs, videoName ('cmocan-tidal': the frame file /dev/shm/mgu-video-<name>), videoDecoder ('auto'),
  *       playerEnv (object, or (id, kind) -> object), audio, retryWaits, outageMs, segmentTries, cacheMs, watchMs, idleMs, tickMs,
  *       random (shuffle's random source, F2), savedSpace (saved.js's space), aheadTracks, maxTrack, aheadBudget, localSkipMs (playback.js),
- *       debugDest ({ url, key }; none: no debug log), debugTimes (debuglog.js's options), debugClocks (debugsound.js's) });
+ *       debugDest ({ url, key }; none: no debug log), debugTimes (debuglog.js's options), perfMs (measures.js: how often they are told), debugClocks (debugsound.js's) });
  *   svc.listen(path | fd) -> Promise   svc.start()   svc.stop(code) -> Promise (children ended, then exit(code))
  *   svc.tick()   (the watch, every tickMs)   svc.status()   svc.netx
  *
@@ -42,6 +42,7 @@ const { startRadio } = require('./radio');
 const { createFavorite, validFavorite } = require('./favorite');
 const { UUID } = require('./lib/tidal/playlist');
 const gain = require('./gain');
+const { createMeasures } = require('./measures');
 const { createSaved } = require('./saved');
 const storage = require('./storage_probe');
 const { createDebugLog, APP_LINES } = require('./debuglog');
@@ -59,6 +60,7 @@ const CACHE_LISTS = 200;
 const CACHE_TRACKS = 5000;
 const LOOKUP_RETRY_MS = 60000;   // a track TIDAL could not give (offline, not-found) is asked again after this
 const EQ_KEEP_MS = 1000;           // the equalizer is written down when it was not changed for so long
+const LAG_MS = 1000, PERF_MS = 5 * 60000;     // the debug log: how late we get to run is looked at so often, and what was measured told so often
 const WATCH_MS = 90 * 1000;        // playing and no request from the app for this long: stopped (rule R8)
 const IDLE_MS = 10 * 60 * 1000;    // nothing playing and no request for this long: the service ends (exit 0)
 const TICK_MS = 5000;
@@ -206,14 +208,14 @@ function createService(opts) {
 
     /* ---------- the debug log (contract 9): off by default ---------- */
     let playerPid = null;
-    const car = createCar({ pids: () => ({ service: process.pid, client: link ? link.pid() : null, player: playerPid }) });
+    const car = createCar({ iface: () => uplink(), pids: () => ({ service: process.pid, client: link ? link.pid() : null, player: playerPid }) });
     const CONFIG = require('./lib/tidal/config');
     dbg = createDebugLog(Object.assign({ dir: path.join(o.stateDir, 'debug'), dest: o.debugDest || null, on: prefs.debugLog === true, version: VERSION,
         now: now, mono: mono, netx: { online: () => leaseOnline(o.leasePath), request: rawNetx.request },
         // the music first: nothing is sent while the player waits for its bytes
         busy: () => pb.active() && ['playing', 'paused'].indexOf(pb.status().state) < 0,
         playing: () => pb.active(), space: o.savedSpace || (() => storage.space(o.stateDir)),
-        snapshot: () => [['car', Object.assign(car.snapshot(), { iface: uplink(), slept_min: Math.round((wake.slept() || 0) / 60000) })], ['settings', debugSettings()]],
+        snapshot: () => [['car', Object.assign(car.snapshot(), { started_ms: startedMs, iface: uplink(), slept_min: Math.round((wake.slept() || 0) / 60000) })], ['settings', debugSettings()]],
         sample: () => {
             const p = pb.status(), ahead = pb.ahead();
             return Object.assign(car.sample(), { state: p.state, queue: p.queueLength, ahead: ahead.length, ahead_mb: ahead.reduce((n, d) => n + d.bytes, 0) / 1048576,
@@ -221,6 +223,19 @@ function createService(opts) {
         },
         sessionFile: path.join(o.stateDir, 'session.json'), secrets: [CONFIG.CLIENT_ID, CONFIG.CLIENT_SECRET], secretFiles: [path.join(o.stateDir, 'saved', 'key')] }, o.debugTimes || {}));
     const netx = dbg.watch(rawNetx);
+    // how long things take, a line each every PERF_MS (measures.js): what the app asks for all the time, and how late this process gets to run
+    const perf = createMeasures();
+    let startedMs, perfAt = null, lagAt = null, lagTimer = null;
+    function measured() {
+        const t = mono();
+        if (!dbg.on()) { perf.take(); perfAt = lagAt = null; return; }
+        // (longer than a minute: the unit slept, told elsewhere)
+        if (lagAt !== null && t - lagAt < 60000) perf.add('service late', Math.max(0, t - lagAt - LAG_MS));
+        lagAt = t;
+        if (perfAt === null) perfAt = t;
+        if (t - perfAt >= (o.perfMs || PERF_MS)) { perfAt = t; tellPerf(); }
+    }
+    function tellPerf() { if (dbg.on()) perf.take().forEach((x) => dbg.event('perf', x)); }
     // the sound device and the unit's sleep (debugsound.js): looked at only
     const soundCar = createCar({ pids: () => ({ service: process.pid, player: playerPid }) });
     const sound = createSound({ mono: mono, event: (name, f) => dbg.event(name, Object.assign(f, wake.fields())), load: () => {
@@ -232,7 +247,7 @@ function createService(opts) {
     /** the uplink's interface, by name (its address is not told) */
     function uplink() { try { return JSON.parse(fs.readFileSync(o.leasePath, 'utf8')).interface; } catch (e) { return undefined; } }
     function debugSettings() {
-        return { quality: prefs.quality, video_height: videoHeight(), even_volume: normalize(), keep_songs: prefs.keepSongs === true, shuffle: prefs.shuffle === true, repeat: prefs.repeat || 'off' };
+        return { quality: prefs.quality, video_height: videoHeight(), even_volume: normalize(), keep_songs: prefs.keepSongs === true, equalizer: eq().some((x) => x !== 0) ? eq().join(' ') : 'off', shuffle: prefs.shuffle === true, repeat: prefs.repeat || 'off' };
     }
     /** a measurement of playback.js; song: [id, kind] is told with what is known of it */
     function debugPlay(name, f) {
@@ -249,7 +264,8 @@ function createService(opts) {
     /** what the app asked for, and how that went; what it asks for all the time is left out, and of a login all but that it was asked */
     const SILENT = ['status', 'log', 'debug', 'cover'];
     function debugCommand(r, at, a) {
-        if (!dbg.on() || SILENT.indexOf(r.cmd) >= 0) return;
+        if (!dbg.on()) return;
+        if (SILENT.indexOf(r.cmd) >= 0) { perf.add('answer ' + r.cmd, mono() - at); return; }
         const f = { cmd: r.cmd, ok: a.ok, ms: Math.round(mono() - at), error: a.error };
         if (['login-start', 'login-cancel', 'logout'].indexOf(r.cmd) < 0) {
             Object.assign(f, { message: a.message, query: r.query, kind: r.kind, order: r.order, offset: r.offset, index: r.index, position: r.position, on: r.on, shuffle: r.shuffle, repeat: r.repeat,
@@ -702,7 +718,9 @@ function createService(opts) {
         online();
         if (link) link.start();
         saved.check();
+        startedMs = Math.round(process.uptime() * 1000);
         dbg.start();
+        lagTimer = setInterval(measured, LAG_MS);
         ticker = setInterval(tick, o.tickMs || TICK_MS);
         // C0: where a cache could live, a few lines in the log once, a few seconds after the start (storage_probe.js)
         try { (o.storageProbe || storage.schedule)({ log: log, stateDir: o.stateDir }); } catch (e) { log('storage: ? (' + e.message + ')'); }
@@ -711,8 +729,9 @@ function createService(opts) {
         if (stopping) return stopping;
         stopping = new Promise((resolve) => {
             endLogin(null);
-            clearInterval(ticker);
+            clearInterval(ticker); clearInterval(lagTimer);
             keepEq();
+            tellPerf();
             conns.slice().forEach((c) => c.destroy());
             if (server) { try { server.close(); } catch (e) { /* closed */ } }
             resolve();

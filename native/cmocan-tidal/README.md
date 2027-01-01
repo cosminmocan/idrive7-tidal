@@ -65,7 +65,12 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
     codec, quality, gain, where its bytes came from, speed, breaks; `command`: what the app asked for (a search's words too), how it went, how long;
   - `http`: host (at TIDAL's API the path), status, size, times to the name, the connection, TLS and the answer;
   - `car` once, `sample` every minute while playing (every fifth else), `settings`: processor, kernel, system version, memory, limits,
-    storage, wear, temperature, load, and the processor and memory of our own processes (`debugcar.js`: files read only);
+    storage, wear, temperature, load, and the processor and memory of our own processes; since the sample before, what was read from and written to
+    the storage and went through the uplink, its signal's strength, pages read back, how long and how often our limits held us back (`debugcar.js`: files
+    read only);
+  - `perf` every five minutes, a line each, from the service and the app: of what takes time all the while (drawing a picture, from a press to the
+    picture, an answer to the app, how late each process gets to run) how many, the middle, the slow ones (95 %), the slowest (`measures.js`);
+    with the times above they tell whether a release made something slower: `node tools/perf-report.js` puts two next to each other;
   - `screen`, `act`, `input`, `button`, `message`, `app about`, `app sample`: what is on the screen and pressed, whether the car moves, the renderer;
   - `sound` when the device does not do as it should and `sound of a song` for each song: runs dry, frames lost, how late the player's thread
     woke, what the device held, the rate it really took, the unit's load then; `woke`, `stood still`, `time set`: the head unit slept (its boot clock

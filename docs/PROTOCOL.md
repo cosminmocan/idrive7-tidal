@@ -1132,7 +1132,7 @@ the account (`firstName`, `username`, ...), kept only so that the debug log can 
 What the `prefs` and `mode` commands set: `quality` (`HIGH`), `normalize` (contract 5: `true` / `false`; absent:
 `false`), `keepSongs` (contract 8: `true` / `false`; absent: `false`), `debugLog` (contract 9, the same), `eq` (contract 10: ten levels; absent: all 0), `shuffle` (`true` / `false`; absent: `false`), `repeat` (`off`, `all`, `one`; absent: `off`) and `videoHeight` (`480`, `720` or `1080`, the
 picture size asked for a video). `videoHeight` may be missing (a file written before videos, or none yet): `720`
-then. Once a `prefs` command changes anything, both are written. A `videoHeight` that is not one of the three
+then. Once a `prefs` command changes anything, both are written (`eq` up to a second after its last change). A `videoHeight` that is not one of the three
 makes the file invalid (it is replaced by the default: `HIGH`, no `videoHeight`). A file from before F0 may say
 `"quality": "LOSSLESS"`: it is read as `HIGH` and the rest of it (`videoHeight`) is kept.
 

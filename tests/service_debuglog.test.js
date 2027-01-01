@@ -194,20 +194,34 @@ test('the head unit: from what files say; one that is not there is left out; no 
     const f = { '/proc/cpuinfo': 'processor: 0\nmodel name\t: Intel(R) Atom(TM) x7-A3950\nSerial\t: 00001234cafe\n', '/proc/meminfo': 'MemTotal: 3900000 kB\nMemAvailable: 2048000 kB\n', '/proc/loadavg': '1.50 1.20 0.90 2/300 999',
         '/etc/os-release': 'NAME=x\nPRETTY_NAME="MGU 21-07"\n', '/proc/self/cgroup': '4:memory:/system.slice/cmocan-tidal.service\n', '/sys/fs/cgroup/memory/system.slice/cmocan-tidal.service/memory.limit_in_bytes': '268435456',
         '/sys/fs/cgroup/memory/system.slice/cmocan-tidal.service/memory.usage_in_bytes': '52428800', '/proc/stat': 'cpu  100 0 100 800 0 0 0 0\n', '/proc/7/stat': '7 (node (x) y) S 1 1 1 0 -1 0 0 0 0 0 10 10 0 0', '/proc/7/status': 'VmRSS:\t 61440 kB\n',
-        '/sys/class/thermal/thermal_zone0/type': 'soc', '/sys/class/thermal/thermal_zone0/temp': '61500', '/sys/class/block/mmcblk0/device/life_time': '0x02 0x01' };
+        '/sys/class/thermal/thermal_zone0/type': 'soc', '/sys/class/thermal/thermal_zone0/temp': '61500', '/sys/class/block/mmcblk0/device/life_time': '0x02 0x01',
+        '/sys/class/block/mmcblk0/stat': '   10 0 2048 5 20 0 4096 9 0 0 0', '/proc/vmstat': 'pgfault 9\npgmajfault 100\n', '/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq': '1600000',
+        '/proc/net/dev': 'Inter-|\n  lo: 1 1 1 1 1 1 1 1 1 1\nwlan0: 1024 1 0 0 0 0 0 0 2048 1 0 0 0 0 0 0\n', '/proc/net/wireless': 'Inter-|\n wlan0: 0000   54.  -56.  -256        0\n' };
+    f['/proc/self/cgroup'] += '3:cpu,cpuacct:/system.slice/cmocan-tidal.service\n'; f['/proc/meminfo'] += 'Cached: 512000 kB\nSwapTotal: 1024000 kB\nSwapFree: 921600 kB\n';
+    f['/sys/fs/cgroup/cpu,cpuacct/system.slice/cmocan-tidal.service/cpu.stat'] = 'nr_periods 5\nnr_throttled 1\nthrottled_time 2000000\n';
+    f['/sys/fs/cgroup/memory/system.slice/cmocan-tidal.service/memory.max_usage_in_bytes'] = '104857600'; f['/sys/fs/cgroup/memory/system.slice/cmocan-tidal.service/memory.failcnt'] = '7';
+    let dev = 'wlan0';
     const seen = [];
     const fake = { readFileSync: (p) => { seen.push(p); if (f[p] === undefined) throw new Error('ENOENT'); return f[p]; },
         readdirSync: (p) => { const l = { '/sys/class/thermal': ['thermal_zone0', 'cooling_device0'], '/sys/class/block': ['mmcblk0', 'mmcblk0p1'], '/proc/self/fd': ['0', '1', '2'] }[p]; if (!l) throw new Error('ENOENT'); return l; } };
-    const car = createCar({ fs: fake, pids: () => ({ service: 7, client: null, player: 9 }) });
+    const car = createCar({ fs: fake, iface: () => dev, pids: () => ({ service: 7, client: null, player: 9 }) });
     const s = car.snapshot(), cores = os.cpus().length;
     assert.deepStrictEqual([s.cpu_model, s.os, s.cgroup_limit_mb, s.emmc_life, s.emmc, s.zones], ['Intel(R) Atom(TM) x7-A3950', 'MGU 21-07', 256, '0x02 0x01', undefined, 'soc']);
     const a = car.sample();
     assert.deepStrictEqual([a.load1, a.mem_free_mb, a.cgroup_mb, a.files, a.temp_c, a.cpu_pct], [1.5, 2000, 50, 3, 62, undefined]);
-    f['/proc/stat'] = 'cpu  150 0 150 900 0 0 0 0\n'; f['/proc/7/stat'] = '7 (node (x) y) S 1 1 1 0 -1 0 0 0 0 0 20 20 0 0';
+    assert.deepStrictEqual([s.freq_max_mhz, a.mem_cached_mb, a.swap_used_mb, a.wifi_dbm, a.cgroup_peak_mb, a.cgroup_fails], [1600, 500, 100, -56, 100, 7]);
+    assert.deepStrictEqual([a.disk_read_mb, a.net_in_kb, a.faults, a.throttled_ms], [undefined, undefined, undefined, undefined], 'what has grown needs a sample before');
+    f['/sys/class/block/mmcblk0/stat'] = '10 0 6144 5 20 0 24576 9 0 0 0'; f['/proc/vmstat'] = 'pgmajfault 130'; f['/proc/net/dev'] = 'wlan0: 11264 1 0 0 0 0 0 0 2048 1 0\n eth0: 5120 0 0 0 0 0 0 0 9216 0 0';
+    f['/sys/fs/cgroup/cpu,cpuacct/system.slice/cmocan-tidal.service/cpu.stat'] = 'throttled_time 52000000';
+    f['/proc/stat'] = 'cpu  150 0 150 900 0 0 0 0\nprocs_running 3\n'; f['/proc/7/stat'] = '7 (node (x) y) S 1 1 1 0 -1 0 0 0 0 0 20 20 0 0';
     const b = car.sample();
     assert.deepStrictEqual([b.cpu_pct, b.cpu_service_pct, b.cpu_player_pct], [50, Math.round(20 / 200 * cores * 1000) / 10, undefined]);
+    assert.deepStrictEqual([b.disk_read_mb, b.disk_write_mb, b.net_in_kb, b.net_out_kb, b.faults, b.throttled_ms, b.iowait_pct, b.running], [2, 10, 10, 0, 30, 50, 0, 3]);
+    dev = 'eth0'; f['/proc/vmstat'] = 'pgmajfault 5'; f['/proc/stat'] = 'cpu  150 0 150 950 50 0 0 0\n';
+    const c = car.sample();
+    assert.deepStrictEqual([c.net_in_kb, c.faults, c.disk_read_mb, c.iowait_pct, c.wifi_dbm], [undefined, undefined, 0, 50, undefined], 'another uplink, a counter begun again');
     assert.ok(!seen.some((p) => /cmdline|environ|serial|\/cid|\/maps/.test(p) || (/^\/proc\/\d+/.test(p) && !/^\/proc\/[79]\//.test(p))), seen.join());
-    [s, a, b].forEach((x) => Object.keys(x).forEach((k) => assert.ok(FIELDS.indexOf(k) >= 0, k + ' is on the list')));
+    [s, a, b, c].forEach((x) => Object.keys(x).forEach((k) => assert.ok(FIELDS.indexOf(k) >= 0, k + ' is on the list')));
     // on this machine, whatever it has
     const real = createCar({ pids: () => ({ service: process.pid }) });
     assert.ok(real.snapshot().cores >= 1 && real.sample().rss_mb > 0);
@@ -375,7 +389,7 @@ async function playing(sentry, x) {
     const files = await createFileServer({ size: 700001, cuts: [300000, 300000, 300000, 300000] });
     const h = await startService(Object.assign({ client: true, files: { 'session.json': SESSION },
         tidal: { interval: 0.05, library: { search: songs }, streamUrl: (id, q) => ({ url: files.url('t' + id) + '?token=' + SIGNED, codec: 'aac', quality: q }) },
-        service: { clientEnv: { CMOCAN_NETX: NETX }, debugDest: sentry.dest, debugTimes: { sendMs: 50, moreMs: 20, firstMs: 50, statsMs: 200 }, playerEnv: { FAKE_TICK_MS: '20', FAKE_SECONDS: '0.6' },
+        service: { perfMs: 1500, clientEnv: { CMOCAN_NETX: NETX }, debugDest: sentry.dest, debugTimes: { sendMs: 50, moreMs: 20, firstMs: 50, statsMs: 200 }, playerEnv: { FAKE_TICK_MS: '20', FAKE_SECONDS: '0.6' },
             savedSpace: () => Promise.resolve({ kind: 'flash', avail: 5e9 }) } }, x || {}));
     return { h: h, files: files, end: async () => { await h.close(); await files.close(); await sentry.close(); } };
 }
@@ -409,8 +423,8 @@ test('the real service, off: plays, and nothing comes to the server; turned on: 
         const has = (body, f) => all().some((e) => e.body.indexOf(body) === 0 && Object.keys(f || {}).every((k) => e.attributes[k] && (f[k] === true || e.attributes[k].value === f[k])));
         const want = [['start', { song_id: IDS[0], title: 'Zanzibar Nights 0', artist: 'Ana Pop Quartet', album: 'Harbour Lights', why: 'play', ms: true, codec: 'flac', quality: 'HIGH', from: 'tidal' }], ['start', { song_id: IDS[1], from: 'memory', why: 'queue' }],
             ['played', { song_id: IDS[0], end: 'end', at_s: true }], ['download', { song_id: IDS[0], kb: undefined, mb: 0.67, kbytes_s: true, breaks: true, kbit_s: true }], ['command', { cmd: 'search', query: 'my search', ok: true, count: 3 }], ['command', { cmd: 'play', count: 3, index: 0 }],
-            ['command', { cmd: 'login-start' }], ['http', { host: '[removed]', status: 200, ms: true, connect_ms: true }], ['car', { cores: true, node_version: process.version, kernel: true }], ['settings', { quality: 'HIGH', video_height: 720 }],
-            ['sample', { rss_mb: true, load1: true, state: true, free_mb: 4768, client_mb: true }], ['sample', { cpu_service_pct: true, cpu_client_pct: true }], ['internet back', { offline_s: true }], ['app', { version: '0.1.8' }], ['screen', { source: 'app', screen: 'LIST' }],
+            ['command', { cmd: 'login-start' }], ['http', { host: '[removed]', status: 200, ms: true, connect_ms: true }], ['car', { cores: true, node_version: process.version, kernel: true }], ['settings', { quality: 'HIGH', video_height: 720, equalizer: 'off' }],
+            ['sample', { rss_mb: true, load1: true, state: true, free_mb: 4768, client_mb: true }], ['sample', { cpu_service_pct: true, cpu_client_pct: true }], ['internet back', { offline_s: true }], ['app', { version: '0.1.8' }], ['perf', { what: 'answer status', n: true, p50_ms: true, p95_ms: true, max_ms: true }], ['perf', { what: 'service late', n: true }], ['car', { started_ms: true }], ['screen', { source: 'app', screen: 'LIST' }],
             ['audio: org.example took the speakers: pausing', { source: 'app' }], ['track ' + IDS[0] + ': downloaded, 700001 bytes', { source: 'service' }], ['track ' + IDS[0] + ': download broke at byte 300000'], ['cover x: [removed]'], ['the code [removed]']];
         want.forEach((w) => { if (w[1]) Object.keys(w[1]).forEach((k) => { if (w[1][k] === undefined) delete w[1][k]; }); });
         const missing = () => want.filter((w) => !has(w[0], w[1]));

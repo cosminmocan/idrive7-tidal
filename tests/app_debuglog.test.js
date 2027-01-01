@@ -44,7 +44,7 @@ async function start(prefs, sets) {
     const sock = path.join(os.tmpdir(), 'cmocan-dbg-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.sock');
     const svc = await createFakeService({ socketPath: sock, state: { login: 'logged-in', prefs: Object.assign({ quality: 'HIGH' }, prefs) } });
     const ctx = fakeCtx(sets);
-    const app = createApp(ctx, { socketPath: sock, pollMs: 60, searchMs: 40, parked: parkedKit.watch(ctx, ctx.log), setImage() {}, decodeJpeg: decodeJpeg });
+    const app = createApp(ctx, { socketPath: sock, pollMs: 60, searchMs: 40, perfMs: 1000, parked: parkedKit.watch(ctx, ctx.log), setImage() {}, decodeJpeg: decodeJpeg });
     await waitFor(() => app.state().service.login === 'logged-in');
     return { svc, ctx, app,
         type: (text) => { app.act({ type: 'open-search' }); Array.from(text).forEach((c) => app.act({ type: 'key', key: c })); },
@@ -89,11 +89,16 @@ test('the word typed in the search shows it, and is never searched for; other wo
         t.ctx.settings.set('debugLog', true);
         await waitFor(() => t.sent().indexOf(true) >= 0 && t.app.state().service.prefs.debugLog === true);
         t.app.input({ knob: 2 }); t.app.input({ tilt: 'W' });
+        t.app.draw(); t.app.draw();
         t.app.act({ type: 'open-library' });
         t.svc.conns.slice().forEach((c) => c.destroy());   // the app logs that
         const said = (text, k, v) => t.lines().some((l) => l.text.indexOf(text) >= 0 && (!k || (l.data && (v === undefined ? l.data[k] !== undefined : l.data[k] === v))));
         await waitFor(() => said('the service closed the connection'), 'the app\'s line');
         assert.ok(said('app about', 'renderer', 'none') && said('app sample', 'app_mb') && said('screen', 'screen', 'LIBRARY') && said('act', 'act', 'open-library') && said('input', 'id', 'W') && said('input', 'turns', 2), JSON.stringify(t.lines()));
+        const perf = (what) => t.lines().filter((l) => l.text === 'perf' && l.data.what === what).map((l) => l.data)[0];
+        await waitFor(() => ['draw', 'press to picture', 'ask status', 'app late'].every(perf), 'how long things took: ' + JSON.stringify(t.lines().filter((l) => l.text === 'perf')));
+        assert.deepStrictEqual([perf('draw').n, perf('press to picture').n, perf('draw').version], [2, 1, SPEC.version], 'one picture for the two presses');
+        assert.ok(said('app about', 'started_ms') && said('app about', 'first_status_ms'));
         t.lines().forEach((l) => Object.keys(l.data || {}).forEach((k) => assert.ok(FIELDS.indexOf(k) >= 0, k + ' is a name the service takes')));
         assert.ok(!said('act', 'act', 'key'), 'no single letters');
         assert.strictEqual(t.svc.requests.filter((x) => x.cmd === 'debug')[0].app, SPEC.version);
