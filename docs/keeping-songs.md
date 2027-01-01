@@ -51,6 +51,11 @@ What it costs: about three times as much is written. At 35 songs a day that is s
 ## The clock
 
 The head unit may not know the date at the start of a drive, or have it wrong. So the points do not fade by the date itself but by
-the index's own clock: from listen to listen it goes on by the time between them; more than 30 days is no time
-at all (a holiday, or a wrong date). A date before the last one is passed over; a leap ahead is left when the date comes back behind it. So no day counts twice, whatever the unit
-shows before it knows better. What it does show then is not known yet.
+the index's own clock: from listen to listen it goes on by the time between them. More than 30 days is no time at all (a holiday, or
+a wrong date), a date before the last one is passed over, and a leap ahead is left when the date comes back behind it.
+
+Tried with a wrong date at the start of every drive for 90 days: the clock is right to a day for most of them, and off once by three
+weeks at most for the rest. In two cases it stands still, and the songs played most ever stay: when the unit falls back to one
+fixed date that is later than this release and more than 30 days before the install, and after it has shown a date years ahead for
+more than 30 days with no right one between. Songs are still kept then, and the limits hold. What the unit really shows before it
+knows better is not known yet.
