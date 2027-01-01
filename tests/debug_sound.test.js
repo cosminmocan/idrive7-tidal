@@ -154,7 +154,7 @@ test('the real service: the head unit slept, the next song sounds wrong on the o
         await play();
         await until(() => of('sound of a song', { old_route: true }), 5000, 'the sum');
         const s = of('sound of a song').attributes, one = of('sound', { old_route: true }).attributes;
-        assert.deepStrictEqual([s.title.value, s.xruns.value, s.rate_hz.value, s.abnormal.value > 0, s.player_cpu_pct.value, s.eq_cpu_pct.value, s.equalizer.value], ['Slow One', 62, 42000, true, 4, 0.2, '3 0 0 0 0 0 0 0 0 0']);
+        assert.deepStrictEqual([s.title.value, s.xruns.value, s.rate_hz.value, s.abnormal.value > 0, !!s.awake_min, s.player_cpu_pct.value, s.eq_cpu_pct.value, s.equalizer.value], ['Slow One', 62, 42000, true, true, 4, 0.2, '3 0 0 0 0 0 0 0 0 0']);
         assert.ok(one.xruns.value > 0 && one.load1 && one.at_s, JSON.stringify(one));
         await h.req({ cmd: 'debug', app: '0.1.8', lines: [{ level: 'info', text: 'route', data: { act: 'connect', connection: 9, ok: true } }] });
         await play();
