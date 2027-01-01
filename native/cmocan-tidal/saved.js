@@ -13,8 +13,10 @@
  * song: "not enough storage available" in the log, and it is not kept. When the storage gets short, the songs with the fewest
  * points go first. Never on a memory filesystem.
  *
- * The time the points fade by is the index's own (`clock`): it goes on with the time of day from listen to listen, never back,
- * at most GAP_DAYS at once, and not at all while the unit does not know the date (it starts in the past until GPS tells it).
+ * The time the points fade by is the index's own (`clock`): it goes on with the time of day from listen to listen; more than
+ * GAP_DAYS between two is no time at all (a holiday, or a wrong date). The unit may have the date
+ * wrong at the start of a drive, so no day counts twice: a date before the last one is passed over, and a leap ahead is left
+ * when the date comes back behind it (wind()).
  * A song's score is kept as a power of two that grows with that clock (score = clock in half-lives + log2 of the points), so
  * nothing has to be written again as time goes by, and the songs' order changes only with a listen.
  *
@@ -31,6 +33,7 @@
  *   sv.heard(id, { seconds, duration (null: not known) }, data, track)   listened to for so long: its points, and it is kept
  *   sv.items() -> tracks, the last played first      sv.bytes()   sv.limit() (null: not known, or off)
  *   sv.confirmed()             TIDAL gave an address to this account
+ *   sv.ending()                the service stops: points are still counted, nothing more is kept (and nothing goes for it)
  *   sv.setOn(on)   sv.setOwner(owner)   sv.logout()   sv.check() -> Promise (the room looked at)   sv.close() -> Promise
  *
  * Node 8.9.4.
@@ -46,7 +49,8 @@ const MAX_BYTES = 2 * GB;
 const FREE_BYTES = GB;
 const LISTEN_S = 30;                   // less than this is no listen (of a song under a minute: less than half)
 const HALF_DAYS = 14, GAP_DAYS = 30;
-const DATE_KNOWN = Date.UTC(2026, 0, 1);
+const DATE_KNOWN = Date.UTC(2027, 0, 1);   // when this was written: a unit that says less does not know the date
+const WAITING = 2;                     // songs held in memory until they are written (more, on a slow storage: not kept this time)
 const OFFLINE_DAYS = 30;
 const OTHERS = 3000;                   // songs listened to and not kept: their points are remembered, of the best this many
 const DAY = 24 * 3600 * 1000;
@@ -73,8 +77,9 @@ function createSaved(o) {
     const maxBytes = o.maxBytes || MAX_BYTES, freeBytes = o.freeBytes === undefined ? FREE_BYTES : o.freeBytes;
     let on = false, owner = null, key = null, ix = null, limit = null, run = 0, said = null;
     let chain = Promise.resolve();       // one file at a time
+    let waiting = 0, ending = false;
     const file = (id) => path.join(dir, id + '.bin');
-    const fresh = () => ({ version: 1, owner: String(owner), okAt: now(), use: 0, clock: 0, at: 0, songs: [], others: [], heard: [] });
+    const fresh = () => ({ version: 1, owner: String(owner), okAt: now(), use: 0, clock: 0, at: 0, leap: null, songs: [], others: [], heard: [] });
 
     /* ---------- the index and the key ---------- */
     function whole(f, data) {
@@ -96,6 +101,7 @@ function createSaved(o) {
             }
             j.heard = [];          // (still there: without it 0.1.10 would throw all of it away, should it be put back)
             if (!isNum(j.at)) j.at = 0;
+            if (!isObj(j.leap) || !['at', 'clock', 'to'].every((k) => isNum(j.leap[k]))) j.leap = null;
             j.songs.forEach((s) => { if (!isNum(s.score)) s.score = j.clock / (HALF_DAYS * DAY); });
             j.others = (Array.isArray(j.others) ? j.others : []).filter((h) => Array.isArray(h) && isInt(h[0]) && isNum(h[1]));
             return j;
@@ -125,7 +131,7 @@ function createSaved(o) {
                 else if (n !== 'key' && n !== 'index.json') rmrf(path.join(dir, n));
             });
             const n = ix.songs.length;
-            ix.songs = ix.songs.filter((s) => { if (there[s.id] === s.bytes + IV + TAG) return true; rmrf(file(s.id)); return false; });
+            ix.songs.filter((s) => there[s.id] !== s.bytes + IV + TAG).forEach((s) => drop(s, 'its file is not whole'));
             if (ix.songs.length !== n) write();
         } catch (e) { log('saved songs: ' + e.message); ix = null; key = null; }
     }
@@ -145,11 +151,22 @@ function createSaved(o) {
     /** a song that is not kept: its score remembered, in place of the one before */
     function other(id, score) { ix.others = ix.others.filter((x) => x[0] !== id).concat([[id, score]]).sort((a, b) => b[1] - a[1]).slice(0, OTHERS); }
     const scoreOf = (id) => { const s = song(id) || ix.others.filter((x) => x[0] === id).map((x) => ({ score: x[1] }))[0]; return s ? s.score : null; };
-    /** the index's clock put on to now */
+    /**
+     * The index's clock put on to now. A step longer than GAP_DAYS is a leap: no time for the clock. ix.leap: the place before it (or
+     * before the very first date), { at, clock }, and `to`, where it went: a date between the two says that it was wrong, and
+     * the clock goes on from before it. Forgotten once the dates have gone on from `to` for GAP_DAYS.
+     */
     function wind() {
-        const t = now();
-        if (t < DATE_KNOWN) return;
-        if (ix.at && t > ix.at) ix.clock += Math.min(t - ix.at, GAP_DAYS * DAY);
+        const t = now(), gap = GAP_DAYS * DAY, step = (from) => (t - from <= gap ? t - from : 0);
+        if (!ix.at) ix.leap = { at: DATE_KNOWN, clock: ix.clock, to: t };
+        else if (t >= ix.at) {
+            if (t - ix.at > gap) ix.leap = Object.assign({ at: ix.at, clock: ix.clock }, ix.leap, { to: t });
+            else if (ix.leap && t - ix.leap.to > gap) ix.leap = null;
+            ix.clock += step(ix.at);
+        } else if (ix.leap && t >= ix.leap.at && t < ix.leap.to) {
+            ix.clock = ix.leap.clock + step(ix.leap.at);
+            ix.leap = null;
+        } else return;
         ix.at = t;
     }
 
@@ -183,10 +200,11 @@ function createSaved(o) {
 
     /* ---------- a song in, a song out ---------- */
     const aad = (id) => Buffer.from('track ' + id);
-    function keep(id, data, track) {
-        const r = run;
-        if (!ix || song(id)) return null;
-        return room(data.bytes, scoreOf(id)).then((lim) => {
+    /** r: the run it was heard in; score: its points then (more by now, if it was heard again) */
+    function keep(r, id, score, data, track) {
+        const worth = () => { const s = scoreOf(id); return s === null ? score : s; };
+        if (r !== run || ending || !ix || song(id)) return null;
+        return room(data.bytes, worth()).then((lim) => {
             if (r !== run || !ix || lim === null || data.bytes > lim || song(id)) return;
             if (bytes() + data.bytes > lim) return log('saved songs: track ' + id + ' not kept, the ones here are listened to more');
             const tmp = file(id) + '.tmp', iv = crypto.randomBytes(IV);
@@ -211,7 +229,7 @@ function createSaved(o) {
             }).then(() => {
                 if (r !== run) throw new Error('given up');
                 fs.renameSync(tmp, file(id));
-                ix.songs.push({ id: id, bytes: data.bytes, use: ++ix.use, score: scoreOf(id), quality: data.quality, gain: data.gain, track: track });
+                ix.songs.push({ id: id, bytes: data.bytes, use: ++ix.use, score: worth(), quality: data.quality, gain: data.gain, track: track });
                 ix.others = ix.others.filter((x) => x[0] !== id);
                 write();
                 log('saved songs: track ' + id + ' kept, ' + mb(data.bytes) + ' (' + ix.songs.length + ' songs, ' + mb(bytes()) + ')');
@@ -258,9 +276,12 @@ function createSaved(o) {
         const s = song(id), was = scoreOf(id), worth = ix.clock / (HALF_DAYS * DAY) + Math.log2(p), score = Math.round((was === null ? worth : sum(was, worth)) * 1e4) / 1e4;
         if (s) { s.score = score; s.use = ++ix.use; } else other(id, score);
         write();
-        if (s || !data || !data.complete || !data.whole() || !track) return;
+        if (s || ending || !data || !data.complete || !data.whole() || !track) return;
+        if (waiting >= WAITING) return log('saved songs: track ' + id + ' not kept, the ones before it are still being written');
+        const r = run;
+        waiting++;
         data.pin();
-        chain = chain.then(() => keep(id, data, track)).catch((e) => log('saved songs: ' + e.message)).then(() => data.unpin());
+        chain = chain.then(() => keep(r, id, score, data, track)).catch((e) => log('saved songs: ' + e.message)).then(() => { waiting--; data.unpin(); });
     }
 
     function check() { if (!ix) return Promise.resolve(); chain = chain.then(() => room(0)).catch((e) => log('saved songs: ' + e.message)); return chain; }
@@ -277,6 +298,7 @@ function createSaved(o) {
         limit: () => limit,
         items: () => (valid() ? ix.songs.slice().sort((a, b) => b.use - a.use).map((s) => s.track) : []),
         confirmed: () => { if (!ix) return; const far = Math.abs(now() - ix.okAt) > DAY; if (far) { ix.okAt = now(); write(); } },
+        ending: () => { ending = true; },
         setOn: (v) => { if (v === on) return; on = v; run++; if (!v) clear(); else { load(); check(); } },
         setOwner: (v) => { if (v === owner) return; run++; owner = v; load(); check(); },
         close: () => { run++; return chain; },

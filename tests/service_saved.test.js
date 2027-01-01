@@ -412,6 +412,38 @@ test('how long it was listened to counts, wherever in it, a seek or a pause betw
     } finally { await h.close(); await files.close(); }
 });
 
+test('the service stops in the middle of a song: its points are written, and no kept song goes for one that is not kept any more', async () => {
+    const files = await createFileServer({ size: SIZE });
+    let dir = null;      // (room for two)
+    const h = await setup(files, { service: { savedSpace: () => Promise.resolve({ kind: 'flash', avail: GB + 2 * SIZE + 100 - (dir ? bins({ stateDir: dir }).length : 0) * SIZE }), localSkipMs: 200, playerEnv: { FAKE_TICK_MS: '10', FAKE_SECONDS: '300' } } });
+    dir = h.stateDir;
+    try {
+        for (const id of [1, 2]) {
+            await h.req({ cmd: 'play', tracks: [id], index: 0 });
+            await until(() => st(h).then((p) => p.position >= 40), 8000, '40 s');
+            await h.req({ cmd: 'stop' });
+            await until(() => said(h, new RegExp('track ' + id + ' kept')), 8000, 'kept');
+        }
+        await h.req({ cmd: 'play', tracks: [3], index: 0 });
+        await until(() => st(h).then((p) => p.position >= 160), 8000, '160 s');
+        await h.svc.stop(0);
+        assert.deepStrictEqual(bins(h), ['1.bin', '2.bin']);
+        const j = JSON.parse(fs.readFileSync(path.join(savedDir(h), 'index.json'), 'utf8'));
+        assert.deepStrictEqual(j.others.map((x) => x[0]), [3]);
+    } finally { await h.close(); await files.close(); }
+});
+
+test('a seek and next at once: the song is kept though the new player had nothing yet', async () => {
+    const files = await createFileServer({ size: SIZE });
+    const h = await setup(files, { service: { savedSpace: roomy, localSkipMs: 200, playerEnv: { FAKE_TICK_MS: '10', FAKE_SECONDS: '300' } } });
+    try {
+        await h.req({ cmd: 'play', tracks: [1, 2], index: 0 });
+        await until(() => st(h).then((p) => p.position >= 160), 8000, '160 s');
+        await h.ask([{ id: 1, cmd: 'seek', position: 200 }, { id: 2, cmd: 'next' }], 2);
+        await until(() => said(h, /track 1 kept/), 5000, 'kept');
+    } finally { await h.close(); await files.close(); }
+});
+
 test('logout, keepSongs off, another account: every kept song is gone; off by default nothing is kept', async () => {
     const files = await createFileServer({ size: SIZE });
     const h = await setup(files, { files: { 'prefs.json': JSON.stringify({ version: 1, quality: 'HIGH' }) }, tidal: { login: ['authorized'] } });
@@ -500,10 +532,10 @@ test('full: a song comes in when it was listened to more than the one that goes,
     await s.later(1, 1);
     assert.deepStrictEqual(s.kept(), [1, 3, 4]);
     // months later the favourites of then are worth less than one listen now
-    await s.later(60, 5);
+    await s.later(30, 50, 9999); await s.later(30, 5);
     assert.deepStrictEqual(s.kept(), [1, 4, 5]);
     // a listen cut short counts for less: no reason to throw one out that was just heard whole
-    await s.later(60, 6); await s.song(7); await s.song(8);
+    await s.later(30, 50, 9999); await s.later(30, 6); await s.song(7); await s.song(8);
     assert.deepStrictEqual(s.kept(), [6, 7, 8]);
     await s.song(9, 1000, 40);
     assert.deepStrictEqual(s.kept(), [6, 7, 8]);
@@ -552,13 +584,80 @@ test('the date: not known at the start of each drive, or wrong by years for once
     assert.ok(s.kept().indexOf(6) >= 0 && s.kept().indexOf(7) >= 0, 'what is heard after a date far ahead is not worth less for ever: ' + s.kept());
 }));
 
-test('a date far ahead for once takes a month off the points at most: a favourite stays', () => withDir(async (dir) => {
+test('a wrong date at the start of every drive, behind or ahead: each day counts once', () => withDir(async (dir) => {
+    for (const wrong of [Date.UTC(2026, 0, 1, 1), Date.UTC(2020, 0, 1), T0 + DAY / 2, T0 + 5000 * DAY, T0 + 20 * DAY]) {
+        const s = dated(dir, { maxBytes: 1000 });
+        for (let i = 0; i < 4; i++) await s.song(1);
+        for (let d = 1; d <= 5; d++) {
+            // (three listens before the date is right, minutes apart)
+            for (let i = 0; i < 3; i++) { s.t = wrong + d * 1000 + i * 240000; s.sv.confirmed(); await s.song(100 + 10 * d + i); }
+            s.t = T0 + d * DAY; s.sv.confirmed(); await s.song(200 + d);
+        }
+        const j = JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8'));
+        // (20 days ahead is no leap: those days are not counted again when they come)
+        const days = wrong === T0 + 20 * DAY ? 20 : 5;
+        assert.ok(Math.abs(j.clock / DAY - days) < 0.1, new Date(wrong).toISOString() + ': ' + j.clock / DAY + ' days');
+        assert.strictEqual(s.ids()[0], 1, 'the favourite is still there');
+        s.sv.logout();
+    }
+    // the very first date is wrong by years, ahead or behind
+    const b = dated(dir, { t: Date.UTC(2020, 0, 1) });
+    await b.song(1);
+    for (let d = 0; d <= 3; d++) { b.t = Date.UTC(2020, 0, 1) + d * 1000; await b.song(3); b.t = T0 + d * DAY; await b.song(2); }
+    assert.ok(Math.abs(JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')).clock / DAY - 3) < 0.1);
+    b.sv.logout();
+    const s = dated(dir, { t: T0 + 5000 * DAY });
+    await s.song(1);
+    for (let d = 0; d <= 3; d++) { s.t = T0 + d * DAY; await s.song(2); }
+    assert.ok(Math.abs(JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')).clock / DAY - 3) < 0.1);
+    s.sv.logout();
+    // ahead, further ahead, then right: both are taken back
+    const w = dated(dir);
+    await w.song(1);
+    for (const t of [T0 + 1000 * DAY, T0 + 4000 * DAY, T0 + 2 * DAY]) { w.t = t; await w.song(2); }
+    assert.ok(Math.abs(JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')).clock / DAY - 2) < 0.1);
+    w.sv.logout();
+    // a holiday of two months is no mistake: it goes on from there (and is no time itself)
+    const h = dated(dir);
+    await h.song(1); await h.later(60, 2);
+    for (let d = 0; d < 35; d++) await h.later(1, 3);
+    const j = JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8'));
+    assert.deepStrictEqual([Math.round(j.clock / DAY), j.leap], [35, null]);
+}));
+
+test('on its way to the storage: at most two songs wait in memory; none for another account; a song forgotten meanwhile has its points', () => withDir(async (dir) => {
+    let go = null;
+    const s = store(dir, { space: () => new Promise((r) => { go = () => r({ kind: 'flash', avail: 10 * GB }); }) });
+    const pins = [], hear = (id) => { const d = createTrackData.empty(id, { quality: 'HIGH' }), p = d.pin; d.pin = () => { pins.push(id); p(); }; d.append(pattern(0, 1000)); d.done(); s.sv.heard(id, { seconds: 200, duration: 200 }, d, track(id, 'T' + id)); };
+    [1, 2, 3].forEach(hear);
+    assert.deepStrictEqual(pins, [1, 2]);
+    assert.ok(s.logs.some((l) => /track 3 not kept, the ones before it are still being written/.test(l)));
+    await until(() => go, 1000, 'asked for the room');
+    s.sv.logout(); s.sv.setOwner(2);
+    const first = go; go = null; first();
+    await until(() => go, 1000, 'the next look'); go();
+    await s.sv.close();
+    assert.deepStrictEqual(fs.readdirSync(dir).filter((n) => /bin/.test(n)), [], 'what account 1 heard is not in the folder of account 2');
+}));
+
+test('a file that is gone or cut: the song goes, its points stay', () => withDir(async (dir) => {
     const s = dated(dir, { maxBytes: 1000 });
-    for (let i = 0; i < 6; i++) await s.song(1);
+    await s.song(1); await s.song(1); await s.song(1);
+    await s.sv.close();
+    fs.unlinkSync(path.join(dir, '1.bin'));
+    const b = dated(dir, { maxBytes: 1000 });
+    assert.deepStrictEqual(b.ids(), []);
+    await b.song(2); await b.song(2); await b.song(2); await b.song(1);
+    assert.deepStrictEqual(b.ids(), [1], 'four against three');
+}));
+
+test('a date far ahead for once takes nothing off the points: a favourite stays', () => withDir(async (dir) => {
+    const s = dated(dir, { maxBytes: 1000 });
+    await s.song(1); await s.song(1);
     await s.later(4000, 2);
     assert.deepStrictEqual(s.kept(), [1]);
-    await s.song(2);
-    assert.deepStrictEqual(s.kept(), [2], 'six of a month ago are 1.4 now');
+    await s.song(2); await s.song(2);
+    assert.deepStrictEqual(s.kept(), [2], 'three against two');
 }));
 
 test('only so many songs not kept are remembered: the ones with the fewest points are forgotten', () => withDir(async (dir) => {
@@ -573,6 +672,11 @@ test('only so many songs not kept are remembered: the ones with the fewest point
     const o = JSON.parse(fs.readFileSync(f, 'utf8')).others.map((x) => x[0]);
     assert.strictEqual(o.length, SV.OTHERS);
     assert.ok(o.indexOf(1000) >= 0 && [1, 2, 3, 4, 5, 6].every((i) => o.indexOf(i) < 0));
+    await b.sv.close();
+    const c = dated(dir);
+    await c.song(7);
+    const k = JSON.parse(fs.readFileSync(f, 'utf8')).songs;
+    assert.ok(k.length === 1 && typeof k[0].score === 'number' && Math.abs(k[0].score) < 0.01, 'forgotten at once, and kept with its one point: ' + JSON.stringify(k));
 }));
 
 test('the songs kept by 0.1.10 stay, its counts too; and it could read the folder again', () => withDir(async (dir) => {

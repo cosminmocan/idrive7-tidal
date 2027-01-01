@@ -246,7 +246,7 @@ function createPlayback(opts) {
     /** how long a track was listened to, wherever in it (saved.js: what that is worth, and whether it is kept) */
     function heard(c) {
         if (!saved || c.kind !== 'track' || !c.heardS) return;
-        saved.heard(c.id, { seconds: c.heardS, duration: c.duration }, c.data, c.info || (o.trackInfo && o.trackInfo(c.id, c.kind)) || null);
+        saved.heard(c.id, { seconds: c.heardS, duration: c.duration }, c.data || held.get(c.id) || null, c.info || (o.trackInfo && o.trackInfo(c.id, c.kind)) || null);
     }
     function onEvent(c, ev) {
         if (!live(c)) return;

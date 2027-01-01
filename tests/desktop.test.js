@@ -285,7 +285,7 @@ t.test('songs kept in the car: turned on in Settings, a song listened to is kept
     let t0 = null, was = 0;
     try {
         await tap(TAB.settings); await d.turn(20); await d.settle();
-        await tap([1810, 421]);
+        await tap([1810, 335]);
         await d.wait('prefs.keepSongs', 'true');
         await shot('keep-songs');
         await tap([1800, 126]); await tap(BAR.home); await tap(TAB.library);
