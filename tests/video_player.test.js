@@ -547,6 +547,24 @@ test('fd 3 closing is quit', () => {
     }));
 }, T);
 
+/* the sound device stuck as in the car on 2027-01-01 (native/common/test/slow_alsa.c; the watch and its limits: player_alsa.test.js) */
+test('a stuck sound device is opened anew: all of the sound is played, and the pictures wait for it', () => {
+    const name = shmName(), file = shmFile(name);
+    const slow = require('./fixtures/player/slow_alsa').slow((o) => startVideo(o.env), dir, VIDEO, () => clip('clip720.ts'));
+    return slow('stuck', { MGU_VIDEO: 'shm:' + name }).then((r) => {
+        P.assertClean(r, r.h);
+        assert.deepStrictEqual([r.code, P.lastEvent(r).ev, r.opens, r.state], [0, 'end', 2, 'ok'], r.stderr);
+        assert(/takes only 7\d% of its sound: opened anew, try 1 of 2/.test(r.stderr), r.stderr);
+        assert(r.empty >= 0.95, 'left empty for ' + r.empty + ' s');
+        assert(Math.abs(r.frames / P.RATE - 4) < 0.05, 'every frame was played: ' + r.frames / P.RATE + ' s');
+        const t = ticks(r.h), last = t[t.length - 1];
+        assert(t.every((e, i) => !i || e.pos >= t[i - 1].pos - 0.065), 'the position goes back by no more than the device held: ' + t.map((e) => e.pos));
+        assert(last.vdropped <= 10, 'late pictures: ' + last.vdropped);
+        const m = whichFrame(readFrameFile(file).picture, refFrames('clip720.ts', 97, 99, 1280, 720));
+        assert.strictEqual(m.n, 99, 'the last picture shown is the clip\'s last: ' + JSON.stringify(m));
+    });
+}, T);
+
 process.on('exit', () => {
     try { fs.readdirSync('/dev/shm').filter((f) => f.indexOf('mgu-video-tidal-video-test-' + process.pid + '-') === 0).forEach((f) => fs.unlinkSync('/dev/shm/' + f)); } catch (e) { /* gone */ }
 });

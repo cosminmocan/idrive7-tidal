@@ -51,6 +51,7 @@ unsigned alsa_buffer_us() {
 }
 
 std::atomic<unsigned long long> g_xruns(0);
+std::atomic<unsigned long long> g_dropped(0);   /* frames lost (the device did not take them) */
 
 /* What the sound device does, counted for the ticks (docs/PROTOCOL.md, contract 9) and used for nothing else: no wait, no write
  * and no decision depends on it. Written by the output thread, read (and set back) by the tick thread. */
@@ -85,6 +86,38 @@ std::string sound_fields() {
     return s;
 }
 
+/* Whether the device reads slower than sound plays though it never lacks any. SmartXbar's input gets stuck so in the car (the debug
+ * log of 2027-01-01): it takes 36000 frames a second of 48000, the sound comes in pieces, and every player that opens it after
+ * has the same. Three windows in a row, each at 50-90 %, with something held all the time and never looked away from for long:
+ * so not when the unit is busy, the speakers are not connected (nothing is read), or the sound stands. */
+class SlowWatch {
+public:
+    void begin() { t0_ = -1; slow_ = good_ = 0; }
+    void took(unsigned long long n) { frames_ += n; }
+    /* looked at, every few ms while sound plays; held: seconds the device holds, < 0: not asked */
+    void look(double held) {
+        const double t = mono();
+        if (t0_ < 0 || t - seen_ > 0.03) { begin(); window(t); }
+        seen_ = t;
+        if (held >= 0 && held < 0.01) low_ = true;
+        if (t - t0_ < 0.7) return;
+        speed_ = (double) frames_ / kRate / (t - t0_);
+        slow_ = !low_ && speed_ > 0.5 && speed_ < 0.9 ? slow_ + 1 : 0;
+        good_ = !low_ && speed_ >= 0.9 ? good_ + 1 : 0;
+        window(t);
+    }
+    bool slow() const { return slow_ >= 3; }
+    bool good() const { return good_ >= 3; }
+    int percent() const { return (int) lround(speed_ * 100); }
+
+private:
+    void window(double t) { t0_ = t; frames_ = 0; low_ = false; }
+    double t0_ = -1, seen_ = 0, speed_ = 0;
+    unsigned long long frames_ = 0;
+    bool low_ = false;
+    int slow_ = 0, good_ = 0;
+};
+
 class Sink {
 public:
     enum Open { OK, RETRY, FATAL };
@@ -111,6 +144,7 @@ public:
                 A.close(pcm_); pcm_ = nullptr;
                 return RETRY;
             }
+            watch_.begin();
         }
         return OK;
     }
@@ -121,6 +155,7 @@ public:
         long d = 0;
         if (A.delay(pcm_, &d) != 0 || d < 0) return 0;
         g_sound.held(d);
+        watch_.look((double) d / kRate);
         return (double) d / kRate;
     }
     /* writes n frames; the frames the device did not take (nobody reads it: they are dropped) */
@@ -132,6 +167,7 @@ public:
             const long w = A.writei(pcm_, s, n);
             if (w == -EAGAIN) {
                 g_sound.again++;
+                watch_.look(-1);
                 if (waited > 0.25) return n;   /* not read: the speakers not connected (yet) */
                 output_sleep(0.005); waited += 0.005;
                 continue;
@@ -146,6 +182,8 @@ public:
                 continue;
             }
             g_sound.taken += (unsigned long long) w;
+            watch_.took((unsigned long long) w);
+            keep(s, (size_t) w);
             if ((size_t) w < n) g_sound.part++;
             s += w * 2; n -= (size_t) w;
         }
@@ -159,6 +197,33 @@ public:
         if (pcm_) { A.close(pcm_); pcm_ = nullptr; }
         if (wav_) { header(bytes_); fclose(wav_); wav_ = nullptr; }
     }
+    /* stuck (SlowWatch), and to be mended; at most kMends times a song, so a cure that is none costs no more than that */
+    bool stuck() {
+        if (!pcm_) return false;
+        if (mends_ && !told_ && watch_.good()) { told_ = true; logf("audio: the device takes all of its sound again (%d%%), after try %d", watch_.percent(), mends_); }
+        if (!watch_.slow()) return false;
+        if (mends_ < kMends) return true;
+        if (!left_) { left_ = true; logf("audio: the device still takes only %d%% of its sound after %d tries: left as it is", watch_.percent(), mends_); }
+        return false;
+    }
+    /* Opened anew and left empty for a second: what the one start that cured it in the car did (that song was still on its way).
+     * The second try lets it rest closed first. What it held at the close was not heard: it is written again.
+     * False: it did not open (the caller tries again, as with a device lost) */
+    bool mend() {
+        const size_t held = unheard();
+        const std::vector<int16_t> again(kept_.end() - (long) (2 * held), kept_.end());
+        mends_++;
+        told_ = false;
+        logf("audio: the device takes only %d%% of its sound: opened anew, try %d of %d", watch_.percent(), mends_, kMends);
+        close();
+        rest(mends_ > 1 ? 2.0 : 0.2);
+        if (g_quit || open() != OK) { g_dropped += held; return false; }
+        rest(1.0);
+        g_dropped += write(again.data(), held);
+        return true;
+    }
+    /* frames the device took and has not played */
+    size_t unheard() { return std::min((size_t) lround(delay() * kRate), kept_.size() / 2); }
     const std::string &err() const { return err_; }
     bool busy() const { return busy_; }
 
@@ -173,6 +238,18 @@ private:
         fwrite(&data, 4, 1, wav_);
         fseek(wav_, 0, SEEK_END);
     }
+    /* the last of what the device took: as much as it can hold */
+    void keep(const int16_t *s, size_t n) {
+        const size_t most = 2 * (size_t) (alsa_buffer_us() * (kRate / 1e6) + 1024);
+        kept_.insert(kept_.end(), s, s + 2 * n);
+        if (kept_.size() > 2 * most) kept_.erase(kept_.begin(), kept_.end() - (long) most);
+    }
+    static void rest(double s) { for (const double end = mono() + s; !g_quit && mono() < end;) sleep_s(0.01); }
+    static const int kMends = 2;
+    SlowWatch watch_;
+    std::vector<int16_t> kept_;
+    int mends_ = 0;
+    bool told_ = false, left_ = false;
     FILE *wav_ = nullptr;
     snd_pcm_t *pcm_ = nullptr;
     uint32_t bytes_ = 0;
@@ -231,7 +308,6 @@ void apply_gain(std::vector<float> *lr) {
 std::atomic<int> g_volume_milli(1000);
 std::atomic<bool> g_out_done(false);
 std::atomic<unsigned long long> g_written(0);   /* the frame the next one written is, counted from the track's or the video's start */
-std::atomic<unsigned long long> g_dropped(0);   /* frames lost (the device did not take them) */
 const double kLead = 0.04;                      /* written this far ahead of the clock (smartx reads 21 ms periods) */
 std::atomic<bool> g_dev_ok(false);              /* the device is open */
 const double kDeviceGiveUpS = 30;               /* a device not opened for this long is an error */

@@ -96,6 +96,51 @@ test('quit closes the device first: the WAV the ALSA file plugin writes is finis
     });
 }, T);
 
+/* ---------- the device stuck at three of four periods, as in the car on 2027-01-01 (native/common/test/slow_alsa.c) ---------- */
+const S = require('./fixtures/player/slow_alsa');
+const SLOW = S.slow(P.start, dir, process.env.TIDAL_PLAYER, () => P.fixture('tone1k_10s.flac'));
+
+test('a stuck device is noticed, opened anew and left empty for a second; then it plays at full speed, and no more than that second is lost', () => SLOW('stuck').then((r) => {
+    P.assertClean(r, r.h);
+    assert.strictEqual(r.code, 0);
+    assert.deepStrictEqual([r.opens, r.state], [2, 'ok'], r.stderr);
+    assert(/takes only 7\d% of its sound: opened anew, try 1 of 2/.test(r.stderr) && /takes all of its sound again \((?:9\d|10\d)%\), after try 1/.test(r.stderr), r.stderr);
+    assert(r.noticed > 1.9 && r.noticed < 4, 'noticed after ' + r.noticed + ' s');
+    assert(r.empty >= 0.95, 'left empty for ' + r.empty + ' s');
+    assert(Math.abs(r.frames / P.RATE - 10) < 0.05, 'every frame was played: ' + r.frames / P.RATE + ' s');
+    const pos = r.events.filter((e) => e.ev === 'tick').map((e) => e.pos);
+    assert(pos.every((p, i) => !i || p >= pos[i - 1] - 0.065), 'the position goes back by no more than the device held: ' + pos);
+    const open = r.events.filter((e) => e.ev === 'open')[0];
+    assert(P.lastEvent(r).ev === 'end' && P.lastEvent(r)._ms - open._ms < 13000, 'ended in time: ' + (P.lastEvent(r)._ms - open._ms));
+}), T);
+
+test('one that stays stuck is tried twice, then left: the song plays to its end', () => SLOW('always').then((r) => {
+    P.assertClean(r, r.h);
+    assert.deepStrictEqual([r.code, r.opens, P.lastEvent(r).ev], [0, 3, 'end'], r.stderr);
+    assert.strictEqual((r.stderr.match(/still takes only 7\d% of its sound after 2 tries: left as it is/g) || []).length, 1, r.stderr);
+    assert(!/takes all of its sound again/.test(r.stderr), r.stderr);
+}), T);
+
+test('a good device is left alone: also when the speakers connect late, the player is not run for moments, or it was paused', () => Promise.all([
+    SLOW('ok'),
+    SLOW('ok', { SLOW_ALSA_DEAF: '1.35' }),
+    SLOW('ok', {}, (h) => { const t = setInterval(() => { h.child.kill('SIGSTOP'); setTimeout(() => h.child.kill('SIGCONT'), 130); }, 450); h.done.then(() => clearInterval(t)); }),
+    SLOW('ok', {}, (h) => { const t = setInterval(() => { h.send('pause'); setTimeout(() => h.send('resume'), 200); }, 700); h.done.then(() => clearInterval(t)); }),
+]).then((l) => l.forEach((r, i) => {
+    P.assertClean(r, r.h);
+    assert.deepStrictEqual([r.code, r.opens, /takes only/.test(r.stderr)], [0, 1, false], 'case ' + i + ': ' + r.stderr);
+})), T);
+
+test('quit while the device is left empty ends the player at once', () => {
+    let at;
+    return SLOW('always', {}, (h) => { const t = setInterval(() => { if (!/try 1 of 2/.test(h.stderr())) return; clearInterval(t); setTimeout(() => { at = Date.now(); h.send('quit'); }, 350); }, 20); }).then((r) => {
+        P.assertClean(r, r.h);
+        assert.strictEqual(r.code, 0);
+        assert(at && Date.now() - at < 500, 'after ' + (Date.now() - at) + ' ms');
+        assert.strictEqual(r.opens, 2, 'it was open again');
+    });
+}, T);
+
 test('a device that does not exist gives audio error, is tried again, and nothing crashes', () => {
     const h = P.start({ env: { MGU_AUDIO: 'alsa:nosuchdevice' } });
     h.feed(P.fixture('tone1k_10s.flac'));

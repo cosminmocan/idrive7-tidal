@@ -6,6 +6,12 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+### Bug fixes
+
+- Choppy, lagging sound after the car has slept: the app now notices it within about two seconds and restarts its connection
+  to the speakers by itself. You hear a pause of about a second, then the song goes on where it was. It tries twice a song at
+  most. This is made from what the debug log showed, and is not yet proven in the car; the debug log now says whether it helped.
+
 ## App 0.1.9, service 0.1.9 (2026-12-31)
 
 ### What's new
