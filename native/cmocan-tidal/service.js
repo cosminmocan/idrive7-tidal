@@ -58,6 +58,7 @@ const CACHE_MS = 5 * 60000;      // a list is asked again after this
 const CACHE_LISTS = 200;
 const CACHE_TRACKS = 5000;
 const LOOKUP_RETRY_MS = 60000;   // a track TIDAL could not give (offline, not-found) is asked again after this
+const EQ_KEEP_MS = 1000;           // the equalizer is written down when it was not changed for so long
 const WATCH_MS = 90 * 1000;        // playing and no request from the app for this long: stopped (rule R8)
 const IDLE_MS = 10 * 60 * 1000;    // nothing playing and no request for this long: the service ends (exit 0)
 const TICK_MS = 5000;
@@ -187,6 +188,14 @@ function createService(opts) {
     const normalize = () => prefs.normalize === true;
     // the equalizer (contract 10): ten bands in dB; all 0, the sound untouched, unless prefs.json says otherwise
     const eq = () => (prefs.eq || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).slice();
+    let eqTimer = null;
+    /** the equalizer's last change, written down (also when the service ends) */
+    function keepEq() {
+        if (eqTimer === null) return;
+        clearTimeout(eqTimer); eqTimer = null;
+        try { st.write('prefs', prefs); } catch (e) { log('prefs: ' + e.message); }
+        log('prefs: equalizer ' + eq().join(' ') + ' dB');
+    }
     const prefsOut = () => Object.assign({ quality: prefs.quality, videoHeight: videoHeight(), normalize: normalize(), keepSongs: prefs.keepSongs === true, eq: eq() },
         dbg.available ? { debugLog: dbg.on() } : {});
 
@@ -566,8 +575,9 @@ function createService(opts) {
             // the item playing takes it at once, the next ones from their start (startPlayer)
             if (r.eq !== undefined && r.eq.join() !== eq().join()) {
                 prefs = Object.assign({}, prefs, { eq: r.eq });
-                try { st.write('prefs', prefs); } catch (e) { log('prefs: ' + e.message); }
-                log('prefs: equalizer ' + eq().join(' ') + ' dB');
+                // (a slider moving gives four a second: written once it is still)
+                clearTimeout(eqTimer);
+                eqTimer = setTimeout(keepEq, EQ_KEEP_MS);
                 pb.tell('eq ' + eq().join(' '));
             }
             // (with nowhere to send it to there is no such setting)
@@ -702,6 +712,7 @@ function createService(opts) {
         stopping = new Promise((resolve) => {
             endLogin(null);
             clearInterval(ticker);
+            keepEq();
             conns.slice().forEach((c) => c.destroy());
             if (server) { try { server.close(); } catch (e) { /* closed */ } }
             resolve();

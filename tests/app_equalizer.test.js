@@ -176,6 +176,37 @@ test('with the controller: turned along the buttons and the bands; pressed, a tu
     h.eq.stop();
 });
 
+test('touch after the controller: the band it held is let go, a turn goes on from the one touched, and moves none', async () => {
+    const tap = [(h) => h.tap(mid(h.slider(5)), h.slider(5).y + 16), (h) => { const b = h.d.sheetTargets[1]; return h.tap(mid(b), b.y + 20); }];
+    for (const t of tap) {
+        const h = await open();
+        await h.press(); h.turn(3);
+        assert.deepStrictEqual(h.eq.levels(), first(3));
+        await t(h);
+        const was = h.eq.levels();
+        h.turn(1);
+        assert.deepStrictEqual(h.eq.levels(), was);
+        if (t === tap[0]) { await h.press(); h.turn(-2); assert.deepStrictEqual(h.eq.levels(), [3, 0, 0, 0, 0, 12, -2, 0, 0, 0], 'the next one'); }
+        h.eq.stop();
+    }
+});
+
+test('Settings history: a whole tuning is one change there, and the driver\'s others stay', async () => {
+    // the kit's own class, cut from its file (as tests/app_language does): it needs the app's whole start otherwise
+    const src = fs.readFileSync(path.join(__dirname, '..', 'kit', 'runtime', 'mgu.js'), 'utf8'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-hist-'));
+    const cut = src.slice(src.indexOf('class Settings {'), src.indexOf('\n}\n', src.indexOf('class Settings {')) + 2);
+    const Settings = new Function('fs', 'path', 'DATA_DIR', 'log', cut + '; return Settings;')(fs, path, dir, { warn() {}, error(e) { throw e; } });
+    const st = new Settings(SPEC.settings);
+    st.set('normalize', true, 'user');
+    const eq = E.createEqualizer({ settings: st, send() {}, sendMs: 1, keepMs: 5 }), page = eq.row.open();
+    page.press();
+    for (let i = 0; i < 12; i++) { page.move(1); await sleep(15); }
+    assert.strictEqual(st.get('eq'), text(first(12)));
+    const keys = st.history().map((h) => h.changes[0].key);
+    assert.ok(keys.length <= 4 && keys[keys.length - 1] === 'normalize', keys.join());
+    eq.stop();
+});
+
 test('a page that reaches lower on the screen has longer sliders, the finger still where the slider is', async () => {
     const h = await open({}, { extra: 80 }), q = h.slider(0), low = (await open()).slider(0);
     assert.strictEqual(q.h, low.h + 80);
@@ -196,7 +227,7 @@ test('while a slider moves it is sent now and then, its last place always; kept 
     const last = h.eq.levels();
     assert.ok(last[0] < 0, String(last));
     assert.deepStrictEqual(h.sent[h.sent.length - 1], last);
-    assert.deepStrictEqual(h.writes, [['eq', text(last), 'user'], ['eqOn', true, 'user']]);
+    assert.deepStrictEqual(h.writes, [['eq', text(last), 'app'], ['eqOn', true, 'app']]);
     const n = h.sent.length;
     await sleep(300);
     assert.deepStrictEqual([h.writes.length, h.sent.length], [2, n], 'keeping it sends nothing more');
@@ -233,6 +264,17 @@ test('the service: sent once at start when it has another, and at a change; the 
     withApp({ eq: text(first(0, 6)), eqOn: true }, PREFS(first(0, 6)), async (x) => { await sleep(500); assert.deepStrictEqual(x.sent(), []); }),
     withApp({ eq: text(first(0, 6)) }, PREFS(OFF), async (x) => { await sleep(500); assert.deepStrictEqual(x.sent(), [], 'off'); }),
 ]));
+
+test('a change the service did not get (it was ending) is sent again until it has it', () => withApp({ eq: text(first(6)), eqOn: true }, PREFS(OFF), async (x) => {
+    await waitFor(() => String(x.svc.state.prefs.eq) === String(first(6)), 3000, 'the start');
+    x.ctx.settings.set('eqOn', false);
+    await waitFor(() => String(x.svc.state.prefs.eq) === String(OFF), 3000, 'the change');
+    x.svc.state.prefs.eq = first(6);      // as if it had never come, or the service had begun anew
+    await waitFor(() => String(x.svc.state.prefs.eq) === String(OFF), 5000, 'sent again');
+    const n = x.sent().length;
+    await sleep(2500);
+    assert.strictEqual(x.sent().length, n, 'and no more once it has it');
+}));
 
 test('a service without an equalizer is never sent one', () => withApp({ eq: text(first(6)), eqOn: true }, PREFS(null), async (x) => {
     await sleep(400); x.ctx.settings.set('eqOn', false); await sleep(300);

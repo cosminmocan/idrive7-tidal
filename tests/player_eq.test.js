@@ -116,4 +116,12 @@ test('a change is no click: a deep tone alone, which would not hide one, has no 
     });
 }, T);
 
+test('a boost taken back on a loud deep tone: it rings on for a moment, and is not held at full scale meanwhile', () => playWith('loud60_3s.flac', { MGU_EQ: eq({ 1: 12 }) }, (h) => {
+    h.waitEvent((e) => e.ev === 'tick' && e.pos >= 1, 20000).then(() => h.send('eq ' + all(0)));
+}).then((x) => {
+    const s = P.channel(x.wav, 0, 0, x.wav.frames);
+    assert.ok(P.peak(s) < 0.99, 'its peak: ' + P.peak(s));
+    return reference('loud60_3s.flac').then((ref) => same(x.wav, ref, 2.5, 3, 'the track again'));
+}), T);
+
 run();

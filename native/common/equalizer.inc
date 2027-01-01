@@ -5,7 +5,7 @@
  *
  * Ten second-order peaks one after another (R. Bristow-Johnson's "Audio EQ Cookbook"), an octave apart and an octave wide, each
  * -12..+12 dB. What they raise the loudest pitch by, together, is taken off all of it, so that no boost takes a full-scale tone
- * past full scale; a sample that still goes past (the filters turn phases) is held there. A change glides (10 dB in 0.1 s: no
+ * past full scale. Lowered again, the level comes back a moment after the bands: a deep pitch rings on for that long. A sample that still goes past (the filters turn phases) is held there. A change glides (10 dB in 0.1 s: no
  * click). A band at 0 dB is left out once its memory of before has faded; with all ten at 0 the sound is not touched at all:
  * byte for byte what it was. */
 const int kEqBands = 10;
@@ -48,11 +48,13 @@ public:
     }
     /* n frames of stereo, in place */
     void run(int16_t *s, size_t n) {
-        if (!started_) { started_ = true; for (int i = 0; i < kEqBands; i++) db_[i] = g_eq[i] / 100.0; make(); now_ = level_; }
+        if (!started_) { started_ = true; for (int i = 0; i < kEqBands; i++) db_[i] = g_eq[i] / 100.0; make(); now_ = level_ = full_; std::fill(want_, want_ + kHold, full_); }
         while (n > 0) {
             if (left_ == 0) {   /* (the steps follow the sound, whatever pieces it comes in) */
                 left_ = kBlock;
                 if (glide()) make();
+                want_[at_want_ = (at_want_ + 1) % kHold] = full_;
+                level_ = *std::min_element(want_, want_ + kHold);
                 by_ = (level_ - now_) / kBlock;   /* the level goes to its new value over the block */
             }
             const size_t k = std::min(n, left_);
@@ -65,6 +67,7 @@ public:
 private:
     static constexpr size_t kBlock = 64;       /* frames between two steps of a glide: 1.3 ms */
     static constexpr double kStepDb = 10.0 * 64 / (0.1 * 48000);
+    static constexpr int kHold = 75;           /* blocks: 0.1 s */
     static constexpr int kPitches = kEqBands + 120;
     struct Pitch { double c1, s1, c2, s2; };
     bool glide() {
@@ -96,7 +99,7 @@ private:
             }
             most = std::max(most, g);
         }
-        level_ = 1 / sqrt(most);
+        full_ = 1 / sqrt(most);
     }
     /* A band keeps the last two samples it got and gave (direct form I): with its filter changed in the middle of a sound it
      * goes on from there without a step, which the forms that keep less do not. */
@@ -107,12 +110,13 @@ private:
     void block(int16_t *s, size_t n) {
         int on[kEqBands], bands = 0;
         for (int b = 0; b < kEqBands; b++) if (db_[b] != 0 || !m_[0][b].rests() || !m_[1][b].rests()) on[bands++] = b;
+        const bool flat = !bands && level_ == 1 && now_ == 1;
         for (int ch = 0; ch < 2; ch++) {
             double in[2] = {in_[ch][0], in_[ch][1]};
             for (size_t i = 0; i < n; i++) {
                 double x = s[2 * i + ch] * (now_ + by_ * (i + 1));
                 in[1] = in[0]; in[0] = x;
-                if (!bands) continue;   /* not touched */
+                if (flat) continue;   /* not touched */
                 for (int k = 0; k < bands; k++) {
                     const double *q = c_[on[k]];
                     Memory &m = m_[ch][on[k]];
@@ -135,7 +139,8 @@ private:
     }
     bool started_ = false;
     Pitch at_[kPitches];
-    double db_[kEqBands] = {}, c_[kEqBands][5], in_[2][2] = {}, level_ = 1, now_ = 1, by_ = 0;
+    double db_[kEqBands] = {}, c_[kEqBands][5], in_[2][2] = {}, full_ = 1, level_ = 1, now_ = 1, by_ = 0, want_[kHold];
+    int at_want_ = 0;
     size_t left_ = 0;   /* frames of the block still to come */
     Memory m_[2][kEqBands];
 };

@@ -41,10 +41,10 @@ function createEqualizer(o) {
     function send() { clearTimeout(sendTimer); sendTimer = null; sentAt = now(); o.send(levels()); }
     function keep() {
         clearTimeout(keepTimer); keepTimer = null;
-        keeping = true;
+        keeping = true;     // ('app': the settings' history makes one entry of a tuning, and keeps the driver's other changes)
         try {
-            if (settings.get('eq') !== db.join(' ')) settings.set('eq', db.join(' '), 'user');
-            if ((settings.get('eqOn') === true) !== on) settings.set('eqOn', on, 'user');
+            if (settings.get('eq') !== db.join(' ')) settings.set('eq', db.join(' '), 'app');
+            if ((settings.get('eqOn') === true) !== on) settings.set('eqOn', on, 'app');
         } finally { keeping = false; }
     }
     /** something moved on the page */
@@ -82,7 +82,7 @@ function createEqualizer(o) {
                     r.roundRect(b.x, TOP + 8, 150, 46, 23, lit ? S : withAlpha('#ffffff', 0.08));
                     r.strokeRoundRect(b.x, TOP + 8, 150, 46, 23, here ? 3 : 1.5, here ? '#ffffff' : withAlpha('#ffffff', 0.22));
                     r.text(b.label, b.x + 75, TOP + 40, 24, lit ? '#ffffff' : t.text, { align: 'center', font: 'bold', spacing: 1 });
-                    targets.push({ x: b.x - 15, y: TOP, w: 180, h: 60, act: buttons[i] });
+                    targets.push({ x: b.x - 15, y: TOP, w: 180, h: 60, act: () => { controller = editing = false; return buttons[i](); } });
                 });
                 [MAX, 0, -MAX].forEach((v) => {
                     r.fillRect(X0 - 62, y(v) - 1, STEP * (N - 1) + 124, 2, withAlpha('#ffffff', v ? 0.08 : 0.2));
@@ -100,7 +100,7 @@ function createEqualizer(o) {
                     if (!held) r.roundRect(x - 20, ky - 1.5, 40, 3, 1.5, withAlpha('#ffffff', 0.9));
                     r.text(signed(v), x, TRACK - 24, 26, on ? t.text : t.dim, { align: 'center', font: 'bold', literal: true });
                     r.text(name, x, foot + 42, 24, t.dim, { align: 'center', literal: true });
-                    targets.push({ x: x - STEP / 2, y: TRACK - 16, w: STEP, h: foot - TRACK + 32, act: (tx, ty) => { controller = false; setBand(i, levelAt(ty)); return null; } });
+                    targets.push({ x: x - STEP / 2, y: TRACK - 16, w: STEP, h: foot - TRACK + 32, act: (tx, ty) => { controller = editing = false; focus = BUTTONS + i; setBand(i, levelAt(ty)); return null; } });
                 });
                 return targets;
             },
@@ -123,7 +123,7 @@ function createEqualizer(o) {
             scroll(dy, at) {
                 if (drag === null) drag = at && at.y0 >= TRACK - 40 && at.y0 <= foot + 40 ? bandAt(at.x) : -1;
                 if (drag < 0) return;
-                controller = false; editing = false;
+                controller = editing = false; focus = BUTTONS + drag;
                 setBand(drag, levelAt(at.y));
             },
             release() { drag = null; },

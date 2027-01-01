@@ -36,6 +36,7 @@ test('off by default; set, it is kept in prefs.json and in status; another setti
     assert.deepStrictEqual((await h.status()).prefs.eq, OFF);
     const a = await h.req({ id: 79, cmd: 'prefs', eq: SET });
     assert.deepStrictEqual(a, { id: 79, ok: true, prefs: { quality: 'HIGH', videoHeight: 720, normalize: false, keepSongs: false, eq: SET } }, 'the contract\'s example');
+    await until(() => fs.existsSync(path.join(h.stateDir, 'prefs.json')), 4000, 'written down');
     assert.deepStrictEqual(h.kept().eq, SET);
     assert.deepStrictEqual(P.validateState('prefs', h.kept()), []);
     await h.req({ cmd: 'prefs', videoHeight: 480, normalize: true });
@@ -78,6 +79,24 @@ test('the players: none has MGU_EQ while it is off; a change goes to the one pla
 test('with nothing playing a change is only kept', () => withService(null, async (h) => {
     assert.strictEqual((await h.req({ cmd: 'prefs', eq: first(0, 3) })).ok, true);
     assert.deepStrictEqual([h.spawns.length, h.told()], [0, []]);
+}));
+
+test('a slider moving: each step is heard at once, one is written down; the service ending writes the last one', () => withService(null, async (h) => {
+    await h.req({ cmd: 'play', tracks: [1], index: 0 });
+    await h.playing(0);
+    const wrote = [], real = fs.renameSync;
+    fs.renameSync = function (a, b) { if (/prefs\.json$/.test(b)) wrote.push(JSON.parse(fs.readFileSync(a, 'utf8')).eq); return real.apply(fs, arguments); };
+    try {
+        for (let i = 1; i <= 8; i++) { await h.req({ cmd: 'prefs', eq: first(i) }); assert.deepStrictEqual((await h.status()).prefs.eq, first(i)); }
+        await until(() => h.told().length === 8, 4000, 'the player is told each');
+        assert.deepStrictEqual(wrote, [], 'nothing written while it moves');
+        await until(() => wrote.length, 4000, 'written');
+        await new Promise((r) => setTimeout(r, 300));
+        assert.deepStrictEqual(wrote, [first(8)]);
+        await h.req({ cmd: 'prefs', eq: first(-3) });
+        await h.svc.stop(0);
+        assert.deepStrictEqual(wrote.slice(-1), [first(-3)]);
+    } finally { fs.renameSync = real; }
 }));
 
 run();
