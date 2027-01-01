@@ -65,7 +65,8 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
     codec, quality, gain, where its bytes came from, speed, breaks; `command`: what the app asked for (a search's words too), how it went, how long;
   - `http`: host (at TIDAL's API the path), status, size, times to the name, the connection, TLS and the answer;
   - `car` once, `sample` every minute while playing (every fifth else), `settings`: processor, kernel, system version, memory, limits,
-    storage, wear, temperature, load, and the processor and memory of our own processes; since the sample before, what was read from and written to
+    storage, wear, temperature, load, and the processor and memory of our own processes; since the sample before (never from before it was
+    turned on), what was read from and written to
     the storage and went through the uplink, its signal's strength, pages read back, how long and how often our limits held us back (`debugcar.js`: files
     read only);
   - `perf` every five minutes, a line each, from the service and the app: of what takes time all the while (drawing a picture, from a press to the

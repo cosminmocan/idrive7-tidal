@@ -9,6 +9,7 @@
  *   dl.on()                  shown, and ticked
  *   dl.event(name, fields)   something done or shown (the fields' names: the service's debugclean.js FIELDS)
  *   dl.measure(what, ms)     how long something took; told every PERF_MS, a line each (measures.js)
+ *   dl.beat(what, t, every)  how late something that is to come every so often came (measures.js)
  *   dl.screen(state)         the screen and list on it, told when it is another
  *   dl.input(ev)             a step of the controller, a tap, a button (turns are only counted, told with the next)
  *   dl.word(text, prefs)     true: it was the word, and the setting is there now
@@ -52,6 +53,7 @@ function createDebugLog(o) {
     function push(l) { lines.push(l); if (lines.length > KEPT) lines.shift(); }
     function event(name, fields) { if (on()) push({ level: 'info', text: name, data: fields }); }
     function measure(what, ms) { if (on()) perf.add(what, ms); }
+    function beat(what, t, every) { if (on()) perf.beat(what, t, every); }
     function screen(s) {
         if (!on()) return;
         const f = s.screen === 'LIST' && s.stack ? s.stack[s.stack.length - 1] : null, key = s.screen + '|' + (f ? f.key : '');
@@ -71,11 +73,11 @@ function createDebugLog(o) {
         const t = now(), c = process.cpuUsage(), m = process.memoryUsage();
         if (perfAt === null) perfAt = t;
         if (t - perfAt >= (o.perfMs || PERF_MS)) { perfAt = t; perf.take().forEach((x) => event('perf', Object.assign(x, { version: o.version }))); }
-        if (!told) { told = true; event('app about', o.about ? o.about() : {}); }
+        if (!told) { told = true; event('app about', Object.assign({ version: o.version }, o.about ? o.about() : {})); }
         if (howAt && t - howAt < HOW_MS) return;
         const pct = cpu ? Math.round((c.user + c.system - cpu.user - cpu.system) / (t - howAt) / 10 * 10) / 10 : undefined;
         howAt = t; cpu = c;
-        event('app sample', Object.assign({ app_mb: Math.round(m.rss / MB), app_heap_mb: Math.round(m.heapUsed / MB), app_cpu_pct: pct }, o.how ? o.how() : {}));
+        event('app sample', Object.assign({ version: o.version, app_mb: Math.round(m.rss / MB), app_heap_mb: Math.round(m.heapUsed / MB), app_cpu_pct: pct }, o.how ? o.how() : {}));
     }
     /** the oldest ones that fit one request */
     function take() {
@@ -100,7 +102,7 @@ function createDebugLog(o) {
             return;
         }
         if (prefs.debugLog === on()) sentAt = null; else if (sentAt === null || now() - sentAt >= AGAIN_MS || now() < sentAt) tell(ask);
-        if (!on()) { lines = []; told = false; run++; howAt = 0; cpu = null; where = null; perfAt = null; perf.take(); return; }
+        if (!on()) { lines = []; told = false; run++; howAt = 0; cpu = null; where = null; perfAt = null; perf.forget(); return; }
         if (!prefs.debugLog) return;
         try { sample(); } catch (e) { /* the rest goes */ }
         if (lines.length) hand(ask);
@@ -111,8 +113,8 @@ function createDebugLog(o) {
         ask('debug', { app: o.version, lines: l }).then((a) => { if (!a.ok && a.error !== 'bad-request' && r === run && on()) lines = l.concat(lines).slice(-KEPT); });
     }
     function tell(ask) { sentAt = now(); ask('prefs', { debugLog: on() }); }
-    function changed(key, prefs, ask) { if ((key === 'debugLog' || key === 'debugShown') && has(prefs)) { run++; lines = []; tell(ask); } }
-    return { log: log, on: on, event: event, measure: measure, screen: screen, input: input, word: word, poll: poll, changed: changed };
+    function changed(key, prefs, ask) { if ((key === 'debugLog' || key === 'debugShown') && has(prefs)) { run++; lines = []; perfAt = null; perf.forget(); tell(ask); } }
+    return { log: log, on: on, event: event, measure: measure, beat: beat, screen: screen, input: input, word: word, poll: poll, changed: changed };
 }
 
 module.exports = { WORD: WORD, createDebugLog: createDebugLog };

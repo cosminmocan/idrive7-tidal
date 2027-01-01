@@ -6,7 +6,8 @@
  * of the login; what cannot be cleaned is dropped. Off: nothing is recorded, and what was is deleted.
  *
  *   const dl = createDebugLog({ dir, dest: { url, key } | null, on, version, netx, busy(), snapshot() -> [[name, fields]], sample() -> fields,
- *                               playing(), space() -> { avail } | null, sessionFile, secrets, secretFiles, now, mono });
+ *                               playing(), space() -> { avail } | null, sessionFile, secrets, secretFiles, now, mono,
+ *                               anew() });   anew: turned on, or the login ended: what was measured before is not told
  *   dl.available             there is somewhere to send it to; without, nothing here does anything
  *   dl.on() / dl.setOn(v)
  *   dl.line(text)            a line of the service's log
@@ -295,7 +296,7 @@ function createDebugLog(o) {
         const w = v === true && !!dest;
         if (w === on) return;
         run++;
-        if (w) { on = true; open(); } else {
+        if (w) { on = true; open(); if (o.anew) o.anew(); } else {
             on = false;
             clearTimeout(flushTimer); flushTimer = null;
             mem = []; files.forEach((n) => { delete sizes[n]; }); files = []; st = null; clean = null;
@@ -312,6 +313,7 @@ function createDebugLog(o) {
         files.forEach((n) => { delete sizes[n]; });
         rmrf(dir);
         open(knows);
+        if (o.anew) o.anew();
         timers();
     }
     if (o.on === true && dest) { on = true; open(); } else if (fs.existsSync(dir)) rmrf(dir);

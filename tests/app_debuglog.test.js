@@ -26,13 +26,13 @@ async function waitFor(fn, what) {
     throw new Error('waited in vain for ' + (what || fn.toString()));
 }
 function fakeCtx(sets) {
-    const setL = [], logs = [], values = {};
+    const setL = [], logs = [], values = {}, shown = [];
     SPEC.settings.forEach((x) => { values[x.key] = x.default; });
     Object.assign(values, sets || {});
     return {
-        dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-data-')), values, logs,
+        dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-data-')), values, logs, shows: (v) => shown.forEach((f) => f('MAIN', v)),
         log: { info(m) { logs.push(m); }, debug() {}, warn(m) { logs.push(m); }, error(m) { logs.push(m); } },
-        ui: { onClick() {}, image: () => Promise.resolve(), isVisible: () => true, onVisible() {}, close() {} },
+        ui: { onClick() {}, image: () => Promise.resolve(), isVisible: () => true, onVisible(fn) { shown.push(fn); }, close() {} },
         settings: { get: (k) => values[k], onChange: (fn) => setL.push(fn), set(k, v) { if (values[k] === v) return; values[k] = v; setL.forEach((f) => f(k, v)); } },
         theme: () => themes.theme('m_tricolour'), canvas: (w, h) => spyCanvas(w, h), loop: () => ({ stop() {}, kick() {} }),
         signals: { watch: () => Promise.resolve({ available: true }), proxy: () => Promise.reject(new Error('none')), call: () => Promise.reject(new Error('none')), on: () => Promise.reject(new Error('none')), onAvailable() {} },
@@ -98,7 +98,7 @@ test('the word typed in the search shows it, and is never searched for; other wo
         const perf = (what) => t.lines().filter((l) => l.text === 'perf' && l.data.what === what).map((l) => l.data)[0];
         await waitFor(() => ['draw', 'press to picture', 'ask status', 'app late'].every(perf), 'how long things took: ' + JSON.stringify(t.lines().filter((l) => l.text === 'perf')));
         assert.deepStrictEqual([perf('draw').n, perf('press to picture').n, perf('draw').version], [2, 1, SPEC.version], 'one picture for the two presses');
-        assert.ok(said('app about', 'started_ms') && said('app about', 'first_status_ms'));
+        assert.ok(said('app about', 'started_ms') && said('app about', 'first_status_ms') && said('app about', 'version', SPEC.version) && said('app sample', 'version', SPEC.version));
         t.lines().forEach((l) => Object.keys(l.data || {}).forEach((k) => assert.ok(FIELDS.indexOf(k) >= 0, k + ' is a name the service takes')));
         assert.ok(!said('act', 'act', 'key'), 'no single letters');
         assert.strictEqual(t.svc.requests.filter((x) => x.cmd === 'debug')[0].app, SPEC.version);
@@ -183,6 +183,43 @@ test('ticked off just as the service restarts: the service hears it', async () =
         await waitFor(() => t.app.state().service.prefs.debugLog === false, 'off in the service');
         assert.strictEqual(t.sent().slice(-1)[0], false);
     } finally { await t.end(); }
+});
+
+test('how long things take: nothing of the time it was off, whether never on or turned off and on again', async () => {
+    const t = await start({ debugLog: false }, { debugShown: true });
+    const perf = (what) => t.lines().filter((l) => l.text === 'perf' && l.data.what === what).map((l) => l.data.n);
+    const turn = async (v) => { t.ctx.settings.set('debugLog', v); await waitFor(() => t.app.state().service.prefs.debugLog === v, 'the service has it'); };
+    try {
+        for (let i = 0; i < 40; i++) { t.app.input({ tilt: 'W' }); t.app.draw(); }
+        await sleep(1100);
+        await turn(true);
+        for (let i = 0; i < 3; i++) { t.app.input({ tilt: 'W' }); t.app.draw(); }
+        await waitFor(() => perf('draw').length && perf('press to picture').length, 'the first ones');
+        assert.deepStrictEqual([perf('draw')[0], perf('press to picture')[0]], [3, 3]);
+        const n = perf('draw').length;
+        t.app.draw(); t.app.draw();
+        await turn(false);
+        for (let i = 0; i < 40; i++) t.app.draw();
+        await turn(true);
+        t.app.draw();
+        await waitFor(() => perf('draw').length > n, 'after it was off');
+        assert.deepStrictEqual(perf('draw').slice(n), [1]);
+    } finally { await t.end(); }
+});
+
+test('from a press to its picture: not when the screen was left without one, nor after ten seconds', async () => {
+    const t = await start({ debugLog: true }, { debugShown: true, debugLog: true }), real = process.hrtime;
+    const perf = () => t.lines().filter((l) => l.text === 'perf' && l.data.what === 'press to picture').map((l) => l.data);
+    try {
+        t.app.input({ tilt: 'W' }); t.ctx.shows(false); t.ctx.shows(true); t.app.draw();
+        t.app.input({ tilt: 'W' });
+        process.hrtime = (from) => { const x = real(); x[0] += 11; if (!from) return x; const d = (x[0] - from[0]) * 1e9 + x[1] - from[1]; return [Math.floor(d / 1e9), d % 1e9]; };
+        t.app.draw();
+        t.app.input({ tilt: 'W' }); t.app.draw();
+        await waitFor(() => perf().length, 'the one that counts');
+        assert.strictEqual(perf()[0].n, 1);
+        assert.ok(perf()[0].max_ms < 2000, JSON.stringify(perf()[0]));
+    } finally { process.hrtime = real; await t.end(); }
 });
 
 test('off: no line, act or screen is kept for later; on: of what the audio manager answers only the numbers and states', () => {

@@ -68,7 +68,7 @@ const fs = require('fs');
 
 const HMI_IFACE = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';
 const W = 1600, H = 520;
-const POLL_MS = 1500, EQ_AGAIN_MS = 2000, LATE_MS = 1000;
+const POLL_MS = 1500, EQ_AGAIN_MS = 2000, LATE_MS = 1000, PRESS_MAX_MS = 10000;
 const TOAST_MS = 5000;
 const SAVE_MS = 60000;          // playlistAdd: several requests to TIDAL, one after the other; nobody waits for it on the screen
 const FIRST_WORD_MS = 15000;    // a playlist taken out without an answer yet: said so, and waited for on (SAVE_MS)
@@ -85,7 +85,7 @@ function createApp(ctx, kit) {
     const log = debugLog.log;
     const client = createClient({ socketPath: kit.socketPath || '/run/cmocan-tidal.sock', log: log, timeoutMs: 6000 });
     const startedMs = Math.round(process.uptime() * 1000);
-    let firstStatusMs, firstDrawMs, pressedAt = null, lateAt = null;      // for the debug log
+    let firstStatusMs, firstDrawMs, pressedAt = null;      // for the debug log
     const ms = (from) => { const d = process.hrtime(from); return d[0] * 1000 + d[1] / 1e6; };
     let s = M.initial(), info = null, toastUntil = 0, stopped = false, loopHandle = null;
     const disp = ctx.display;
@@ -176,7 +176,10 @@ function createApp(ctx, kit) {
         const out = ctx.ui.image('MAIN_GFX', cv), took = ms(began);
         if (firstDrawMs === undefined) firstDrawMs = Math.round(took);
         debugLog.measure('draw', took);
-        if (pressedAt) { debugLog.measure('press to picture', ms(pressedAt)); pressedAt = null; }
+        // (longer: no picture was drawn then, the screen was away)
+        const waited = pressedAt ? ms(pressedAt) : Infinity;
+        if (waited < PRESS_MAX_MS) debugLog.measure('press to picture', waited);
+        pressedAt = null;
         return out;
     }
 
@@ -514,7 +517,7 @@ function createApp(ctx, kit) {
     }
     function input(ev) {
         debugLog.input(ev);
-        pressedAt = pressedAt || process.hrtime();
+        if (debugLog.on() && (!pressedAt || ms(pressedAt) >= PRESS_MAX_MS)) pressedAt = process.hrtime();
         // over a video's picture a step of the controller or a tap brings the controls back for 4 s; with none on the
         // screen it does only that (it must not press what nobody saw)
         if (picShown && controls.input()) { render(); return; }
@@ -594,6 +597,7 @@ function createApp(ctx, kit) {
         if (ctx.ui.onVisible) ctx.ui.onVisible((name, v) => { if (name === 'MAIN') ctx.controller.grab(!!v); });
         if (!ctx.ui.isVisible || ctx.ui.isVisible('MAIN')) ctx.controller.grab(true);
     }
+    if (ctx.ui.onVisible) ctx.ui.onVisible((name, v) => { if (name === 'MAIN' && !v) pressedAt = null; });
     if (ctx.onTap) ctx.onTap((x, y) => input({ tap: { x: x, y: y } }));
     if (ctx.onTouch) ctx.onTouch(firstTaker(barTouch(seeker, onBar), lists.touch, queueRows.touch, lyrics.touch));
     // where the kit runs the screen: the controller to the app's rule, the kit's focus where the app's is (kitfocus.js)
@@ -637,8 +641,7 @@ function createApp(ctx, kit) {
     /* ---------- start ---------- */
     loopHandle = ctx.loop('MAIN', 2, draw);
     timers.push(setInterval(poll, kit.pollMs || POLL_MS));
-    // how late this process gets to run (longer than a minute: the unit slept, told elsewhere)
-    timers.push(setInterval(() => { const d = lateAt && ms(lateAt); lateAt = process.hrtime(); if (d && d < 60000) debugLog.measure('app late', Math.max(0, d - LATE_MS)); }, LATE_MS));
+    timers.push(setInterval(() => debugLog.beat('app late', ms([0, 0]), LATE_MS), LATE_MS));   // how late this process gets to run
     poll();
     if (ctx.app && ctx.app.on) ctx.app.on('shutdown', () => { audio.stop(); client.close(); });
 

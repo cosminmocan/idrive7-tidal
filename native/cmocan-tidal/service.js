@@ -221,17 +221,16 @@ function createService(opts) {
             return Object.assign(car.sample(), { state: p.state, queue: p.queueLength, ahead: ahead.length, ahead_mb: ahead.reduce((n, d) => n + d.bytes, 0) / 1048576,
                 kept_mb: saved.bytes() / 1048576, kept_songs: saved.items().length, online: leaseOnline(o.leasePath), up_min: Math.round(process.uptime() / 60) });
         },
+        anew: () => { car.forget(); soundCar.forget(); perf.forget(); perfAt = null; },
         sessionFile: path.join(o.stateDir, 'session.json'), secrets: [CONFIG.CLIENT_ID, CONFIG.CLIENT_SECRET], secretFiles: [path.join(o.stateDir, 'saved', 'key')] }, o.debugTimes || {}));
     const netx = dbg.watch(rawNetx);
     // how long things take, a line each every PERF_MS (measures.js): what the app asks for all the time, and how late this process gets to run
     const perf = createMeasures();
-    let startedMs, perfAt = null, lagAt = null, lagTimer = null;
+    let startedMs, perfAt = null, lagTimer = null;
     function measured() {
+        if (!dbg.on()) return;
         const t = mono();
-        if (!dbg.on()) { perf.take(); perfAt = lagAt = null; return; }
-        // (longer than a minute: the unit slept, told elsewhere)
-        if (lagAt !== null && t - lagAt < 60000) perf.add('service late', Math.max(0, t - lagAt - LAG_MS));
-        lagAt = t;
+        perf.beat('service late', t, LAG_MS);
         if (perfAt === null) perfAt = t;
         if (t - perfAt >= (o.perfMs || PERF_MS)) { perfAt = t; tellPerf(); }
     }
@@ -265,7 +264,7 @@ function createService(opts) {
     const SILENT = ['status', 'log', 'debug', 'cover'];
     function debugCommand(r, at, a) {
         if (!dbg.on()) return;
-        if (SILENT.indexOf(r.cmd) >= 0) { perf.add('answer ' + r.cmd, mono() - at); return; }
+        if (SILENT.indexOf(r.cmd) >= 0) { if (a.ok) perf.add('answer ' + r.cmd, mono() - at); return; }
         const f = { cmd: r.cmd, ok: a.ok, ms: Math.round(mono() - at), error: a.error };
         if (['login-start', 'login-cancel', 'logout'].indexOf(r.cmd) < 0) {
             Object.assign(f, { message: a.message, query: r.query, kind: r.kind, order: r.order, offset: r.offset, index: r.index, position: r.position, on: r.on, shuffle: r.shuffle, repeat: r.repeat,

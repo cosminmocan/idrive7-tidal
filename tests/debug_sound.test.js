@@ -157,6 +157,14 @@ test('the real service: the head unit slept, the next song sounds wrong on the o
         await play();
         await until(() => of('sound of a song', { old_route: false }) && of('route', { act: 'connect', connection: 9 }), 5000, 'the new route');
         assert.ok(of('start', { old_route: true }) && of('start', { old_route: false }));
+        // the unit's processor since the last one that was told; after the log was off: not of that time
+        const told = () => got.filter((e) => e.body === 'sound').map((e) => e.attributes.cpu_pct !== undefined);
+        assert.deepStrictEqual(told(), [false, true]);
+        await h.req({ cmd: 'prefs', debugLog: false });
+        await h.req({ cmd: 'prefs', debugLog: true });
+        await play();
+        await until(() => told().length === 3, 5000, 'the third');
+        assert.deepStrictEqual(told(), [false, true, false]);
     } finally { await h.close(); await files.close(); srv.close(); rmrf(dir); }
 }, { timeout: 30000 });
 
