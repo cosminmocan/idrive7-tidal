@@ -5,8 +5,10 @@
  *
  * A sheet is driven by the display (display.js openSheet):
  *   draw(r, t)  draw on r (a 1600 x 520 Recorder, the app's page coordinates); returns the touch
- *               targets [{ x, y, w, h, act }] (act(): what a tap does; 'close' closes the sheet)
- *   move(d)     controller knob: d clicks (+ = clockwise)
+ *               targets [{ x, y, w, h, act }] (act(x, y): what a tap does, and where it was; 'close' closes the sheet)
+ *   move(d, tilt)  controller knob: d clicks (+ = clockwise); tilt: it was pushed up (-1) or down (1) instead
+ *   scroll(dy, at) (optional) a finger moves up or down on the sheet; at: { x, y0 } where it came down, y where it is
+ *   release()   (optional) it is up again
  *   press()     controller press; back(): tilt left. Both return 'close' to close the sheet.
  *   top()       (optional) the controller is at the sheet's top: pushed up, it goes to the header's tabs
  *   title       the header's text
@@ -156,7 +158,7 @@ function listSheet(settings, title, opts) {
             // (a child that fails to draw is dropped, and the error goes to display.js's log: the settings come
             // back on the next frame rather than a blank sheet)
             if (this.child) {
-                try { return (this.child.draw(r, t) || []).map((q) => Object.assign({}, q, { act: () => this.fromChild(q.act && q.act()) })); } catch (e) { this.child = null; throw e; }
+                try { return (this.child.draw(r, t) || []).map((q) => Object.assign({}, q, { act: (x, y) => this.fromChild(q.act && q.act(x, y)) })); } catch (e) { this.child = null; throw e; }
             }
             r.clear(t.bg);
             const rows = this.rows();
@@ -179,16 +181,16 @@ function listSheet(settings, title, opts) {
         /** the controller is on Done / Back: pushed up from here it goes to the header's tabs */
         top() { if (this.child) return this.child.top ? this.child.top() : false; return (this.open ? this.sub : this.focus) === -1; },
         /** touch: the list moved by dy (px, + = further down the list) while the finger is on it */
-        scroll(dy) {
-            if (this.child) { if (this.child.scroll) this.child.scroll(dy); return; }
+        scroll(dy, at) {
+            if (this.child) { if (this.child.scroll) this.child.scroll(dy, at); return; }
             const st = list.scroll[this.key()];
             if (st) { st.y += dy; st.drag = true; }
         },
         release() { if (this.child) { if (this.child.release) this.child.release(); return; } const st = list.scroll[this.key()]; if (st) st.drag = false; },
         /** what the child sheet's press / back / tap returned: its 'close' brings the settings back */
         fromChild(res) { return Promise.resolve(res).then((v) => { if (v === 'close') this.child = null; return null; }); },
-        move(d) {
-            if (this.child) { this.child.move(d); return; }
+        move(d, tilt) {
+            if (this.child) { this.child.move(d, tilt); return; }
             this.controller = true;
             const n = this.rows().length;
             if (this.open) this.sub = Math.max(-1, Math.min(n - 1, this.sub + d));

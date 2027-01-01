@@ -98,7 +98,7 @@ test('prefs.normalize: off by default in status.prefs and the prefs answer; pref
         assert.strictEqual(s.prefs.normalize, false, 'off by default');
         assert.deepStrictEqual(P.validateAnswer('status', { id: 1, ok: true, state: s }), []);
         const a = await h.req({ id: 53, cmd: 'prefs', normalize: true });
-        assert.deepStrictEqual(a, { id: 53, ok: true, prefs: { quality: 'HIGH', videoHeight: 720, normalize: true, keepSongs: false } }, 'the contract\'s example');
+        assert.deepStrictEqual(a, { id: 53, ok: true, prefs: { quality: 'HIGH', videoHeight: 720, normalize: true, keepSongs: false, eq: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } }, 'the contract\'s example');
         assert.deepStrictEqual(P.validateAnswer('prefs', a), []);
         assert.strictEqual((await h.status()).prefs.normalize, true);
         const saved = JSON.parse(fs.readFileSync(path.join(h.stateDir, 'prefs.json'), 'utf8'));
@@ -106,7 +106,7 @@ test('prefs.normalize: off by default in status.prefs and the prefs answer; pref
         assert.deepStrictEqual(P.validateState('prefs', saved), []);
         // another setting keeps it; reading changes nothing
         assert.strictEqual((await h.req({ cmd: 'prefs', videoHeight: 480 })).prefs.normalize, true);
-        assert.deepStrictEqual((await h.req({ cmd: 'prefs' })).prefs, { quality: 'HIGH', videoHeight: 480, normalize: true, keepSongs: false });
+        assert.deepStrictEqual((await h.req({ cmd: 'prefs' })).prefs, { quality: 'HIGH', videoHeight: 480, normalize: true, keepSongs: false, eq: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
         assert.strictEqual((await h.req({ cmd: 'prefs', normalize: false })).prefs.normalize, false);
         assert.strictEqual(JSON.parse(fs.readFileSync(path.join(h.stateDir, 'prefs.json'), 'utf8')).normalize, false);
     } finally { await h.close(); await files.close(); }

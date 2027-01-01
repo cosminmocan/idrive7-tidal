@@ -15,10 +15,10 @@
  *
  *   main thread     stdin -> libavformat's mpegts demuxer -> the sound: libavcodec aac -> stereo float ->
  *                   libswresample 48 kHz S16 -> the sound queue; the picture's packets -> the picture queue
- *   output thread   the sound queue -> the volume -> the sound device (ALSA, a WAV file, or nothing), on the clock
+ *   output thread   the sound queue -> the equalizer -> the volume -> the sound device (ALSA, a WAV file, or nothing), on the clock
  *   video thread    the picture queue -> the decoder (msdk or sw) -> each picture into the frame file when the clock
  *                   reaches its time; one later than 120 ms is left out (vdropped)
- *   control thread  fd 3, one command a line: pause | resume | volume <0..1> | quit; fd 3 closed is quit
+ *   control thread  fd 3, one command a line: pause | resume | volume <0..1> | eq <ten dB> | quit; fd 3 closed is quit
  *   tick thread     every 500 ms after open: MGU {"ev":"tick",...,"vframes":n,"vdropped":n}
  *   the clock       the sound's (tidal-player's): monotonic, starts at the first sound played once MGU_PREBUFFER_MS is
  *                   queued, stands while paused and while buffering. The pictures follow it.
@@ -35,6 +35,8 @@
  * MGU_BASE_MS        the position of the first byte on stdin, in ms (default 0)
  * MGU_GAIN_DB        even volume (F4): a gain in dB, -30..+12 (default 0), on the decoded sound exactly as tidal-player
  *                    applies it (so the two stay equal sample for sample); held at full scale; bad: logged, 0 dB
+ * MGU_EQ             the equalizer: ten numbers of dB, -12..+12, for 31 Hz to 16 kHz (default all 0: the sound untouched),
+ *                    also the command "eq ..." while it plays. Bad: logged, none (equalizer.inc)
  * MGU_ALSA_US        the ALSA buffer in us (default 64000)
  * MGU_RUN_AS         the user to become (a name or a number); as root without it the player refuses to run
  * MGU_GROUPS         its groups (default mgu_alsa,audio,video); a group the system does not have is skipped and logged
@@ -238,9 +240,11 @@ PacketQueue g_vq;
 
 /* ---------- the sound device (tidal-player's) ---------- */
 #include "sound_device.inc"
+#include "equalizer.inc"
 
 void output_thread() {
     Sink sink;
+    Equalizer eq;
     double retry_at = 0, failing_since = -1;
     /* opens the device, or says why not; false: not open (yet) */
     auto device = [&]() -> bool {
@@ -309,6 +313,7 @@ void output_thread() {
             if (!g_q.eof() && !g_quit) { logf("the input ran dry at %.2f s: buffering", g_clock.now()); g_clock.set_stalled(true); }
             continue;
         }
+        eq.run(buf.data(), n);
         const int v = g_volume_milli.load();
         if (v != 1000)
             for (size_t i = 0; i < n * 2; i++) buf[i] = (int16_t) ((int32_t) buf[i] * v / 1000);
@@ -820,6 +825,8 @@ void command(const std::string &line) {
         const double v = strtod(a, &end);
         if (end == a || *end || v != v) { logf("control: %s: not a volume", line.c_str()); return; }
         g_volume_milli = (int) lrint((v < 0 ? 0 : v > 1 ? 1 : v) * 1000);
+    } else if (!line.compare(0, 3, "eq ")) {
+        if (!set_eq(line.c_str() + 3)) { logf("control: %s: not an equalizer", line.c_str()); return; }
     } else { logf("control: ignored a line of %zu bytes", line.size()); return; }
     logf("control: %s", line.c_str());
 }
@@ -1041,6 +1048,7 @@ int main(int argc, char **argv) {
         else logf("MGU_PREBUFFER_MS %s not understood: %.0f ms", pb, g_pre * 1000);
     }
     read_gain();
+    read_eq();
     g_base = parse_ms("MGU_BASE_MS");
     g_start = std::max(parse_ms("MGU_START_MS"), g_base);
     g_origin_frames = (unsigned long long) llround(g_start * kRate);

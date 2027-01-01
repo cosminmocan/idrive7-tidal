@@ -103,6 +103,7 @@ Text is as TIDAL sends it (UTF-8). Converting it for the car's fonts is the app'
 | `prefs.normalize` | contract 5, optional: even volume (TIDAL's replay gain, section 2 `MGU_GAIN_DB`) on or off; absent from a service before contract 5 |
 | `cache` | contract 5, optional; filled since contract 8. `{ahead: [{id, kind, bytes, complete}], keptBytes, keptLimit}`: the next tracks of the queue loaded ahead of play (in memory: bytes so far, complete when whole), and the songs kept in the car (their bytes; what they may take, null when that is not known or nothing is kept) |
 | `prefs.keepSongs` | contract 8, optional: songs played often are kept in the car; absent from a service before contract 8 |
+| `prefs.eq` | contract 10, optional: the equalizer, ten levels in dB; absent from a service before contract 10 |
 | `prefs.debugLog` | contract 9, optional: the debug log is on; absent from a service with nowhere to send it to, or before contract 9 |
 | `position`, `duration` | seconds; `duration` is null while not known |
 | `children` | optional, for the log and the Status page only: the service's child processes |
@@ -437,7 +438,7 @@ it stays accepted so an app that sends it keeps working, and any other value is 
 ```
 
 ```json answer prefs
-{"id": 53, "ok": true, "prefs": {"quality": "HIGH", "videoHeight": 720, "normalize": true, "keepSongs": false}}
+{"id": 53, "ok": true, "prefs": {"quality": "HIGH", "videoHeight": 720, "normalize": true, "keepSongs": false, "eq": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}}
 ```
 
 #### `log`
@@ -951,6 +952,21 @@ service's own. With the debug log off nothing is done with them; the answer is t
 {"id": 78, "ok": true}
 ```
 
+### Contract 10 (2027-01-01): the equalizer
+
+`prefs {eq: [ten levels]}`, whole dB from -12 to 12 for 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000 Hz, for this
+app's sound only (the car's own sound settings are not touched). All 0 (the default) is off: the sound is not changed at all. The item playing takes a change at once, every later one from
+its start (section 2, `MGU_EQ` and the command `eq`). `prefs.eq` is in `status` and in the `prefs` answer; the app sends `eq` only to a
+service that has it there. Anything else than ten such numbers is `bad-request`.
+
+```json request
+{"id": 79, "cmd": "prefs", "eq": [6, 4, 0, 0, -3, 0, 0, 0, 2, -2]}
+```
+
+```json answer prefs
+{"id": 79, "ok": true, "prefs": {"quality": "HIGH", "videoHeight": 720, "normalize": false, "keepSongs": false, "eq": [6, 4, 0, 0, -3, 0, 0, 0, 2, -2]}}
+```
+
 #### `exit`
 
 Ends the service (playback stops). It starts again with the app's next connection.
@@ -974,7 +990,7 @@ bmw-test-apps; gapless playback is not a goal of version 1).
 |---|---|
 | Started by | `service.js` as **root**; the player drops to `MGU_RUN_AS` with the groups `MGU_GROUPS` itself, before it reads a byte (Node cannot give a child extra groups). The car's sound plugin refuses root and the tools' internet uids (Emby in the car: `snd_pcm_open` "Operation not permitted" as uid 13101) |
 | stdin | the track's bytes as TIDAL serves them (AAC in MP4; the player also reads FLAC, which its own tests use), from the first byte, read once, never seeked. End of input = the file is complete |
-| fd 3 | commands, one a line: `pause`, `resume`, `volume <0..1>`, `quit`. Unknown lines are ignored. **fd 3 closing means `quit`**: so a player never outlives a service that died. The service keeps fd 3 open for the player's whole life |
+| fd 3 | commands, one a line: `pause`, `resume`, `volume <0..1>`, `eq <ten numbers>` (contract 10, as `MGU_EQ`; at once, gliding), `quit`. Unknown lines are ignored. **fd 3 closing means `quit`**: so a player never outlives a service that died. The service keeps fd 3 open for the player's whole life |
 | stdout | events, one a line: `MGU ` and a JSON object. Any other line is a log line |
 | stderr | log lines |
 | Output | always **48 000 Hz, stereo, 16-bit**: the player resamples itself, and does not rely on ALSA's `plug:` |
@@ -988,6 +1004,7 @@ bmw-test-apps; gapless playback is not a goal of version 1).
 | `MGU_GROUPS` | `mgu_alsa,audio` | extra groups to take; a group the unit does not have is skipped and logged |
 | `MGU_START_MS` | `0` | where playing starts, in ms from the track's start (a seek): the sound before it is decoded and thrown away, not played and not paced (as fast as the input arrives); the first `tick`'s `pos` is this position. Past the end: `end` at once. Not a whole number of ms, or negative: logged, plays from 0; over 24 h: capped. The service sends whole ms, capped at 24 h, and leaves it out for position 0 |
 | `MGU_GAIN_DB` | `0` | contract 5 (even volume, task F4): a gain in dB applied to every sample before the volume, a decimal number from `-30` to `+12`. The service sends it only with `prefs.normalize` on and a track whose gain TIDAL gives (`playbackinfopostpaywall`: `trackReplayGain`, docs/live-check-results.md L5), else leaves it out. It is `trackReplayGain` (TIDAL's gain to its reference level), lowered so that `trackPeakAmplitude` times the gain is at most 1.0 (never above full scale). The player does not clip either way: a sample the gain would take past full scale is held at full scale. Not a number, or outside the range: logged, 0 dB. The video player takes it too (TIDAL gives no gain for videos: the service leaves it out) |
+| `MGU_EQ` | none | contract 10 (the equalizer): ten numbers of dB from `-12` to `12`, one space between: a peak an octave wide at each of 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000 Hz, just before the volume. What they raise the loudest pitch by, together, is taken off all of the sound, so a boost makes the rest quieter instead of distorting. All 0, or absent: the sound byte for byte as without it. Not understood: logged, none. Left out by the service when all are 0. The command `eq` changes it while it plays. The video player takes it too |
 | `MGU_PREBUFFER_MS` | `1500` | sound queued before playing starts, and again after the input ran dry |
 | `MGU_ALSA_US` | `64000` | ALSA buffer in µs |
 
@@ -1113,7 +1130,7 @@ the account (`firstName`, `username`, ...), kept only so that the debug log can 
 ### `prefs.json`
 
 What the `prefs` and `mode` commands set: `quality` (`HIGH`), `normalize` (contract 5: `true` / `false`; absent:
-`false`), `keepSongs` (contract 8: `true` / `false`; absent: `false`), `debugLog` (contract 9, the same), `shuffle` (`true` / `false`; absent: `false`), `repeat` (`off`, `all`, `one`; absent: `off`) and `videoHeight` (`480`, `720` or `1080`, the
+`false`), `keepSongs` (contract 8: `true` / `false`; absent: `false`), `debugLog` (contract 9, the same), `eq` (contract 10: ten levels; absent: all 0), `shuffle` (`true` / `false`; absent: `false`), `repeat` (`off`, `all`, `one`; absent: `off`) and `videoHeight` (`480`, `720` or `1080`, the
 picture size asked for a video). `videoHeight` may be missing (a file written before videos, or none yet): `720`
 then. Once a `prefs` command changes anything, both are written. A `videoHeight` that is not one of the three
 makes the file invalid (it is replaced by the default: `HIGH`, no `videoHeight`). A file from before F0 may say
@@ -1135,7 +1152,11 @@ makes the file invalid (it is replaced by the default: `HIGH`, no `videoHeight`)
 {"version": 1, "quality": "HIGH", "videoHeight": 720, "keepSongs": true}
 ```
 
-A `normalize`, `shuffle` or `repeat` of another type or word makes the file invalid, as `videoHeight` does. With
+```json state prefs
+{"version": 1, "quality": "HIGH", "videoHeight": 720, "eq": [6, 4, 0, 0, -3, 0, 0, 0, 2, -2]}
+```
+
+A `normalize`, `eq`, `shuffle` or `repeat` of another type or word makes the file invalid, as `videoHeight` does. With
 shuffle on, `queue.json` keeps the queue in play order (what `queue` answers); the order before shuffling is the
 service's own matter (it may be lost at a restart: then shuffle off keeps the play order).
 

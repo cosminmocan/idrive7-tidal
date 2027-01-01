@@ -1,0 +1,242 @@
+'use strict';
+/**
+ * The app's ten-band equalizer (equalizer.js): its page under Settings by touch and with the controller, through the kit's own
+ * display and settings sheet; what is kept of it; and what the service is sent (contract 10, prefs {eq: [ten levels]}): once at
+ * start when it differs, and while a slider moves; never to a service without an equalizer. Against the fake service; the app's
+ * stand-ins are app_evenvolume.test.js's.
+ */
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { test, run } = require('./lib/t');
+const { spyCanvas } = require('./app_canvas_spy');
+const themes = require('../kit/runtime/themes');
+const parkedKit = require('../kit/runtime/parked');
+const { createFakeService } = require('./fakes/fake_service');
+const P = require('./fakes/protocol');
+const decodeJpeg = require('../apps/cmocan_tidal/jpeg');
+const { createApp } = require('../apps/cmocan_tidal/tidal');
+const E = require('../apps/cmocan_tidal/equalizer');
+const { Display } = require('../kit/runtime/display');
+const { listSheet } = require('../kit/runtime/sheet');
+const { Recorder } = require('../kit/runtime/record');
+const DIR = { N: 1, S: 7, W: 10 };     // the controller's pushes, as the renderer gives them
+
+const SPEC = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'cmocan_tidal', 'app.json'), 'utf8'));
+const item = (k) => SPEC.settings.filter((x) => x.key === k)[0];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn, ms, what) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { if (fn()) return; await sleep(20); }
+    throw new Error('waited in vain for ' + what);
+}
+async function withApp(sets, prefs, fn) {
+    const sock = path.join(os.tmpdir(), 'cmocan-eq-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.sock');
+    const svc = await createFakeService({ socketPath: sock, state: { login: 'logged-in', prefs: prefs } });
+    const values = {}, setL = [], errors = [], rows = [];
+    SPEC.settings.forEach((x) => { values[x.key] = x.default; });
+    Object.assign(values, sets);
+    const none = () => Promise.reject(new Error('none in the test'));
+    const ctx = {
+        dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-data-')),
+        log: { info() {}, debug() {}, warn() {}, error(m, e) { errors.push(m + ' ' + ((e && e.stack) || e || '')); } },
+        ui: { onClick() {}, image: () => Promise.resolve(), isVisible: () => true, onVisible() {}, close() {} },
+        settings: { get: (k) => values[k], onChange: (f) => setL.push(f), set(k, v) { values[k] = v; setL.forEach((f) => f(k, v)); } },
+        theme: () => themes.theme('m_tricolour'), canvas: (w, h) => spyCanvas(w, h), loop: () => ({ stop() {}, kick() {} }),
+        signals: { watch: () => Promise.resolve({ available: true }), proxy: none, call: none, on: none, onAvailable() {} },
+        controller: { grab() {}, onInput() {} }, onTap() {}, settingsRow(r) { rows.push(r); },
+    };
+    const app = createApp(ctx, { socketPath: sock, pollMs: 100, parked: parkedKit.watch(ctx, ctx.log), setImage() {}, decodeJpeg: decodeJpeg });
+    const sent = () => svc.requests.filter((r) => r.cmd === 'prefs' && r.eq !== undefined);
+    try { await waitFor(() => app.state().screen === 'LIBRARY', 3000, 'the library'); await fn({ ctx: ctx, sent: sent, svc: svc, rows: rows, values: values }); assert.deepStrictEqual(errors, []); } finally { app.stop(); await svc.close(); }
+}
+const PREFS = (eq) => Object.assign({ quality: 'HIGH', videoHeight: 720, normalize: false }, eq ? { eq: eq } : {});
+
+let kept = null;
+const OFF = E.BANDS.map(() => 0), text = (l) => l.join(' ');
+const first = function () { const a = Array.from(arguments); return a.concat(OFF.slice(a.length)); };
+
+test('app.json: the levels and the switch are kept out of the settings\' own rows; off and all at 0 by default', () => {
+    assert.deepStrictEqual(['eq', 'eqOn'].map((k) => [item(k).hidden, item(k).default]), [[true, text(OFF)], [true, false]]);
+});
+
+test('parse: ten whole numbers from -12 to 12, valid for the service; anything else is all 0', () => {
+    const l = [12, -12, 1, 0, -1, 2, 3, 4, 5, 6];
+    assert.deepStrictEqual(E.parse(text(l)), l);
+    assert.deepStrictEqual(P.validateRequest({ id: 1, cmd: 'prefs', eq: E.parse(text(l)) }), []);
+    [undefined, null, 5, '', text(OFF.slice(1)), text(OFF.concat(0)), text(first(13)), text(first(-13)), text(first('x')), text(first('1.5')), text(first('')), l].forEach((v) =>
+        assert.deepStrictEqual(E.parse(v), OFF, String(v)));
+    assert.ok(Object.is(E.parse(text(first('-0')))[0], 0));
+});
+
+/**
+ * The page as the car shows it: the kit's display (touch and controller, the page's own pixels) with its settings sheet open
+ * and the row "Equalizer" opened. -> { d, eq, sent, values, page(): what is drawn: { texts, targets } }
+ */
+function open(values, opts) {
+    const o = Object.assign({}, opts), sent = [], writes = [], rec = new Recorder(1600, 520), L = [];
+    const v = Object.assign({ eq: text(OFF), eqOn: false }, values);
+    const settings = { schema: [], get: (k) => v[k], set(k, x, by) { v[k] = x; writes.push([k, x, by]); L.forEach((f) => f(k)); } };
+    const eq = E.createEqualizer({ settings: settings, send: (l) => sent.push(l), sendMs: o.sendMs || 30, keepMs: o.keepMs || 60 });
+    L.push((k) => eq.changed(k));
+    const d = Object.create(Display.prototype);
+    let targets = [];
+    Object.assign(d, {
+        place: { scale: 1, ox: 0, oy: 0, x: 0, full: true }, barOff: 0, tabs: [], ccuLast: null, sheetHead: false, log: { error(m, e) { throw e; } },
+        own: () => true, barTop: () => 1e9, buttons: () => [], _tabList: () => ({ tabs: ['a', 'b'], sel: 0, settings: 1 }), _focus() {},
+        closeSheet() { d.sheet = null; },
+        _paintSheet() { rec.reset(); rec.extra = o.extra || 0; if (d.sheet) targets = d.sheetTargets = d.sheet.draw(rec, themes.theme('m_tricolour')); },
+        sheet: listSheet(settings, null, { extra: () => [eq.row] }),
+    });
+    let knob = 0;
+    const ccu = (x) => d._ccu(Object.assign({ frontRotaryEncoderOperation: knob, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 }, x));
+    const h = {
+        d: d, eq: eq, sent: sent, values: v, writes: writes, settings: settings,
+        // (a tap's and a press's result is handled a moment later, as in the car)
+        later: () => sleep(1),
+        down: (x, y) => d._touch(1, x, y), to: (x, y) => d._touch(2, x, y), up: (x, y) => d._touch(3, x, y),
+        tap(x, y) { h.down(x, y); h.up(x, y); return h.later(); },
+        turn(n) { knob += n; ccu({}); }, press() { ccu({ frontRotaryEncoderPushButton: 1 }); ccu({}); return h.later(); },
+        push(x) { ccu({ frontRotaryEncoderDeflection: DIR[x] }); ccu({}); return h.later(); },
+        slider: (i) => targets[3 + i], texts() {
+            const out = [], real = rec.text;
+            rec.text = function (s) { out.push(String(s)); return real.apply(rec, arguments); };
+            try { d._paintSheet(); } finally { rec.text = real; }
+            return out;
+        },
+        /** the levels written over the sliders */
+        shown: () => h.texts().slice(7).filter((x, i) => i % 2 === 0),
+    };
+    ccu({}); d._paintSheet();
+    if (o.closed) return Promise.resolve(h);
+    const row = targets[1];
+    return h.tap(row.x + 50, row.y + 20).then(() => { assert.ok(d.sheet.child, 'the page is open'); return h; });
+}
+const mid = (q) => q.x + q.w / 2;
+
+test('by touch: a slider goes where the finger taps, and with it while it moves; the others stay; it is on then', async () => {
+    const h = await open();
+    assert.deepStrictEqual(h.shown(), OFF.map(String));
+    assert.deepStrictEqual(h.texts().filter((t) => E.BANDS.indexOf(t) >= 0), E.BANDS);
+    // the slider's ends are 16 px inside what can be touched
+    const q = h.slider(2), top = q.y + 16, foot = q.y + q.h - 16, at = (db) => top + (12 - db) / 24 * (foot - top);
+    await h.tap(mid(q), at(6));
+    assert.deepStrictEqual([h.eq.levels(), h.shown()[2], h.eq.row.value()], [first(0, 0, 6), '+6', 'On']);
+    await h.tap(mid(q), q.y + q.h - 1);
+    assert.deepStrictEqual(h.eq.levels(), first(0, 0, -12), 'not past its end');
+    h.down(mid(q), at(-12)); h.to(mid(q), at(-10)); h.to(mid(q) + 300, at(3)); h.to(mid(q) + 300, at(4));
+    assert.deepStrictEqual(h.eq.levels(), first(0, 0, 4), 'the slider it began on');
+    h.to(mid(q), at(40)); h.up(mid(q), at(40));
+    assert.deepStrictEqual(h.eq.levels(), first(0, 0, 12));
+    h.down(mid(h.slider(9)), at(0)); h.to(mid(h.slider(9)), at(-5)); h.up(mid(h.slider(9)), at(-5));
+    assert.deepStrictEqual(h.eq.levels(), [0, 0, 12, 0, 0, 0, 0, 0, 0, -5], 'the next finger, another slider');
+    // one that comes down on the buttons moves none
+    h.down(mid(q), 60); h.to(mid(q), at(0)); h.up(mid(q), at(0));
+    assert.deepStrictEqual(h.eq.levels(), [0, 0, 12, 0, 0, 0, 0, 0, 0, -5]);
+    h.eq.stop();
+});
+
+test('the buttons: Off keeps the sliders and sends all 0, On brings them back, Flat puts them all to 0, Back goes to the settings', async () => {
+    const own = first(3, 0, -4), h = await open({ eq: text(own), eqOn: true }), b = (i) => h.d.sheetTargets[i], tap = (i) => h.tap(mid(b(i)), b(i).y + 20);
+    assert.deepStrictEqual([h.eq.levels(), h.texts().slice(0, 4)], [own, ['Equalizer', 'On', 'Flat', 'Back']]);
+    await tap(0);
+    assert.deepStrictEqual([h.eq.levels(), h.shown(), h.texts()[1]], [OFF, own.map((v) => (v > 0 ? '+' : '') + v), 'Off']);
+    await tap(0);
+    assert.deepStrictEqual(h.eq.levels(), own);
+    await tap(1);
+    assert.deepStrictEqual([h.eq.levels(), h.shown(), h.eq.row.value()], [OFF, OFF.map(String), 'On']);
+    await tap(2);
+    assert.strictEqual(h.d.sheet.child, null);
+    assert.ok(h.d.sheet, 'the settings are still open');
+    h.eq.stop();
+});
+
+test('with the controller: turned along the buttons and the bands; pressed, a turn or a push up raises the band; left goes one step back', async () => {
+    const h = await open();
+    h.turn(1); await h.press();      // (it begins on the first band)
+    h.turn(5); h.turn(-1); await h.push('N');
+    assert.deepStrictEqual(h.eq.levels(), first(0, 5));
+    await h.push('S'); h.turn(-20);
+    assert.deepStrictEqual(h.eq.levels(), first(0, -12), 'not past its end');
+    await h.push('W');
+    assert.ok(h.d.sheet.child, 'left: done with the band');
+    h.turn(1);
+    assert.deepStrictEqual(h.eq.levels(), first(0, -12), 'a turn goes along again');
+    await h.press(); h.turn(2); await h.press();
+    assert.deepStrictEqual(h.eq.levels(), first(0, -12, 2));
+    await h.push('N'); await h.press();
+    assert.deepStrictEqual(h.eq.levels(), OFF, 'pushed up: on the buttons, and the first is pressed');
+    await h.push('N');
+    assert.strictEqual(h.d.sheetHead, true, 'up again: the header');
+    await h.push('S'); await h.push('S'); h.turn(20); await h.press(); h.turn(1); await h.press();
+    assert.deepStrictEqual(h.eq.levels(), [0, -12, 2, 0, 0, 0, 0, 0, 0, 1], 'the last band, no further');
+    await h.push('W');
+    assert.strictEqual(h.d.sheet.child, null, 'left on the page: back to the settings');
+    h.eq.stop();
+});
+
+test('a page that reaches lower on the screen has longer sliders, the finger still where the slider is', async () => {
+    const h = await open({}, { extra: 80 }), q = h.slider(0), low = (await open()).slider(0);
+    assert.strictEqual(q.h, low.h + 80);
+    await h.tap(mid(q), q.y + q.h / 2);
+    await h.tap(mid(q), q.y + 16);
+    assert.deepStrictEqual(h.eq.levels(), first(12));
+    h.eq.stop();
+});
+
+test('while a slider moves it is sent now and then, its last place always; kept once when it is still, and at the app\'s end', async () => {
+    const h = await open({}, { sendMs: 80, keepMs: 200 }), q = h.slider(0), y = (i) => q.y + 16 + i * 10;
+    h.down(mid(q), y(0));
+    for (let i = 2; i < 22; i++) { h.to(mid(q), y(i)); await sleep(10); }
+    h.up(mid(q), y(21));
+    assert.ok(h.sent.length >= 2 && h.sent.length < 8, h.sent.length + ' sent');
+    assert.deepStrictEqual(h.writes, [], 'nothing written yet');
+    await waitFor(() => h.writes.length === 2, 3000, 'kept');
+    const last = h.eq.levels();
+    assert.ok(last[0] < 0, String(last));
+    assert.deepStrictEqual(h.sent[h.sent.length - 1], last);
+    assert.deepStrictEqual(h.writes, [['eq', text(last), 'user'], ['eqOn', true, 'user']]);
+    const n = h.sent.length;
+    await sleep(300);
+    assert.deepStrictEqual([h.writes.length, h.sent.length], [2, n], 'keeping it sends nothing more');
+    await h.tap(mid(q), y(0)); h.eq.stop();
+    assert.strictEqual(h.values.eq, text(first(12)), 'the app ends');
+    await sleep(300);
+    assert.strictEqual(h.writes.length, 3, 'and no more after');
+});
+
+test('settings put back from outside (Reset settings, their history) are taken over and sent; the page shows them', async () => {
+    const h = await open({ eq: text(first(5)), eqOn: true });
+    h.settings.set('eqOn', false); h.settings.set('eq', text(OFF));
+    assert.deepStrictEqual([h.sent, h.shown(), h.eq.row.value()], [[OFF, OFF], OFF.map(String), 'Off']);
+    assert.strictEqual(h.eq.changed('wheel'), false);
+});
+
+test('the service: sent once at start when it has another, and at a change; the same as the service\'s: nothing', () => Promise.all([
+    withApp({ eq: text(first(6)), eqOn: true }, PREFS(OFF), async (x) => {
+        await waitFor(() => x.sent().length, 3000, 'prefs eq');
+        await sleep(400);
+        assert.deepStrictEqual(x.sent().map((r) => r.eq), [first(6)], 'once');
+        assert.deepStrictEqual(x.rows.map((r) => r.label), ['Equalizer'], 'its row in Settings');
+        x.ctx.settings.set('eqOn', false);
+        await waitFor(() => x.sent().length === 2, 3000, 'the change');
+        assert.deepStrictEqual(x.svc.state.prefs.eq, OFF);
+        x.ctx.settings.set('wheel', false);
+        await sleep(200);
+        assert.strictEqual(x.sent().length, 2, 'another setting sends nothing of it');
+        const p = x.rows[0].open(); p.press(); p.move(2);
+        await waitFor(() => x.sent().length === 3, 3000, 'from the page');
+        assert.deepStrictEqual(x.svc.state.prefs.eq, first(8));
+        kept = x.values;
+    }).then(() => assert.strictEqual(kept.eq, text(first(8)), 'the app ended before it was written: it is now')),
+    withApp({ eq: text(first(0, 6)), eqOn: true }, PREFS(first(0, 6)), async (x) => { await sleep(500); assert.deepStrictEqual(x.sent(), []); }),
+    withApp({ eq: text(first(0, 6)) }, PREFS(OFF), async (x) => { await sleep(500); assert.deepStrictEqual(x.sent(), [], 'off'); }),
+]));
+
+test('a service without an equalizer is never sent one', () => withApp({ eq: text(first(6)), eqOn: true }, PREFS(null), async (x) => {
+    await sleep(400); x.ctx.settings.set('eqOn', false); await sleep(300);
+    assert.deepStrictEqual(x.sent(), []);
+}));
+
+run();

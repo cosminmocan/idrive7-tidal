@@ -29,6 +29,7 @@
  *                           player throws away the sound before the position (docs/PROTOCOL.md, seek). Paused stays
  *                           paused. At the track's end or past it: the next track. A video starts again at the HLS
  *                           segment holding the position (baseMs -> MGU_BASE_MS: that segment's start).
+ *   pb.tell(line)           a command for the player of the item playing (its fd 3), when there is one
  *   pb.mode({ shuffle?, repeat? }) -> { shuffle, repeat }   (F2, contract 5's `mode`; nothing given: only reads)
  *   pb.playOrder()          { tracks, kinds, index }: the queue in play order (what `queue` lists, F3) and the place of
  *                           the item playing in it (-1: no queue)
@@ -673,6 +674,8 @@ function createPlayback(opts) {
         if (c.player) c.player.ctl('pause');
         saveQueue();
     }
+    /** a command for the player of the item playing, when there is one */
+    function tell(line) { if (cur && cur.player) cur.player.ctl(line); }
     function resume() {
         const c = cur;
         if (c && c.paused && c.state === 'paused') {
@@ -798,7 +801,7 @@ function createPlayback(opts) {
         return killChain;
     }
     return {
-        play: play, pause: pause, resume: resume, next: next, prev: prev, seek: seek, stop: stop, restore: restore, status: status, close: close,
+        play: play, pause: pause, resume: resume, tell: tell, next: next, prev: prev, seek: seek, stop: stop, restore: restore, status: status, close: close,
         mode: mode,
         // status.cache.ahead: the next tracks held in memory
         ahead: () => coming().map((id) => held.get(id)).filter((d) => d && !d.error).map((d) => ({ id: d.id, kind: 'track', bytes: d.bytes, complete: d.complete })),

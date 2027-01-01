@@ -46,7 +46,7 @@ const COVER = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==';
 
 function defaultState() {
     return {
-        login: 'logged-out', online: true, version: '0.0.0-fake', prefs: { quality: 'HIGH', videoHeight: 720, normalize: false }, loginPending: null, loginError: null,
+        login: 'logged-out', online: true, version: '0.0.0-fake', prefs: { quality: 'HIGH', videoHeight: 720, normalize: false, eq: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, loginPending: null, loginError: null,
         player: { state: 'idle', track: null, position: 0, duration: null, queueIndex: -1, queueLength: 0, quality: null, error: null, skipped: [] },
     };
 }
@@ -170,6 +170,7 @@ function cannedAnswer(svc, r) {
             if (r.videoHeight) svc.state.prefs.videoHeight = r.videoHeight;
             if (typeof r.normalize === 'boolean') svc.state.prefs.normalize = r.normalize;
             if (typeof r.keepSongs === 'boolean') svc.state.prefs.keepSongs = r.keepSongs;
+            if (r.eq !== undefined && svc.state.prefs.eq !== undefined) svc.state.prefs.eq = r.eq;
             // as the real one: only one that has the setting takes it
             if (typeof r.debugLog === 'boolean' && svc.state.prefs.debugLog !== undefined) svc.state.prefs.debugLog = r.debugLog;
             return ok({ prefs: svc.state.prefs });

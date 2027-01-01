@@ -63,6 +63,7 @@ const CB = require('./captionbar');
 const LV = require('./lyricsview');
 const { createDebugLog } = require('./debuglog');
 const { createRouteLog } = require('./routelog');
+const { createEqualizer } = require('./equalizer');
 const fs = require('fs');
 
 const HMI_IFACE = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';
@@ -394,7 +395,7 @@ function createApp(ctx, kit) {
         polledAt = t; playedKey = key;
         routes.update(audio.state());
     }
-    let polling = false, heightSent = false, normalizeSent = false, keepSent = false;
+    let polling = false, heightSent = false, normalizeSent = false, keepSent = false, eqSent = false;
     function poll() {
         if (polling || stopped) return;
         polling = true;
@@ -412,6 +413,9 @@ function createApp(ctx, kit) {
                 // "Keep songs" (contract 8) too
                 const hasK = s.service.prefs && s.service.prefs.keepSongs;
                 if (!keepSent && typeof hasK === 'boolean' && keepSetting() !== hasK) { keepSent = true; sendKeep(); }
+                // the equalizer (contract 10) too
+                const hasE = s.service.prefs && s.service.prefs.eq;
+                if (!eqSent && Array.isArray(hasE) && eq.levels().join() !== hasE.join()) { eqSent = true; sendEq(eq.levels()); }
                 debugLog.poll(s.service.prefs, ask);
                 checkFile();
             } else if (a.error === 'no-service') dispatch({ type: 'no-service' });
@@ -608,7 +612,11 @@ function createApp(ctx, kit) {
     /** the "Keep songs" setting (contract 8): on only when ticked */
     function keepSetting() { return ctx.settings.get('keepSongs') === true; }
     function sendKeep() { if (s.service.prefs && typeof s.service.prefs.keepSongs === 'boolean') ask('prefs', { keepSongs: keepSetting() }); }
-    if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'videoHeight') sendVideoHeight(); else if (k === 'normalize') sendNormalize(); else if (k === 'keepSongs') sendKeep(); else debugLog.changed(k, s.service.prefs, ask); });
+    /** the equalizer (contract 10), sent only to a service that has it; the song playing takes it at once */
+    function sendEq(levels) { if (s.service.prefs && Array.isArray(s.service.prefs.eq)) ask('prefs', { eq: levels }); }
+    const eq = createEqualizer({ settings: ctx.settings, send: sendEq });
+    if (ctx.settingsRow) ctx.settingsRow(eq.row);
+    if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'videoHeight') sendVideoHeight(); else if (k === 'normalize') sendNormalize(); else if (k === 'keepSongs') sendKeep(); else if (!eq.changed(k)) debugLog.changed(k, s.service.prefs, ask); });
 
     // the playing track on the instrument cluster, where cluster-render is installed (it runs itself and ends with the app)
     require('./cluster').forApp(ctx, kit, { request: (cmd, p) => ask(cmd, p, SLOW_MS), player: () => s.player, speakers: () => audio.state(), stopped: () => stopped, where: () => progress.at(now()) });
@@ -623,7 +631,7 @@ function createApp(ctx, kit) {
 
     return {
         state: () => s, info: () => info, input: input, act: act, draw: draw,
-        stop() { stopped = true; typing.cancel(); timers.forEach(clearInterval); lists.stop(); queueRows.stop(); client.close(); audio.stop(); },
+        stop() { stopped = true; eq.stop(); typing.cancel(); timers.forEach(clearInterval); lists.stop(); queueRows.stop(); client.close(); audio.stop(); },
     };
 }
 

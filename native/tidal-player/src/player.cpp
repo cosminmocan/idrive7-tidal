@@ -11,8 +11,8 @@
  * index comes after its audio), errors with codes and exit codes.
  *
  *   main thread     stdin -> libavformat -> libavcodec -> stereo float -> libswresample 48 kHz S16 -> the queue
- *   output thread   the queue -> the volume -> the sound device (ALSA, a WAV file, or nothing), on the clock
- *   control thread  fd 3, one command a line: pause | resume | volume <0..1> | quit (anything else is ignored);
+ *   output thread   the queue -> the equalizer -> the volume -> the sound device (ALSA, a WAV file, or nothing), on the clock
+ *   control thread  fd 3, one command a line: pause | resume | volume <0..1> | eq <ten dB> | quit (anything else is ignored);
  *                   fd 3 closed (the service gone) is quit
  *   tick thread     every 500 ms after open: MGU {"ev":"tick",...}
  *   the clock       monotonic; starts (at MGU_START_MS) once MGU_PREBUFFER_MS of sound is queued; stands while paused
@@ -33,6 +33,8 @@
  * MGU_GAIN_DB       even volume (F4): a gain in dB, -30..+12 (default 0), on every decoded sample before the resampler
  *                   and the volume, a sample it would take past full scale held at full scale (no wrap-round). 0 or
  *                   absent: the sound untouched. Not a number, or outside the range: logged, 0 dB
+ * MGU_EQ            the equalizer: ten numbers of dB, -12..+12, for 31 Hz to 16 kHz (default all 0: the sound untouched),
+ *                   also the command "eq ..." while it plays. Bad: logged, none (equalizer.inc)
  * MGU_ALSA_US       the ALSA buffer in us (default 64000: smartx's 3 periods of 1024 frames)
  * MGU_RUN_AS        the user to become (a name or a number); as root without it the player refuses to run
  * MGU_GROUPS        its groups (default mgu_alsa,audio); a group the system does not have is skipped and logged
@@ -209,9 +211,11 @@ PcmQueue g_q((size_t) (kQueueS * kRate));
 
 /* ---------- the sound device ---------- */
 #include "sound_device.inc"
+#include "equalizer.inc"
 
 void output_thread() {
     Sink sink;
+    Equalizer eq;
     double retry_at = 0, failing_since = -1;
     /* opens the device, or says why not; false: not open (yet) */
     auto device = [&]() -> bool {
@@ -279,6 +283,7 @@ void output_thread() {
             if (!g_q.eof() && !g_quit) { logf("the input ran dry at %.2f s: buffering", g_clock.now()); g_clock.set_stalled(true); }
             continue;
         }
+        eq.run(buf.data(), n);
         const int v = g_volume_milli.load();
         if (v != 1000)
             for (size_t i = 0; i < n * 2; i++) buf[i] = (int16_t) ((int32_t) buf[i] * v / 1000);
@@ -491,6 +496,8 @@ void command(const std::string &line) {
         const double v = strtod(a, &end);
         if (end == a || *end || v != v) { logf("control: %s: not a volume", line.c_str()); return; }
         g_volume_milli = (int) lrint((v < 0 ? 0 : v > 1 ? 1 : v) * 1000);
+    } else if (!line.compare(0, 3, "eq ")) {
+        if (!set_eq(line.c_str() + 3)) { logf("control: %s: not an equalizer", line.c_str()); return; }
     } else { logf("control: ignored a line of %zu bytes", line.size()); return; }
     logf("control: %s", line.c_str());
 }
@@ -661,6 +668,7 @@ int main(int argc, char **argv) {
         } else logf("MGU_START_MS %s not understood: starting at 0", sm);
     }
     read_gain();
+    read_eq();
     std::thread(watchdog).detach();
     if (fcntl(3, F_GETFD) != -1) std::thread(control_thread).detach();   /* still in poll at the end: _exit ends it */
     std::thread out(output_thread);
