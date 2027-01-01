@@ -6,6 +6,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+## App 0.1.10, service 0.1.10 (2027-01-01)
+
 ### Bug fixes
 
 - Choppy, lagging sound after the car has slept: the app now notices it within about two seconds and restarts its connection
