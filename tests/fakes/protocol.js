@@ -298,7 +298,7 @@ const EVENT_FIELDS = {
     video: (e, v) => { oneOf(e, v, 'state', ['open', 'error']); oneOf(e, v, 'decoder', ['msdk', 'sw']); int(e, v, 'width', 16, 2048, true); int(e, v, 'height', 16, 2048, true); str(e, v, 'file', true); str(e, v, 'message', true); },
     tick: (e, v) => { num(e, v, 'pos', 0); oneOf(e, v, 'state', ['playing', 'paused', 'buffering']); num(e, v, 'buffered', 0); int(e, v, 'dropped', 0); int(e, v, 'vframes', 0, undefined, true); int(e, v, 'vdropped', 0, undefined, true);
         // contract 9: what the sound device did
-        ['xruns', 'taken', 'again', 'part'].forEach((k) => int(e, v, k, 0, undefined, true)); ['taken_ms', 'late_ms', 'delay_min_ms', 'delay_max_ms'].forEach((k) => { if (v[k] !== undefined) num(e, v, k, 0); }); },
+        ['xruns', 'taken', 'again', 'part'].forEach((k) => int(e, v, k, 0, undefined, true)); ['taken_ms', 'late_ms', 'cpu_ms', 'eq_ms', 'delay_min_ms', 'delay_max_ms'].forEach((k) => { if (v[k] !== undefined) num(e, v, k, 0); }); },
     end: () => {},
     error: (e, v) => { oneOf(e, v, 'code', PLAYER_ERROR_CODES); str(e, v, 'message'); },
 };

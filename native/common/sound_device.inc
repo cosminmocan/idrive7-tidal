@@ -60,12 +60,19 @@ struct SoundStats {
     std::atomic<unsigned> again{0}, part{0};        /* writes it took nothing of (EAGAIN), or only a part */
     std::atomic<int> delay_min{-1}, delay_max{-1};  /* what it held, in frames; -1: not asked */
     std::atomic<int> late_us{0};                    /* the longest the output thread slept past its time */
+    std::atomic<unsigned long long> eq_ns{0};       /* the processor time of the equalizer (equalizer.inc) */
     void held(long d) {
         const int v = (int) std::min<long>(d, 1 << 30), lo = delay_min.load();
         if (lo < 0 || v < lo) delay_min = v;
         if (v > delay_max.load()) delay_max = v;
     }
 } g_sound;
+/* processor time used, in seconds: of this thread, or of all of the player */
+double cpu(clockid_t which) {
+    struct timespec ts;
+    if (clock_gettime(which, &ts)) return 0;
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
 /* sleep_s, and how much longer it took */
 void output_sleep(double s) {
     const double t = mono();
@@ -75,13 +82,16 @@ void output_sleep(double s) {
 }
 /* the ticks' fields of it, since the tick before; none without a device (null, a file) */
 std::string sound_fields() {
-    static double before = mono();
+    static double before = mono(), used = 0;
     if (g_target.kind != ALSA) return "";
     const double t = mono(), ms = (t - before) * 1000;
     before = t;
+    const double all = cpu(CLOCK_PROCESS_CPUTIME_ID), cpu_ms = (all - used) * 1000;
+    used = all;
     const int lo = g_sound.delay_min.exchange(-1), hi = g_sound.delay_max.exchange(-1);
     std::string s = fmt(",\"xruns\":%llu,\"taken\":%llu,\"taken_ms\":%.1f,\"again\":%u,\"part\":%u,\"late_ms\":%.1f", g_xruns.load(),
                         g_sound.taken.exchange(0), ms, g_sound.again.exchange(0), g_sound.part.exchange(0), g_sound.late_us.exchange(0) / 1000.0);
+    s += fmt(",\"cpu_ms\":%.2f,\"eq_ms\":%.3f", cpu_ms, g_sound.eq_ns.exchange(0) / 1e6);
     if (lo >= 0 && hi >= 0) s += fmt(",\"delay_min_ms\":%.1f,\"delay_max_ms\":%.1f", lo * 1000.0 / kRate, hi * 1000.0 / kRate);
     return s;
 }

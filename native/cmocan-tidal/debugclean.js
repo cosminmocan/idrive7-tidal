@@ -32,7 +32,9 @@ const FIELDS = ('ms s mb kb kbytes_s kbit_s breaks ahead windowed why from end a
     'cpu_pct cpu_service_pct cpu_client_pct cpu_player_pct load1 load5 load15 mem_total_mb mem_free_mb cgroup_mb cgroup_limit_mb rss_mb heap_mb client_mb player_mb files files_limit temp_c freq_mhz ' +
     'cpu_model cores arch kernel os board node_version screen_size emmc emmc_life emmc_eol iface system_up_min zones ' +
     'screen list act input id turns app_mb app_heap_mb app_cpu_pct renderer renderer_video renderer_touch renderer_controller language moving visible speakers source ' +
-    'xruns again part late_ms delay_min_ms delay_max_ms rate_hz ticks abnormal buffered_s awake_min old_route asleep_min slept_min jump_s gap_s connection connections others own age_min by').split(' ');
+    'xruns again part late_ms delay_min_ms delay_max_ms rate_hz ticks abnormal buffered_s awake_min old_route asleep_min slept_min jump_s gap_s connection connections others own age_min by ' +
+    'what n p50_ms p95_ms max_ms started_ms first_status_ms first_draw_ms iowait_pct running swap_used_mb mem_cached_mb span_s cgroup_fails throttled_ms faults disk_read_mb disk_write_mb ' +
+    'net_in_kb net_out_kb wifi_dbm freq_max_mhz equalizer player_cpu_pct eq_cpu_pct').split(' ');
 
 const NAMES = '(?:access|refresh|id|bearer|auth|api|csrf|session)?[_-]?(?:token|secret|verifier|challenge|signature|credentials?|private[_-]?key|api[_-]?key|' +
     'client[_-]?(?:id|secret)|(?:user|device|auth)[_-]?code|session[_-]?id|user[_-]?id|latitude|longitude|msisdn|phone(?:[_-]?number)?)|\\b(?:sig|hmac|uid|sid|e?mail|vin|imei|imsi|gps)';

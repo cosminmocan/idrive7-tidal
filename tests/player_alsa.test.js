@@ -78,6 +78,24 @@ test('the tone test through ALSA: 10 s of 1 kHz at 48 kHz stereo S16', () => {
     });
 }, T);
 
+test('what the equalizer costs is in the ticks: next to nothing while flat, more with ten bands, never more than all of the player', () => {
+    const play = (env) => {
+        const h = P.start({ env: Object.assign({ MGU_AUDIO: 'alsa:tonefile', HOME: alsaHome(path.join(dir, 'alsa' + (n++) + '.wav')) }, env) });
+        h.feed(P.fixture('tone1k_10s.flac'));
+        return h.done.then((r) => {
+            assert.strictEqual(r.code, 0, r.stderr);
+            const t = r.events.filter((e) => e.ev === 'tick').slice(3, -3), sum = (k) => t.reduce((s, e) => s + e[k], 0);
+            t.forEach((e) => assert(e.cpu_ms >= 0 && e.eq_ms >= 0, JSON.stringify(e)));
+            return { eq: sum('eq_ms') / sum('taken_ms') * 100, all: sum('cpu_ms') / sum('taken_ms') * 100 };
+        });
+    };
+    return Promise.all([play({}), play({ MGU_EQ: '6 5 4 3 2 1 -1 -2 -3 -4' })]).then((r) => {
+        console.log('       % of one core here: flat ' + r[0].eq.toFixed(3) + ' of ' + r[0].all.toFixed(2) + ', ten bands ' + r[1].eq.toFixed(3) + ' of ' + r[1].all.toFixed(2));
+        assert(r[1].eq > 3 * r[0].eq, 'ten bands cost more than none: ' + JSON.stringify(r));
+        r.forEach((x) => assert(x.eq > 0 && x.eq < x.all && x.all < 100, JSON.stringify(r)));
+    });
+}, T);
+
 test('quit closes the device first: the WAV the ALSA file plugin writes is finished', () => {
     const out = path.join(dir, 'alsa' + (n++) + '.wav');
     const h = P.start({ env: { MGU_AUDIO: 'alsa:tonefile', HOME: alsaHome(out) } });

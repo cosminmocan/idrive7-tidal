@@ -13,6 +13,12 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
   stay as they are. What you raise does not distort: the rest gets quieter instead, so turn the volume up if you need to. Off at
   first.
 
+- For developers: with the debug log on, the app and the service also tell how long things take (drawing, a press to its picture, start-up, answers) and
+  more of how the head unit does (storage and network traffic, signal strength, memory limits). `node tools/perf-report.js` puts two
+  releases next to each other and says what got slower or fails more often. It also tells what
+  the equalizer costs the processor, for each song. Still off by default, with nothing told of
+  the time it was off (only how long the app and the service took to start), and still nothing of the login, names, places or the VIN.
+
 ## App 0.1.10, service 0.1.10 (2027-01-01)
 
 ### Bug fixes

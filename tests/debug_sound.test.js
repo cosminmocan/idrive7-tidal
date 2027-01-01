@@ -43,6 +43,9 @@ test('the device as it should be: nothing told, the song summed; xruns, a late t
     assert.ok(got.length >= 5 && got.slice(4).some((g) => Math.abs(g.rate_hz - 44100) < 1500), JSON.stringify(got.slice(4)));
     const sum = s.end();
     assert.deepStrictEqual([sum.xruns, sum.late_ms, sum.delay_min_ms], [6, 90, 1]);
+    // the processor: of the player and of its equalizer, over the ticks that sounded; the equalizer told when it was the same all along
+    const cost = (eqs) => { s.tick(tick({ taken: 0, taken_ms: 0, cpu_ms: 30, eq_ms: 1 }), eqs[0]); eqs.forEach((e) => s.tick(tick({ cpu_ms: 20, eq_ms: 2.5 }), e)); s.tick(tick({ state: 'paused', cpu_ms: 400, eq_ms: 0 }), eqs[0]); const x = s.end(); return [x.player_cpu_pct, x.eq_cpu_pct, x.equalizer]; };
+    assert.deepStrictEqual([cost(['6 0', '6 0', '6 0']), cost(['off', 'off']), cost(['off', '6 0', '6 0'])], [[4, 0.5, '6 0'], [4, 0.5, 'off'], [4, 0.5, 'changed']]);
     // a song that is wrong all along: 60 lines at most
     const n = got.length;
     for (let i = 1; i < 1000; i++) run1({ xruns: i });
@@ -134,10 +137,10 @@ test('the real service: the head unit slept, the next song sounds wrong on the o
     await new Promise((r) => srv.listen(0, '127.0.0.1', r));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-snd-')), player = path.join(dir, 'p.js');
     fs.writeFileSync(player, 'const s=(x)=>console.log("MGU "+JSON.stringify(x));process.stdin.resume();let n=0;s({ev:"open",codec:"aac",rate:44100,channels:2,duration:9});setInterval(()=>{n++;s({ev:"tick",pos:n/2,state:"playing",buffered:3,dropped:0,' +
-        'xruns:n*2,taken:21000,taken_ms:500,again:4,part:1,late_ms:1,delay_min_ms:2,delay_max_ms:9});if(n===30)s({ev:"end"});if(n>30)process.exit(0);},10);process.on("SIGTERM",()=>process.exit(0));');
+        'cpu_ms:20,eq_ms:1,xruns:n*2,taken:21000,taken_ms:500,again:4,part:1,late_ms:1,delay_min_ms:2,delay_max_ms:9});if(n===30)s({ev:"end"});if(n>30)process.exit(0);},10);process.on("SIGTERM",()=>process.exit(0));');
     const files = await createFileServer({ size: 50000 });
     let slept = 0;
-    const h = await startService({ client: true, files: { 'session.json': JSON.stringify({ version: 1, tokenType: 'Bearer', accessToken: 'aaaaaaaaaaaaaaaaaaaa', refreshToken: 'bbbbbbbbbbbbbbbbbbbb', expiresAt: 1795000000000, userId: 775533199, countryCode: 'RO' }), 'prefs.json': JSON.stringify({ version: 1, quality: 'HIGH', debugLog: true }) },
+    const h = await startService({ client: true, files: { 'session.json': JSON.stringify({ version: 1, tokenType: 'Bearer', accessToken: 'aaaaaaaaaaaaaaaaaaaa', refreshToken: 'bbbbbbbbbbbbbbbbbbbb', expiresAt: 1795000000000, userId: 775533199, countryCode: 'RO' }), 'prefs.json': JSON.stringify({ version: 1, quality: 'HIGH', debugLog: true, eq: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0] }) },
         tidal: { library: { search: [track(5, 'Slow One')] }, streamUrl: (id, q) => ({ url: files.url('t' + id), codec: 'aac', quality: q }) },
         service: { clientEnv: { CMOCAN_NETX: path.join(__dirname, '..', 'native', 'cmocan-tidal', 'lib', 'netx.js') }, debugDest: { url: 'http://127.0.0.1:' + srv.address().port + '/api/1/envelope/', key: '0123456789abcdef0123456789abcdef' },
             debugTimes: { sendMs: 20, moreMs: 20, firstMs: 20 }, debugClocks: { boot: () => process.hrtime()[0] * 1000 + 1e6 + slept }, tickMs: 20, playerArgs: [player], savedSpace: () => Promise.resolve({ kind: 'flash', avail: 5e9 }) } });
@@ -151,12 +154,20 @@ test('the real service: the head unit slept, the next song sounds wrong on the o
         await play();
         await until(() => of('sound of a song', { old_route: true }), 5000, 'the sum');
         const s = of('sound of a song').attributes, one = of('sound', { old_route: true }).attributes;
-        assert.deepStrictEqual([s.title.value, s.xruns.value, s.rate_hz.value, s.abnormal.value > 0, s.awake_min.type], ['Slow One', 62, 42000, true, s.awake_min.type]);
+        assert.deepStrictEqual([s.title.value, s.xruns.value, s.rate_hz.value, s.abnormal.value > 0, !!s.awake_min, s.player_cpu_pct.value, s.eq_cpu_pct.value, s.equalizer.value], ['Slow One', 62, 42000, true, true, 4, 0.2, '3 0 0 0 0 0 0 0 0 0']);
         assert.ok(one.xruns.value > 0 && one.load1 && one.at_s, JSON.stringify(one));
         await h.req({ cmd: 'debug', app: '0.1.8', lines: [{ level: 'info', text: 'route', data: { act: 'connect', connection: 9, ok: true } }] });
         await play();
         await until(() => of('sound of a song', { old_route: false }) && of('route', { act: 'connect', connection: 9 }), 5000, 'the new route');
         assert.ok(of('start', { old_route: true }) && of('start', { old_route: false }));
+        // the unit's processor since the last one that was told; after the log was off: not of that time
+        const told = () => got.filter((e) => e.body === 'sound').map((e) => e.attributes.cpu_pct !== undefined);
+        assert.deepStrictEqual(told(), [false, true]);
+        await h.req({ cmd: 'prefs', debugLog: false });
+        await h.req({ cmd: 'prefs', debugLog: true });
+        await play();
+        await until(() => told().length === 3, 5000, 'the third');
+        assert.deepStrictEqual(told(), [false, true, false]);
     } finally { await h.close(); await files.close(); srv.close(); rmrf(dir); }
 }, { timeout: 30000 });
 

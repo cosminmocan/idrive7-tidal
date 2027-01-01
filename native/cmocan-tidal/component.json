@@ -33,6 +33,7 @@
     { "path": "debugclean.js", "from": "debugclean.js", "mode": "0644" },
     { "path": "debugcar.js", "from": "debugcar.js", "mode": "0644" },
     { "path": "debugsound.js", "from": "debugsound.js", "mode": "0644" },
+    { "path": "measures.js", "from": "measures.js", "mode": "0644" },
     { "path": "debugdest.js", "from": "debugdest.js", "mode": "0644" },
     { "path": "storage_probe.js", "from": "storage_probe.js", "mode": "0644" },
     { "path": "favorite.js", "from": "favorite.js", "mode": "0644" },

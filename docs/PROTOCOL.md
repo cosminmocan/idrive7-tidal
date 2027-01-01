@@ -1038,7 +1038,8 @@ be up to 65 ms less than in the tick before.
 With an ALSA device a tick also says what the device did (contract 9, each optional; measured only, nothing depends on it):
 `xruns` (times it had run dry or failed and was brought back, total), and since the tick before: `taken` (frames it took) in
 `taken_ms` (of the monotonic clock: 48 a ms when its rate is right), `again` (writes it took nothing of), `part` (only a part),
-`late_ms` (the longest the output thread woke after its time), `delay_min_ms` and `delay_max_ms` (sound it held; absent
+`late_ms` (the longest the output thread woke after its time), `cpu_ms` and `eq_ms` (contract 10: processor time of the whole
+player, and of its equalizer alone), `delay_min_ms` and `delay_max_ms` (sound it held; absent
 when it was not asked).
 
 ```json player-event
@@ -1046,7 +1047,7 @@ when it was not asked).
 ```
 
 ```json player-event
-{"ev": "tick", "pos": 42.5, "state": "playing", "buffered": 3.2, "dropped": 0, "xruns": 0, "taken": 24064, "taken_ms": 500.1, "again": 0, "part": 1, "late_ms": 0.4, "delay_min_ms": 38.2, "delay_max_ms": 61.0}
+{"ev": "tick", "pos": 42.5, "state": "playing", "buffered": 3.2, "dropped": 0, "xruns": 0, "taken": 24064, "taken_ms": 500.1, "again": 0, "part": 1, "late_ms": 0.4, "cpu_ms": 15.2, "eq_ms": 1.904, "delay_min_ms": 38.2, "delay_max_ms": 61.0}
 ```
 
 `end` once, when the whole input has been played. Then exit code 0.
@@ -1132,7 +1133,7 @@ the account (`firstName`, `username`, ...), kept only so that the debug log can 
 What the `prefs` and `mode` commands set: `quality` (`HIGH`), `normalize` (contract 5: `true` / `false`; absent:
 `false`), `keepSongs` (contract 8: `true` / `false`; absent: `false`), `debugLog` (contract 9, the same), `eq` (contract 10: ten levels; absent: all 0), `shuffle` (`true` / `false`; absent: `false`), `repeat` (`off`, `all`, `one`; absent: `off`) and `videoHeight` (`480`, `720` or `1080`, the
 picture size asked for a video). `videoHeight` may be missing (a file written before videos, or none yet): `720`
-then. Once a `prefs` command changes anything, both are written. A `videoHeight` that is not one of the three
+then. Once a `prefs` command changes anything, both are written (`eq` up to a second after its last change). A `videoHeight` that is not one of the three
 makes the file invalid (it is replaced by the default: `HIGH`, no `videoHeight`). A file from before F0 may say
 `"quality": "LOSSLESS"`: it is read as `HIGH` and the rest of it (`videoHeight`) is kept.
 
