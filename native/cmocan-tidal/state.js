@@ -21,14 +21,17 @@ const NAMES = { prefs: 'prefs.json', queue: 'queue.json', session: 'session.json
 const QUALITIES = ['HIGH'];   // AAC 320 only: FLAC was dropped (WORKPLAN.md F0)
 const isInt = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === v;
 
+/** the equalizer: ten bands in whole dB, -12..12 (contract 10) */
+const isEq = (v) => Array.isArray(v) && v.length === 10 && v.every((x) => isInt(x) && x >= -12 && x <= 12);
+
 const VIDEO_HEIGHTS = [480, 720, 1080];
 const REPEATS = ['off', 'all', 'one'];
 const VALID = {
-    // shuffle and repeat (F2), normalize (F4, even volume), keepSongs (C1), debugLog (contract 9): each absent in a file from before them (off)
+    // shuffle and repeat (F2), normalize (F4, even volume), keepSongs (C1), debugLog (contract 9), eq (contract 10): each absent in a file from before them (off)
     prefs: (s) => QUALITIES.indexOf(s.quality) >= 0 && (s.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(s.videoHeight) >= 0) &&
         (s.shuffle === undefined || typeof s.shuffle === 'boolean') && (s.repeat === undefined || REPEATS.indexOf(s.repeat) >= 0) &&
         (s.normalize === undefined || typeof s.normalize === 'boolean') && (s.keepSongs === undefined || typeof s.keepSongs === 'boolean') &&
-        (s.debugLog === undefined || typeof s.debugLog === 'boolean'),
+        (s.debugLog === undefined || typeof s.debugLog === 'boolean') && (s.eq === undefined || isEq(s.eq)),
     // kinds (a queue with videos): 'track' or 'video' for each id
     queue: (s) => Array.isArray(s.tracks) && s.tracks.length <= 1000 && s.tracks.every((t) => isInt(t) && t > 0) &&
         isInt(s.index) && s.index >= -1 && s.index < s.tracks.length && (s.tracks.length > 0 || s.index === -1) &&
@@ -90,4 +93,4 @@ function rmrf(p) {
     } else { try { fs.unlinkSync(p); } catch (e) { /* gone */ } }
 }
 
-module.exports = { createState: createState, rmrf: rmrf, NAMES: NAMES };
+module.exports = { createState: createState, rmrf: rmrf, isEq: isEq, NAMES: NAMES };

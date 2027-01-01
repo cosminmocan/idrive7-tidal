@@ -32,7 +32,7 @@
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
-const { createState, rmrf } = require('./state');
+const { createState, rmrf, isEq } = require('./state');
 const { createClientLink } = require('./client');
 const { createPlayback } = require('./playback');
 const QI = require('./queueitems');
@@ -58,6 +58,7 @@ const CACHE_MS = 5 * 60000;      // a list is asked again after this
 const CACHE_LISTS = 200;
 const CACHE_TRACKS = 5000;
 const LOOKUP_RETRY_MS = 60000;   // a track TIDAL could not give (offline, not-found) is asked again after this
+const EQ_KEEP_MS = 1000;           // the equalizer is written down when it was not changed for so long
 const WATCH_MS = 90 * 1000;        // playing and no request from the app for this long: stopped (rule R8)
 const IDLE_MS = 10 * 60 * 1000;    // nothing playing and no request for this long: the service ends (exit 0)
 const TICK_MS = 5000;
@@ -113,7 +114,7 @@ const PARAMS = {
         (r.kinds === undefined || (Array.isArray(r.kinds) && r.kinds.length === r.tracks.length && r.kinds.every((k) => KINDS.indexOf(k) >= 0))),
     prefs: (r) => (r.quality === undefined || QUALITIES.indexOf(r.quality) >= 0) && (r.videoHeight === undefined || VIDEO_HEIGHTS.indexOf(r.videoHeight) >= 0) &&
         (r.normalize === undefined || typeof r.normalize === 'boolean') && (r.keepSongs === undefined || typeof r.keepSongs === 'boolean') &&
-        (r.debugLog === undefined || typeof r.debugLog === 'boolean'),
+        (r.debugLog === undefined || typeof r.debugLog === 'boolean') && (r.eq === undefined || isEq(r.eq)),
     mode: (r) => (r.shuffle === undefined || typeof r.shuffle === 'boolean') && (r.repeat === undefined || REPEATS.indexOf(r.repeat) >= 0),
     // a track's, or (contract 7) an artist's: one of the two
     radio: (r) => (r.artistId === undefined ? isInt(r.trackId) && r.trackId >= 1 : r.trackId === undefined && isInt(r.artistId) && r.artistId >= 1),
@@ -185,7 +186,17 @@ function createService(opts) {
     const videoHeight = () => (VIDEO_HEIGHTS.indexOf(prefs.videoHeight) >= 0 ? prefs.videoHeight : VIDEO_HEIGHT);
     // even volume (contract 5, F4): off unless prefs.json says on
     const normalize = () => prefs.normalize === true;
-    const prefsOut = () => Object.assign({ quality: prefs.quality, videoHeight: videoHeight(), normalize: normalize(), keepSongs: prefs.keepSongs === true },
+    // the equalizer (contract 10): ten bands in dB; all 0, the sound untouched, unless prefs.json says otherwise
+    const eq = () => (prefs.eq || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).slice();
+    let eqTimer = null;
+    /** the equalizer's last change, written down (also when the service ends) */
+    function keepEq() {
+        if (eqTimer === null) return;
+        clearTimeout(eqTimer); eqTimer = null;
+        try { st.write('prefs', prefs); } catch (e) { log('prefs: ' + e.message); }
+        log('prefs: equalizer ' + eq().join(' ') + ' dB');
+    }
+    const prefsOut = () => Object.assign({ quality: prefs.quality, videoHeight: videoHeight(), normalize: normalize(), keepSongs: prefs.keepSongs === true, eq: eq() },
         dbg.available ? { debugLog: dbg.on() } : {});
 
     /* ---------- the client (internet uid): every request goes through it; tests may give a netx instead ---------- */
@@ -360,6 +371,7 @@ function createService(opts) {
      * A track: tidal-player. A video: tidal-video, its pictures to the frame file (MGU_VIDEO), the car's hardware
      * decoder when it loads (MGU_VIDEO_DECODER=auto), the GPU's group too, and MGU_BASE_MS: where in the video its
      * input starts (a seek starts at a later segment). startMs (a seek): where it starts playing, MGU_START_MS.
+     * The equalizer, when it is set: MGU_EQ.
      * extra.gain: TIDAL's replay gain for it (tidal.streamUrl), given as MGU_GAIN_DB while even volume is on (F4).
      */
     function startPlayer(id, onEvent, startMs, extra) {
@@ -369,7 +381,7 @@ function createService(opts) {
         if (gainDb) log('even volume: ' + (video ? 'video ' : 'track ') + id + ' at ' + gainDb + ' dB');
         const env = Object.assign({}, video ? { MGU_VIDEO: 'shm:' + (o.videoName || VIDEO_NAME), MGU_VIDEO_DECODER: o.videoDecoder || 'auto' } : {},
             base, startMs > 0 ? { MGU_START_MS: String(startMs) } : {}, video && extra.baseMs > 0 ? { MGU_BASE_MS: String(extra.baseMs) } : {},
-            gainDb ? { MGU_GAIN_DB: gainDb } : {});
+            gainDb ? { MGU_GAIN_DB: gainDb } : {}, eq().some((x) => x !== 0) ? { MGU_EQ: eq().join(' ') } : {});
         const p = createPlayerProcess({
             spawn: o.spawn || require('child_process').spawn,
             bin: video ? (o.videoBin || path.join(__dirname, 'tidal-video')) : (o.playerBin || path.join(__dirname, 'tidal-player')),
@@ -560,6 +572,14 @@ function createService(opts) {
                 log('prefs: keep songs ' + (r.keepSongs ? 'on' : 'off'));
                 saved.setOn(r.keepSongs);
             }
+            // the item playing takes it at once, the next ones from their start (startPlayer)
+            if (r.eq !== undefined && r.eq.join() !== eq().join()) {
+                prefs = Object.assign({}, prefs, { eq: r.eq });
+                // (a slider moving gives four a second: written once it is still)
+                clearTimeout(eqTimer);
+                eqTimer = setTimeout(keepEq, EQ_KEEP_MS);
+                pb.tell('eq ' + eq().join(' '));
+            }
             // (with nowhere to send it to there is no such setting)
             if (dbg.available && r.debugLog !== undefined && r.debugLog !== dbg.on()) {
                 prefs = Object.assign({}, prefs, { debugLog: r.debugLog });
@@ -692,6 +712,7 @@ function createService(opts) {
         stopping = new Promise((resolve) => {
             endLogin(null);
             clearInterval(ticker);
+            keepEq();
             conns.slice().forEach((c) => c.destroy());
             if (server) { try { server.close(); } catch (e) { /* closed */ } }
             resolve();

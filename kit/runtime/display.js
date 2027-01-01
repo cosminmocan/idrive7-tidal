@@ -358,7 +358,7 @@ class Display {
         if (this.sheet) {
             // pushed up: the header's tabs (the knob along them, press opens one); pushed down: back to the sheet
             if (tilt === 'N' && !this.sheetHead && tl.tabs.length && (!this.sheet.top || this.sheet.top())) { this.sheetHead = true; this._focus({ k: 'tab:' + here, tab: here }); this._paintSheet(); return; }
-            if (!this.sheetHead && (tilt === 'N' || tilt === 'S')) { this.sheet.move(tilt === 'N' ? -1 : 1); this._paintSheet(); return; }
+            if (!this.sheetHead && (tilt === 'N' || tilt === 'S')) { this.sheet.move(tilt === 'N' ? -1 : 1, true); this._paintSheet(); return; }
             if (this.sheetHead) {
                 if (tilt === 'S') { this.sheetHead = false; this._focus(null); this._paintSheet(); return; }
                 if (tilt === 'E' || tilt === 'W') d = tilt === 'E' ? 1 : -1;
@@ -487,7 +487,7 @@ class Display {
                 }
                 if (this.sheet && this.sheet.scroll && !bar && this.downAt) {
                     if (!this.dragging && Math.abs(y - this.downAt.y) > 14) this.dragging = true;
-                    if (this.dragging) { this.sheet.scroll(this.lastY - y); this._paintSheet(); }
+                    if (this.dragging) { this.sheet.scroll(this.lastY - y, { x: this.downAt.x, y0: this.downAt.y, y }); this._paintSheet(); }
                 }
                 this.lastY = y;
             } else if (phase === 3) {
@@ -497,7 +497,7 @@ class Display {
                 if (bar && was === key) { this._click(bar.id); return; }
                 if (this.sheet) {
                     const i = (this.sheetTargets || []).findIndex(inside);
-                    if (i >= 0 && was === key) this._sheetResult(() => this.sheetTargets[i].act());
+                    if (i >= 0 && was === key) this._sheetResult(() => this.sheetTargets[i].act(x, y));
                     return;
                 }
                 if (was && was.indexOf('bar:') === 0) return;

@@ -95,4 +95,16 @@ test('a bad MGU_GAIN_DB (not a number, outside -30..+12) is 0 dB, logged', () =>
         assert.ok(/MGU_GAIN_DB/.test(x.stderr) && /0 dB/.test(x.stderr), JSON.stringify(v) + ' is logged: ' + x.stderr);
     })), Promise.resolve())), { timeout: 240000 });
 
+test('MGU_EQ (equalizer.inc; what it does: player_eq.test.js): the video\'s sound equals the music player\'s with the same, and is another than without; the command "eq" is taken', () =>
+    Promise.all([reference(), video({ MGU_EQ: '6 0 0 0 -3 0 0 0 0 4' }), music({ MGU_EQ: '6 0 0 0 -3 0 0 0 0 4' })]).then((r) => {
+        assertSame(r[1].wav, r[2], 'the video player and the music player');
+        assert.ok(r[2].data.some((v, i) => Math.abs(v - r[0].data[i]) > 1000), 'it is heard');
+        const h = P.start({ bin: VIDEO, env: { MGU_AUDIO: 'null', MGU_VIDEO: 'null', MGU_VIDEO_DECODER: 'sw' } });
+        h.feed(clip('clip720.ts'));
+        return h.waitEvent((e) => e.ev === 'tick' && e.pos > 0.5, 20000).then(() => { h.send('eq 6 0 0 0 0 0 0 0 0 0'); h.send('eq 60 0 0 0 0 0 0 0 0 0'); return h.done; }).then((x) => {
+            P.assertClean(x, h);
+            assert.ok(x.code === 0 && /control: eq 6 0 0 0 0 0 0 0 0 0\n/.test(x.stderr) && /eq 60 0 0 0 0 0 0 0 0 0: not an equalizer/.test(x.stderr), x.stderr);
+        });
+    }), T);
+
 run();

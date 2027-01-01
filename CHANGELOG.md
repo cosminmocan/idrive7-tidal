@@ -6,6 +6,13 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+### What's new
+
+- A ten-band equalizer, at the bottom of Settings: a slider each from 31 Hz to 16 kHz, 12 dB up or down, by touch or with the
+  controller. A change is heard while you make it. It is only for this app: the radio, Bluetooth and the car's own sound settings
+  stay as they are. What you raise does not distort: the rest gets quieter instead, so turn the volume up if you need to. Off at
+  first.
+
 ## App 0.1.10, service 0.1.10 (2027-01-01)
 
 ### Bug fixes

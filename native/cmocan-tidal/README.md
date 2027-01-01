@@ -37,6 +37,7 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   that fails); with even volume on, the player is started with `MGU_GAIN_DB` = `trackReplayGain`, lowered so that
   `trackPeakAmplitude` times the gain is at most 1.0, within -30..+12 dB (`gain.js`). Off, no gain known, or a video:
   no `MGU_GAIN_DB`. It applies from the next player on (the next track, or a seek).
+  With the equalizer set (`prefs.eq`) the player is started with `MGU_EQ`, and a change goes to the one playing (`eq` on its fd 3).
 - **Seek** (`seek {position}`, contract 3): the track's player is ended and a new one started for the same track
   with `MGU_START_MS=<position in ms>`; it gets the file again from its first byte, from memory (a track too long for that:
   downloaded again, with the address it has)

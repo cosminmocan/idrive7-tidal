@@ -6,7 +6,8 @@
  *
  *   node fake_player.js       stdin: track bytes; fd 3: commands; stdout: MGU {json} events
  *   FAKE_SECONDS (default 2), FAKE_TICK_MS (default 500), FAKE_RECORD=<path>: write the bytes received there
- *   MGU_START_MS: the position playing starts at (the contract's seek); FAKE_ENV=<path>: write the environment there
+ *   MGU_START_MS: the position playing starts at (the contract's seek); FAKE_ENV=<path>: write the environment there;
+ *   FAKE_CTL=<path>: the commands it got, a line each
  */
 const fs = require('fs');
 const net = require('net');
@@ -39,6 +40,7 @@ try {
         let i;
         while ((i = buf.indexOf('\n')) >= 0) {
             const cmd = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+            if (process.env.FAKE_CTL) fs.appendFileSync(process.env.FAKE_CTL, cmd + '\n');
             if (cmd === 'quit') finish(EXIT.ok);
             else if (cmd === 'pause') state = 'paused';
             else if (cmd === 'resume') state = 'playing';
