@@ -1,7 +1,7 @@
 # Secrets: how they are kept out of git
 
-Every commit and every push is scanned with [kingfisher](https://github.com/mongodb/kingfisher) (installed locally,
-`brew install kingfisher`), by two git hooks in `tools/git-hooks/`:
+Every commit and every push is scanned with [kingfisher](https://github.com/mongodb/kingfisher) (installed locally:
+`mise install`, docs/SETUP.md, or `brew install kingfisher`), by two git hooks in `tools/git-hooks/`:
 
 | Hook | Scans | Blocks |
 |---|---|---|

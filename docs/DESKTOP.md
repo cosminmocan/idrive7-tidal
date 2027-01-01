@@ -4,6 +4,8 @@ The real app and its real service on a PC, in a window with the car's 1920 x 720
 a change without going to the car. TIDAL is a fake one by default (nothing leaves your computer), or your own account.
 No Docker. What only the car can show is [at the end](#what-it-cannot-prove).
 
+`mise trust && mise bootstrap` installs all of this page's packages ([SETUP.md](SETUP.md)); by hand:
+
 ## CachyOS, Arch
 
 ```sh
