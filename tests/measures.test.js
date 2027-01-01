@@ -93,9 +93,9 @@ test('the report: what goes wrong now and then is WORSE though the middle stays,
     assert.strictEqual(verdicts(songs('0.1.9', 40, 0).concat(songs('0.1.10', 40, 12)))['sound: runs dry a song'], 'same', 'which the middle alone does not show');
 });
 
-test('the report: what the equalizer costs, songs with it and without it apart; one changed in the middle in neither', () => {
+test('the report: what the equalizer costs, songs with it and without it apart; one changed in the middle in neither, nor a video', () => {
     const songs = (r, eq, all, own) => many(12, r, 'sound of a song', () => ({ equalizer: eq, 'tags[player_cpu_pct,number]': all, 'tags[eq_cpu_pct,number]': own }));
-    const c = R.compare(songs('0.1.9', 'off', 3, 0.02).concat(songs('0.1.10', 'off', 3, 0.02), songs('0.1.10', '6 0 0 0 0 0 0 0 0 0', 3.6, 0.55), songs('0.1.10', 'changed', 9, 9)).map(R.entry));
+    const c = R.compare(songs('0.1.9', 'off', 3, 0.02).concat(songs('0.1.10', 'off', 3, 0.02), songs('0.1.10', '6 0 0 0 0 0 0 0 0 0', 3.6, 0.55), songs('0.1.10', 'changed', 9, 9), songs('0.1.10', 'off', 40, 9).map((e) => Object.assign(e, { kind: 'video' }))).map(R.entry));
     const row = (n) => { const x = c.rows.filter((r) => r.name === 'a song: processor, equalizer ' + n)[0]; return [x.old.mid, x.new.mid, x.new.n, x.verdict]; };
     assert.deepStrictEqual([row('on, all of the player'), row('on, the equalizer alone'), row('off, all of the player'), row('off, the equalizer alone')],
         [[null, 3.6, 12, 'only one'], [null, 0.55, 12, 'only one'], [3, 3, 12, 'same'], [0.02, 0.02, 12, 'same']]);

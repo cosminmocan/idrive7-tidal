@@ -23,7 +23,7 @@ const TARGET = 'cosmin-mocan/tidal-car', MIN = 10, WORSE_BY = 0.25, LONG_MS = 50
 const LIMIT = 1000, PAGES = 20;         // entries the command line gives at most at once; so often it is asked for older ones
 const NUMBERS = ['ms', 'n', 'p50_ms', 'p95_ms', 'max_ms', 'xruns', 'late_ms', 'ticks', 'started_ms', 'first_status_ms', 'first_draw_ms', 'app_mb', 'app_cpu_pct', 'rss_mb', 'cgroup_mb', 'cpu_pct', 'cpu_service_pct', 'cpu_player_pct',
     'load1', 'status', 'iowait_pct', 'disk_write_mb', 'throttled_ms', 'span_s', 'player_cpu_pct', 'eq_cpu_pct'];
-const TEXTS = ['what', 'why', 'cmd', 'host', 'state', 'error', 'source', 'version', 'equalizer'];
+const TEXTS = ['what', 'why', 'cmd', 'host', 'state', 'error', 'source', 'version', 'equalizer', 'kind'];
 const MESSAGES = ['start', 'no sound', 'silence', 'command', 'http', 'perf', 'sound of a song', 'car', 'app about', 'app sample', 'sample'];
 
 /**
@@ -52,9 +52,9 @@ const MEASURES = [
     { of: (e) => (e.m === 'perf' ? [e.what + ', the slow ones', e.p95_ms] : null), unit: 'ms', least: 10 },
     { of: (e) => (e.m === 'sound of a song' ? ['sound: runs dry a song', e.xruns] : null), unit: '', least: 1 },
     { of: (e) => (e.m === 'sound of a song' ? ['sound: most late in a song', e.late_ms] : null), unit: 'ms', least: 5 },
-    // (with and without it, one below the other: what the equalizer costs)
-    { of: (e) => (bands(e) ? ['a song: processor, equalizer ' + bands(e) + ', all of the player', e.player_cpu_pct] : null), unit: '%', least: 1 },
-    { of: (e) => (bands(e) ? ['a song: processor, equalizer ' + bands(e) + ', the equalizer alone', e.eq_cpu_pct] : null), unit: '%', least: 0.3 },
+    // (with and without it, one below the other: what the equalizer costs; not of a video, whose player does much more)
+    { of: (e) => (bands(e) && e.kind !== 'video' ? ['a song: processor, equalizer ' + bands(e) + ', all of the player', e.player_cpu_pct] : null), unit: '%', least: 1 },
+    { of: (e) => (bands(e) && e.kind !== 'video' ? ['a song: processor, equalizer ' + bands(e) + ', the equalizer alone', e.eq_cpu_pct] : null), unit: '%', least: 0.3 },
     { of: (e) => (e.m === 'car' ? ['start: the service', e.started_ms] : null), unit: 'ms', least: 200 },
     { of: (e) => (e.m === 'app about' ? ['start: the app, to the service\'s first answer', e.first_status_ms] : null), unit: 'ms', least: 200 },
     { of: (e) => (e.m === 'app about' ? ['start: the app\'s first picture', e.first_draw_ms] : null), unit: 'ms', least: 50 },

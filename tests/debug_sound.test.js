@@ -44,7 +44,7 @@ test('the device as it should be: nothing told, the song summed; xruns, a late t
     const sum = s.end();
     assert.deepStrictEqual([sum.xruns, sum.late_ms, sum.delay_min_ms], [6, 90, 1]);
     // the processor: of the player and of its equalizer, over the ticks that sounded; the equalizer told when it was the same all along
-    const cost = (eqs) => { eqs.forEach((e) => s.tick(tick({ cpu_ms: 20, eq_ms: 2.5 }), e)); s.tick(tick({ state: 'paused', cpu_ms: 400, eq_ms: 0 }), eqs[0]); const x = s.end(); return [x.player_cpu_pct, x.eq_cpu_pct, x.equalizer]; };
+    const cost = (eqs) => { s.tick(tick({ taken: 0, taken_ms: 0, cpu_ms: 30, eq_ms: 1 }), eqs[0]); eqs.forEach((e) => s.tick(tick({ cpu_ms: 20, eq_ms: 2.5 }), e)); s.tick(tick({ state: 'paused', cpu_ms: 400, eq_ms: 0 }), eqs[0]); const x = s.end(); return [x.player_cpu_pct, x.eq_cpu_pct, x.equalizer]; };
     assert.deepStrictEqual([cost(['6 0', '6 0', '6 0']), cost(['off', 'off']), cost(['off', '6 0', '6 0'])], [[4, 0.5, '6 0'], [4, 0.5, 'off'], [4, 0.5, 'changed']]);
     // a song that is wrong all along: 60 lines at most
     const n = got.length;

@@ -42,7 +42,8 @@ function createSound(o) {
         s.sum = s.sum || none();
         add(s.sum, ev, dx, dd);
         s.eq = s.eq === undefined || s.eq === eq ? eq : 'changed';
-        if (ev.cpu_ms !== undefined) { s.cpu.ms += ev.taken_ms; s.cpu.all += ev.cpu_ms; s.cpu.eq += ev.eq_ms; }
+        // (a player's first tick has no time yet, but all of its start)
+        if (ev.cpu_ms !== undefined && ev.taken_ms > 0) { s.cpu.ms += ev.taken_ms; s.cpu.all += ev.cpu_ms; s.cpu.eq += ev.eq_ms; }
         if (++s.ticks >= SETTLED) { s.taken += ev.taken; s.ms += ev.taken_ms; s.w.taken += ev.taken; s.w.ms += ev.taken_ms; }
         let rate = null;
         if (s.w.ms >= WINDOW) { rate = s.w.taken / s.w.ms * 1000; s.w = { taken: 0, ms: 0 }; }
