@@ -140,11 +140,15 @@ function createPlayback(opts) {
     /* ---------- one track ---------- */
     /** the player had run dry in the middle of c: for how long, and how that ended */
     function silence(c, end) { debug('silence', { song: [c.id, c.kind], ms: Math.round(now() - c.dry), end: end, at_s: Math.round(c.position) }); c.dry = null; }
-    function endTrack(c) {
+    /** c is over; on: the same listen goes on (a seek), in another player */
+    function endTrack(c, on) {
         if (!c) return;
         if (!c.over) {
+            // (at its end the last tick is a little behind)
+            if (c.said) c.heardS += Math.max(0, (c.ended && c.duration ? c.duration : c.position) - c.startMs / 1000);
+            if (!on) heard(c);
             if (c.dry !== null) silence(c, 'left');
-            if (c.said) debug('played', { song: [c.id, c.kind], end: c.ended ? 'end' : c.error ? 'error' : 'left', at_s: Math.round(c.position), state: c.state, error: c.error || undefined });
+            if (c.said) debug('played', { song: [c.id, c.kind], end: c.ended ? 'end' : c.error ? 'error' : 'left', at_s: Math.round(c.position), heard_s: Math.round(c.heardS), state: c.state, error: c.error || undefined });
             if (!c.said && c.begun && !c.paused) debug('no sound', { song: [c.id, c.kind], why: c.why, ms: Math.round(now() - c.since), from: c.from, error: c.error || undefined });
         }
         c.over = true;
@@ -162,7 +166,7 @@ function createPlayback(opts) {
     function newTrack(i, why, from) {
         const f = from || {};
         const old = cur;
-        endTrack(old);
+        endTrack(old, why === 'seek');
         index = i;
         const id = tracks[i];
         const kind = kindAt(i);
@@ -175,6 +179,7 @@ function createPlayback(opts) {
             startMs: Math.min(Math.round(position * 1000), MAX_START_MS), baseMs: 0,
             duration: typeof f.duration === 'number' ? f.duration : (info && info.duration ? info.duration : null),
             quality: f.quality || null, url: null, codec: null, said: false, error: null, player: null, stream: null, timer: null, paused: !!f.paused, over: false, ended: false, playerError: null,
+            heardS: why === 'seek' && old ? old.heardS : 0,   // seconds listened to before this player (endTrack)
             hls: null, video: null, decoder: null, begun: false,
             since: now(), dry: null, from: 'tidal' };   // (for the debug log: asked for at, silent since, where its bytes are from)
         cur = c;
@@ -233,15 +238,15 @@ function createPlayback(opts) {
             pl.lastExit = x.error ? x.error : (x.signal ? x.signal : 'code ' + x.code);
             if (live(c)) c.video = null;
             if (!live(c) || c.over) return;
-            if (c.ended) { heard(c); return advance(c); }
+            if (c.ended) return advance(c);
             if (c.playerError) return fail(c, c.playerError, 'the player said ' + c.playerError);
             fail(c, 'internal', 'the player ended (' + pl.lastExit + ')');
         });
     }
-    /** a track played to its end, not only its last part (saved.js counts it) */
+    /** how long a track was listened to, wherever in it (saved.js: what that is worth, and whether it is kept) */
     function heard(c) {
-        if (!saved || c.kind !== 'track' || !c.said || (c.duration && c.startMs > c.duration * 500)) return;
-        saved.played(c.id, c.data, c.info || (o.trackInfo && o.trackInfo(c.id, c.kind)) || null);
+        if (!saved || c.kind !== 'track' || !c.heardS) return;
+        saved.heard(c.id, { seconds: c.heardS, duration: c.duration }, c.data, c.info || (o.trackInfo && o.trackInfo(c.id, c.kind)) || null);
     }
     function onEvent(c, ev) {
         if (!live(c)) return;

@@ -280,7 +280,7 @@ t.test('a folder of the playlists and a mood: each opens the next, a playlist in
     assert.deepStrictEqual(paths(/my-collection/).filter((x) => !/^GET /.test(x)), []);
 }, slow);
 
-t.test('songs kept in the car: turned on in Settings, a song heard twice is kept; with no internet it plays from "Available offline"', async () => {
+t.test('songs kept in the car: turned on in Settings, a song listened to is kept; with no internet it plays from "Available offline"', async () => {
     const fake = d.desktop.fake, lease = fs.readFileSync(d.desktop.leasePath);
     let t0 = null, was = 0;
     try {
@@ -295,11 +295,9 @@ t.test('songs kept in the car: turned on in Settings, a song heard twice is kept
         const id = (await d.wait((x) => x.player.queueIndex === 0 && x.player.state === 'playing')).player.track.id;
         t0 = fake.data.tracks.filter((x) => x.id === id)[0];
         was = t0.duration; t0.duration = 2;
-        for (let i = 0; i < 2; i++) {
-            await d.tap(...row(1));
-            await d.wait((x) => x.player.queueIndex === 0);
-            await d.wait((x) => x.player.queueIndex === 1 && x.player.state === 'playing');
-        }
+        await d.tap(...row(1));
+        await d.wait((x) => x.player.queueIndex === 0);
+        await d.wait((x) => x.player.queueIndex === 1 && x.player.state === 'playing');
         const s = await d.wait((x) => x.cache.keptBytes > 0);
         assert.strictEqual(s.cache.keptLimit, 2 * 1024 * 1024 * 1024);
         await tap(BAR.home); await tap(row(1)); await d.settle(700, 6000);

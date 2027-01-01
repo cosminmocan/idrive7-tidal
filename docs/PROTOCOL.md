@@ -890,9 +890,9 @@ names the top as the place, and could take it out of its folder. The service rea
 
 ### Contract 8 (2026-12-30): songs kept in the car
 
-With `prefs {keepSongs: true}` (off by default) the service keeps a track in the car once it was played to its end for the
-second time, and plays it from there, also with no internet. At most 2 GB, and 1 GB of the storage always stays free; the one
-not played for longest goes first. `keepSongs: false`, `logout` and another account's login delete them all. A track object in
+With `prefs {keepSongs: true}` (off by default) the service keeps the tracks listened to in the car (30 s at least), and plays them
+from there, also with no internet. At most 2 GB, and 1 GB of the storage always stays free; when it is full the ones listened to
+most stay, lately more than long ago ([keeping-songs.md](keeping-songs.md)). `keepSongs: false`, `logout` and another account's login delete them all. A track object in
 a list's or the queue's answer has `saved: true` when it is kept (absent otherwise). With no internet the queue goes on with
 its next track that is in memory or kept, when it comes to one that is not; a track the user chose answers as before
 (`offline`). No command gives a file out.

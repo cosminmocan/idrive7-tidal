@@ -52,10 +52,11 @@ iDrive 7 head unit. The app talks to it on `/run/cmocan-tidal.sock`; the contrac
   again for as long as the player has something to play. When nothing has been heard for 5 s because nothing comes, or only a trickle (under 64 KB), or the next track has no
   address for lack of internet, the queue goes on with its next track that is in memory or kept; with none it waits 2 minutes
   and ends in `offline`.
-- **Songs kept in the car** (C1, contract 8, `saved.js`; `prefs.keepSongs`, off by default): a track played to its end for the
-  second time is written, once, encrypted, to `state/saved/`. At most 2 GB, and 1 GB of the storage always stays free
+- **Songs kept in the car** (C1, contract 8, `saved.js`; `prefs.keepSongs`, off by default): a track listened to is
+  written, once, encrypted, to `state/saved/`. At most 2 GB, and 1 GB of the storage always stays free
   (`df`, looked at at the start and before each song); too little: `saved songs: not enough storage available` in the log. Never on
-  a memory filesystem. The one not played for longest goes first. All gone with `keepSongs` off, a logout, another account.
+  a memory filesystem. When it is full the ones listened to most stay: each listen is up to a
+  point, worth half after 14 days; a song comes in only when it has more than the ones that go for it (`docs/keeping-songs.md`). All gone with `keepSongs` off, a logout, another account.
 - **The debug log** (contract 9; `prefs.debugLog`, off by default, and the app does not show its setting by
   itself): `debuglog.js` keeps entries in `state/debug/` (5 MB at most, none written with less than 1 GB free) and sends them to the
   project's Sentry (`debugdest.js`; given to the service only as systemd starts it, so no test, desktop run or emulator can send), at most
