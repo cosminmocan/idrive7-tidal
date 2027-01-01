@@ -45,6 +45,9 @@ The app talks to the service over a local socket ([docs/PROTOCOL.md](docs/PROTOC
 
 ## Develop
 
+Everything a computer needs for it, in one go, with [mise](https://mise.jdx.dev): `mise trust && mise bootstrap`
+([docs/SETUP.md](docs/SETUP.md)).
+
 `make desktop` runs the app on your computer, in a window with the car's screen, to try it without the car:
 [docs/DESKTOP.md](docs/DESKTOP.md) (needs Node, Python and Chromium, no Docker).
 

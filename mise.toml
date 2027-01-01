@@ -1,0 +1,44 @@
+# What building, testing and releasing this project needs on a computer (never the car): docs/SETUP.md.
+#   mise trust && mise bootstrap      everything below; run again at any time: what is there is left alone
+#   mise install --locked             only [tools], exactly as in mise.lock
+# The compilers, FFmpeg, ESLint, ShellCheck and Ruff are not here: make runs them in Docker, each at its pinned version.
+min_version = "2026.12.0"
+
+[tools]
+node = "22"                # as the Docker images (node:22-slim); the car's own Node 8 is tested in Docker
+python = "3.13"
+uv = "0.14"                # the Python tools with packages: uv run python tools/...
+gh = "2.108"               # make release
+kingfisher = "2.25.0"      # the secret scan of every commit and push; the version GitHub's run uses (test.yml)
+
+[settings]
+lockfile = true
+
+# from the system: for make, for make desktop (a browser, ffmpeg) and for make desktop-players (the compiler, ALSA).
+# Not for apt: Docker (Debian's and Docker's own packages replace each other) and the browser (Ubuntu has it as a snap only);
+# tools/setup-check.sh says how to get what is missing
+[bootstrap.packages]
+"pacman:git" = "latest"
+"pacman:make" = "latest"
+"pacman:curl" = "latest"
+"pacman:docker" = "latest"
+"pacman:docker-buildx" = "latest"
+"pacman:chromium" = "latest"
+"pacman:ffmpeg" = "latest"
+"pacman:base-devel" = "latest"
+"pacman:nasm" = "latest"
+"pacman:alsa-lib" = "latest"
+"pacman:pipewire-alsa" = "latest"
+"apt:git" = "latest"
+"apt:make" = "latest"
+"apt:curl" = "latest"
+"apt:ffmpeg" = "latest"
+"apt:build-essential" = "latest"
+"apt:nasm" = "latest"
+"apt:pipewire-alsa" = "latest"
+"brew:make" = { version = "latest", os = "macos" }
+"brew:ffmpeg" = { version = "latest", os = "macos" }
+
+[tasks.bootstrap]
+description = "The Python packages, the git hooks, and a look at what is still missing"
+run = ["uv sync --locked", "make hooks", "sh tools/setup-check.sh"]
