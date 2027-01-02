@@ -247,6 +247,7 @@ test('settings put back from outside (Reset settings, their history) are taken o
     const h = await open({ eq: text(first(5)), eqOn: true });
     h.settings.set('eqOn', false); h.settings.set('eq', text(OFF));
     assert.deepStrictEqual([h.sent, h.shown(), h.eq.row.value()], [[OFF, OFF], OFF.map(String), 'Off']);
+    assert.deepStrictEqual(h.told.slice(1), [['equalizer', { equalizer: 'off' }], ['equalizer', { equalizer: 'off' }]], 'for the debug log');
     assert.strictEqual(h.eq.changed('wheel'), false);
 });
 
@@ -344,6 +345,26 @@ test('a service older than the app: said each time the app is opened, not again 
     x.svc.state.version = '0.1.11'; x.app.act({ type: 'dismiss' });
     x.seen.visible = false; await sleep(350); x.seen.visible = true; await sleep(350);
     assert.deepStrictEqual([said(), page()], [false, 'Equalizer']);
+}, TELLS));
+
+test('opened on a page that shows no messages (no internet, an error, nothing playing): said at the next page that does, and the page stays as it is', () => withApp({}, PREFS(null), async (x) => {
+    const screen = () => x.app.state().screen, drawn = (w) => { x.app.draw(); return x.seen.cv.has(w); };
+    const again = async () => { x.seen.visible = false; await sleep(350); x.seen.visible = true; await sleep(350); };
+    await waitFor(() => drawn(M.TOO_OLD_TEXT), 3000, 'the warning');
+    x.seen.visible = false; x.svc.state.online = false;
+    await waitFor(() => screen() === 'OFFLINE', 3000, 'offline');
+    await again();
+    assert.deepStrictEqual([screen(), drawn('No internet'), drawn(M.TOO_OLD_TEXT)], ['OFFLINE', true, false]);
+    x.svc.state.online = true;
+    await waitFor(() => screen() === 'LIBRARY' && drawn(M.TOO_OLD_TEXT), 3000, 'said once online');
+    x.app.act({ type: 'error', code: 'tidal-error' });
+    await again(); await again();
+    assert.deepStrictEqual([screen(), drawn('TIDAL error'), drawn(M.TOO_OLD_TEXT)], ['ERROR', true, false]);
+    x.app.act({ type: 'back' });
+    await waitFor(() => screen() === 'LIBRARY' && drawn(M.TOO_OLD_TEXT), 3000, 'said after the error');
+    x.app.act({ type: 'open-now-playing' });
+    await again();
+    assert.deepStrictEqual([screen(), x.app.state().message === M.TOO_OLD_TEXT], ['NOW_PLAYING', false]);
 }, TELLS));
 
 test('a service as new as the app, newer, or one that does not say: no warning', () => Promise.all(['0.1.11', '0.1.12', '0.0.0-fake'].map((v) => withApp({}, PREFS(OFF), async (x) => {

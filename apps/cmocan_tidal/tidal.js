@@ -406,12 +406,13 @@ function createApp(ctx, kit) {
         polledAt = t; playedKey = key;
         routes.update(audio.state());
     }
-    /** the service is older than this app: said each time the app is opened */
+    /** the service is older than this app: said each time the app is opened, at the first page that shows messages
+     *  (not offline, an error, the login: P.message(); an error's page has the message as its title) */
     const tooOld = () => M.older(s.service.version, ctx.spec && ctx.spec.version);
     let oldSaid = false;
     function warnOld() {
         if (!tooOld() || (ctx.ui.isVisible && !ctx.ui.isVisible('MAIN'))) { oldSaid = false; return; }
-        if (oldSaid) return;
+        if (oldSaid || P.message(s)) return;
         oldSaid = true;
         // (the same words from the last time would not be shown anew)
         if (s.message === M.TOO_OLD_TEXT) dispatch({ type: 'dismiss' });

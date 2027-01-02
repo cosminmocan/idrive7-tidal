@@ -6,7 +6,7 @@
  *   BANDS            what stands under each slider; MAX: the most a band is raised or lowered by, in dB
  *   parse(text)      the levels kept in the setting `eq` ("3 0 0 0 0 0 0 0 0 -2") -> ten whole numbers; anything else: all 0
  *   createEqualizer({ settings, send, event?, note?, now?, sendMs?, keepMs? }) -> eq
- *     event(name, fields)   for the debug log: the page opened, and the levels once they rest
+ *     event(name, fields)   for the debug log: the page opened, and the levels: once they rest, or changed from elsewhere
  *     note()         what the page says in place of its title (a service too old for it), or null
  *     eq.levels()    what the service is to play with: the sliders' levels, all 0 while it is off
  *     eq.changed(k)  a setting changed: taken over and sent when it is one of these (-> true) and not the page's own doing
@@ -141,7 +141,7 @@ function createEqualizer(o) {
         levels: levels,
         changed(k) {
             if (k !== 'eq' && k !== 'eqOn') return false;
-            if (!keeping) { clear(); load(); send(); }
+            if (!keeping) { clear(); load(); send(); tell('equalizer', {}); }
             return true;
         },
         row: { label: 'Equalizer', value: () => (on ? 'On' : 'Off'), open: page },
