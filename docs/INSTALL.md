@@ -116,6 +116,17 @@ Store sends it only to api.github.com. When it expires the car stops seeing upda
    start. After the restart the service's socket is there and starts the service on the app's first request.
 5. Open TIDAL: the QR code shows; scan it with the phone and approve the login on TIDAL's page.
 
+**An update** restarts the service if it runs, so music that plays stops: press play to go on. The Store keeps the new version
+only if that very version answers; else it goes back to the one before. **Undo update** and an install from another source
+restart it the same way.
+
+**Coming from 0.1.11 or older**, two things still go the old way, because the Store runs the installed version's own steps:
+
+- Installing this from **another source** than the one it came from fails, and the app then finds no service (and no update
+  works) until the head unit restarts. Update from the usual source first; from then on any source works. (A stick made with
+  `FROM=github:...`, below, counts as the GitHub source.)
+- **Undo update** back to 0.1.11 or older leaves the newer service running. Restart the head unit afterwards.
+
 ## 5. Offline: from a USB stick
 
 A stick formatted FAT32 or exFAT. Either:
@@ -150,7 +161,7 @@ Package files alone also work (`usb-repo <stick> cmocan-tidal@<v>.tgz cmocan_tid
 ## 6. Removal
 
 Store → remove **TIDAL** (the app), then the **TIDAL service** (it can be removed once no app requires it). The
-service's removal runs `cleanup.js --remove` first (its socket and half-written files), then the deploy tool removes
+deploy tool stops the service and its socket (with them go the socket file and half-written files), then removes
 `/var/opt/cmocan-tidal` with the state and the login, the units, the recmgr name and the uplink's uid entry (rule
 R11). Restart the head unit. Car check K4 (docs/workplan-v1.md) lists what must be gone.
 

@@ -6,6 +6,16 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+### Bug fixes
+
+- An update now takes effect at once. Until now the old TIDAL service could go on running after an update, until it had not been used for
+  ten minutes or the head unit restarted, and new things in the app (such as the equalizer) did not work until then. Music
+  that plays during an update now stops: press play to go on.
+- A new version that does not work is now noticed, and the Store goes back to the one before.
+- "Undo update", or an install from another source, no longer cuts the app off from its service. Two things remain once, when coming
+  from 0.1.11 or older: update from the source you used before, not from another one, and if you undo this update, restart
+  the head unit afterwards.
+
 ## App 0.1.11, service 0.1.11 (2027-01-02)
 
 ### What's new

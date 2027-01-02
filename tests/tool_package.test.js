@@ -6,6 +6,7 @@
  */
 const assert = require('assert');
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
@@ -47,7 +48,12 @@ test('component.json: a tool for iDrive 7 with internet for uid 13150, its requi
     assert.deepStrictEqual(c.uids, [13150]); assert.strictEqual(svc.NET_UID, 13150);
     assert.ok(c.requires && c.requires['mgu-deploy'] && c.requires['mgu-uplink'], 'requires mgu-deploy and mgu-uplink');
     assert.deepStrictEqual(c.check, ['check.js']);
-    assert.deepStrictEqual(c.deactivate, ['node', 'cleanup.js', '--remove']);
+    // the Store runs it on an undo and when another source replaces the tool too, with the socket unit still listening and
+    // maybe a video playing: nothing may be removed there. An uninstall stops the units, and that cleans up (cleanup.js)
+    assert.strictEqual(c.deactivate, undefined);
+    // the Store skips every .socket in this list, and restarts the service only if it runs: without it an update leaves the
+    // old program running
+    assert.deepStrictEqual(c.restart, ['cmocan-tidal.service']);
     assert.ok(c.crashNames.indexOf('tidal-player') >= 0, 'the player is in crashNames');
     assert.ok(c.crashNames.indexOf('tidal-video') >= 0, 'the video player is in crashNames');
     assert.deepStrictEqual(c.units.map((u) => u.name).sort(), ['cmocan-tidal.service', 'cmocan-tidal.socket']);
@@ -85,7 +91,7 @@ test('every file component.json names exists (the player\'s build output once `m
         pending.push(f.from);
     });
     c.units.forEach((u) => assert.ok(fs.existsSync(path.join(DIR, u.from)), u.from + ' is missing'));
-    c.check.concat(c.deactivate.slice(1, 2)).forEach((s) => assert.ok(c.files.some((f) => f.path === s), s + ' is shipped'));
+    c.check.concat('cleanup.js').forEach((s) => assert.ok(c.files.some((f) => f.path === s), s + ' is shipped'));
     const exec = c.files.filter((f) => f.mode === '0755').map((f) => f.path);
     assert.deepStrictEqual(exec, ['tidal-player', 'tidal-video'], 'the two players are the only executables');
     if (pending.length) console.log('       (not built yet, run `make player`: ' + pending.join(', ') + ')');
@@ -176,67 +182,81 @@ function cleanup(args, env) {
     return childProcess.spawnSync(process.execPath, [path.join(DIR, 'cleanup.js')].concat(args), { env: Object.assign({}, process.env, env), encoding: 'utf8' });
 }
 
-test('cleanup.js --remove (the deactivate) run twice: the same state, the socket and the service\'s leftovers gone', () => {
+test('cleanup.js (the service\'s ExecStopPost), with any argument, twice as once: the service\'s leftovers go, the socket and all else stay', () => {
+    [[], ['--remove']].forEach((args) => {
+        const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-clean-'));
+        try {
+            const sock = path.join(d, 'run', 'cmocan-tidal.sock');
+            const state = path.join(d, 'opt', 'state');
+            // the video player's frame file (docs/PROTOCOL.md section 2, MGU_VIDEO=shm:cmocan-tidal), and another one
+            const frame = path.join(d, 'run', 'mgu-video-cmocan-tidal');
+            fs.mkdirSync(path.join(d, 'run')); fs.mkdirSync(path.join(d, 'opt')); fs.mkdirSync(state);
+            fs.writeFileSync(sock, ''); fs.writeFileSync(path.join(d, 'run', 'other.sock'), '');
+            fs.writeFileSync(path.join(state, 'queue.json.tmp'), '{"vers');
+            fs.writeFileSync(path.join(state, 'prefs.json'), '{"version":1,"quality":"HIGH"}');
+            fs.writeFileSync(frame, 'MGVF'); fs.writeFileSync(path.join(d, 'run', 'mgu-video-other'), 'MGVF');
+            const env = { CMOCAN_SOCK: sock, CMOCAN_STATE: state, CMOCAN_FRAME: frame };
+            for (let i = 0; i < 2; i++) {
+                const r = cleanup(args, env);
+                assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+                assert.deepStrictEqual(Object.keys(listAll(d)).sort(),
+                    ['opt', 'opt/state', 'opt/state/prefs.json', 'run', 'run/cmocan-tidal.sock', 'run/mgu-video-other', 'run/other.sock'], args.join(' ') + ', run ' + (i + 1));
+            }
+        } finally { rmrf(d); }
+    });
+    // no state folder: the frame file a video left goes all the same, and with that gone too it still does not fail
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-clean-'));
     try {
-        const sock = path.join(d, 'run', 'cmocan-tidal.sock');
-        const state = path.join(d, 'opt', 'state');
-        fs.mkdirSync(path.join(d, 'run')); fs.mkdirSync(path.join(d, 'opt')); fs.mkdirSync(state);
-        fs.writeFileSync(sock, '');
-        fs.writeFileSync(path.join(state, 'queue.json.tmp'), '{"vers');
-        fs.writeFileSync(path.join(state, 'prefs.json'), '{"version":1,"quality":"HIGH"}');
-        fs.writeFileSync(path.join(d, 'run', 'other.sock'), '');
-        // the video player's frame file (docs/PROTOCOL.md section 2, MGU_VIDEO=shm:cmocan-tidal), and another one
-        const frame = path.join(d, 'run', 'mgu-video-cmocan-tidal');
-        fs.writeFileSync(frame, 'MGVF'); fs.writeFileSync(path.join(d, 'run', 'mgu-video-other'), 'MGVF');
-        const env = { CMOCAN_SOCK: sock, CMOCAN_STATE: state, CMOCAN_FRAME: frame };
-        const r1 = cleanup(['--remove'], env);
-        assert.strictEqual(r1.status, 0, r1.stdout + r1.stderr);
-        const after1 = listAll(d);
-        const r2 = cleanup(['--remove'], env);
-        assert.strictEqual(r2.status, 0, r2.stdout + r2.stderr);
-        assert.deepStrictEqual(listAll(d), after1, 'the second run changes nothing');
-        assert.ok(!fs.existsSync(sock), 'the socket is gone');
-        assert.ok(!fs.existsSync(path.join(state, 'queue.json.tmp')), 'a half-written file is gone');
-        assert.ok(!fs.existsSync(frame), 'the frame file is gone');
-        assert.ok(fs.existsSync(path.join(d, 'run', 'other.sock')) && fs.existsSync(path.join(d, 'run', 'mgu-video-other')), 'nothing else is touched');
-        // the state folder itself is the deploy tool's to remove with /var/opt/cmocan-tidal
-        assert.ok(fs.existsSync(path.join(state, 'prefs.json')));
-    } finally { rmrf(d); }
-});
-
-test('cleanup.js without --remove (the service\'s ExecStopPost) keeps the socket, removes the frame file a video left, and never fails', () => {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-clean-'));
-    try {
-        const sock = path.join(d, 'cmocan-tidal.sock');
-        const frame = path.join(d, 'mgu-video-cmocan-tidal');
+        const sock = path.join(d, 'cmocan-tidal.sock'), frame = path.join(d, 'mgu-video-cmocan-tidal');
         fs.writeFileSync(sock, ''); fs.writeFileSync(frame, 'MGVF');
-        const r = cleanup([], { CMOCAN_SOCK: sock, CMOCAN_STATE: path.join(d, 'nothing', 'here'), CMOCAN_FRAME: frame });
-        assert.strictEqual(r.status, 0, r.stdout + r.stderr);
-        assert.ok(fs.existsSync(sock));
-        assert.ok(!fs.existsSync(frame), 'the frame file is gone (the service ended: no video plays)');
-        const again = cleanup([], { CMOCAN_SOCK: sock, CMOCAN_STATE: path.join(d, 'nothing', 'here'), CMOCAN_FRAME: frame });
-        assert.strictEqual(again.status, 0, 'no frame file: still fine');
+        for (let i = 0; i < 2; i++) {
+            const r = cleanup([], { CMOCAN_SOCK: sock, CMOCAN_STATE: path.join(d, 'nothing', 'here'), CMOCAN_FRAME: frame });
+            assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+            assert.deepStrictEqual(fs.readdirSync(d), ['cmocan-tidal.sock']);
+        }
     } finally { rmrf(d); }
+    // nor the real one, whose path no test can look at: its code names no socket
+    assert.ok(!/sock/i.test(fs.readFileSync(path.join(DIR, 'cleanup.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')), 'cleanup.js names a socket');
 });
 
 /* ---------- check.js ---------- */
 
-test('check.js: exit 0 when the service answers status on its socket, 1 when nothing answers', async () => {
+/** check.js against a socket: { code, out } */
+function checked(sock, env) {
+    return new Promise((resolve) => {
+        const c = childProcess.spawn(process.execPath, [path.join(DIR, 'check.js'), sock], { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, env) });
+        let out = '';
+        c.stdout.on('data', (x) => { out += x; }); c.stderr.on('data', (x) => { out += x; });
+        c.on('exit', (code) => resolve({ code: code, out: out }));
+    });
+}
+const QUICK = { CMOCAN_CHECK_TRIES: '3', CMOCAN_CHECK_WAIT_MS: '50' };
+
+test('check.js: exit 0 when the service of this package answers status on its socket, 1 when nothing answers', async () => {
     const h = await startService();
     try {
-        const r = await new Promise((resolve) => {
-            const c = childProcess.spawn(process.execPath, [path.join(DIR, 'check.js'), h.sock], { stdio: ['ignore', 'pipe', 'pipe'] });
-            let out = '';
-            c.stdout.on('data', (x) => { out += x; }); c.stderr.on('data', (x) => { out += x; });
-            c.on('exit', (code) => resolve({ code: code, out: out }));
-        });
+        const r = await checked(h.sock);
         assert.strictEqual(r.code, 0, r.out);
         assert.ok(r.out.indexOf('cmocan-tidal ' + comp().version + ' answers') >= 0, r.out + ' (the service says component.json\'s version)');
     } finally { await h.close(); }
-    const r = childProcess.spawnSync(process.execPath, [path.join(DIR, 'check.js'), path.join(os.tmpdir(), 'cmocan-none.sock')],
-        { env: Object.assign({}, process.env, { CMOCAN_CHECK_TRIES: '2', CMOCAN_CHECK_WAIT_MS: '50' }), encoding: 'utf8' });
-    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    const r = await checked(path.join(os.tmpdir(), 'cmocan-none.sock'), QUICK);
+    assert.strictEqual(r.code, 1, r.out);
+});
+
+test('check.js: another version answers (an update that left the old one running): tried again, then exit 1; this one at last: 0', async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-check-'));
+    const sock = path.join(d, 's.sock');
+    let asked = 0, version = () => '0.0.1';
+    const srv = net.createServer((c) => { c.on('error', () => {}); c.once('data', () => { asked++; c.end(JSON.stringify({ id: 1, ok: true, state: { version: version(), login: 'logged-out', online: false } }) + '\n'); }); });
+    await new Promise((r) => srv.listen(sock, r));
+    try {
+        const old = await checked(sock, QUICK);
+        assert.deepStrictEqual([old.code, asked], [1, 3], old.out);
+        assert.ok(old.out.indexOf('version 0.0.1 answers, not ' + comp().version) >= 0, old.out);
+        asked = 0; version = () => (asked < 3 ? '0.0.1' : comp().version);
+        const late = await checked(sock, QUICK);
+        assert.deepStrictEqual([late.code, asked], [0, 3], late.out);
+    } finally { await new Promise((r) => srv.close(r)); rmrf(d); }
 });
 
 /* ---------- sockgroup.js ---------- */

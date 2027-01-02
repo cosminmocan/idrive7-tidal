@@ -207,9 +207,12 @@ stream addresses carry a token in the query); the value after a name that holds 
 | What | Gone by |
 |---|---|
 | half-written state files (`*.tmp`) | `cleanup.js` (the service's `ExecStopPost`, also after a crash or a kill) |
-| `/run/cmocan-tidal.sock` | the socket's stop (`RemoveOnStop=yes`); `cleanup.js --remove` (the tool's `deactivate`) |
+| `/run/cmocan-tidal.sock` | the socket's stop (`RemoveOnStop=yes`) |
 | `/var/opt/cmocan-tidal/` (versions, `state/`: `session.json`, `prefs.json`, `queue.json`, `covers/`) | the deploy tool's uninstall (`session.json` and `covers/` also at logout) |
 | `cmocan-tidal.socket`, `.service`, the `sockets.target` link, the recmgr name, the uplink's `uids.d/cmocan-tidal` | the deploy tool's uninstall |
+
+There is no `deactivate`: the deploy tool runs it on an undo and when another source replaces the tool too, with the socket
+unit still listening, and a socket file removed there comes back only with the next start of the head unit.
 
 No firewall rule and no sign-in page: the login is TIDAL's device login, approved on the phone over its own
 internet.
