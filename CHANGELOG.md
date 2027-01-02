@@ -6,6 +6,12 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+### What's new
+
+- The app now tells you when the TIDAL service is an older version than the app, and what to do: update it in the Store, or
+  restart the head unit. It says so each time you open the app, and on the equalizer's page, which may do nothing until then.
+- For developers: the debug log now also says when the equalizer is opened and how its sliders are set.
+
 ## App 0.1.12, service 0.1.12 (2027-01-02)
 
 ### Bug fixes
