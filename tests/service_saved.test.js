@@ -408,7 +408,8 @@ test('how long it was listened to counts, wherever in it, a seek or a pause betw
         await until(() => said(h, /track 2 kept/), 8000, 'kept');
         await h.req({ cmd: 'stop' });
         assert.deepStrictEqual([bins(h), score(1), said(h, /track 1 kept/)], [['2.bin'], null, false]);
-        assert.ok(score(2) >= 40 / 150 && score(2) < 0.8, 'its part of a point: ' + score(2));
+        // (40 s at least; exactly 40 s too, as the index keeps it: log2, four decimals)
+        assert.ok(score(2) >= Math.pow(2, Math.round(Math.log2(40 / 150) * 1e4) / 1e4) && score(2) < 0.8, 'its part of a point: ' + score(2));
     } finally { await h.close(); await files.close(); }
 });
 
