@@ -120,6 +120,9 @@ Store sends it only to api.github.com. When it expires the car stops seeing upda
 only if that very version answers; else it goes back to the one before. **Undo update** and an install from another source
 restart it the same way.
 
+**"The TIDAL service is too old"** in the app: the app is newer than the service that runs. Update the TIDAL service in the
+Store too, or, if the Store shows both with the same version, restart the head unit.
+
 **Coming from 0.1.11 or older**, two things still go the old way, because the Store runs the installed version's own steps:
 
 - Installing this from **another source** than the one it came from fails, and the app then finds no service (and no update

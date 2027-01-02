@@ -136,6 +136,15 @@ const UNKNOWN_ERROR = { screen: null, message: 'Something went wrong' };
 // F1: the heart's change failed (TIDAL refused it: the QR login may not be allowed to write)
 const FAV_NOTE = 'Can\'t change favourites';
 const OLD_SERVICE_TEXT = 'The TIDAL service needs an update';
+// the service is from before this app: an update that did not reach it (the old one still runs), or one of the app alone
+const TOO_OLD_TEXT = 'The TIDAL service is too old: update it in the Store or restart the head unit';
+/** version a (x.y.z) is from before b; false when one of them is no version */
+function older(a, b) {
+    const n = (v) => (/^\d+\.\d+\.\d+$/.test(v) ? v.split('.').map(Number) : null), x = n(a), y = n(b);
+    if (!x || !y) return false;
+    const i = x.findIndex((v, k) => v !== y[k]);
+    return i >= 0 && x[i] < y[i];
+}
 const WAIT_TEXT = 'TIDAL asked to wait a moment. Try again shortly.';   // rate-limited: a list, the queue, the error page
 // the list of the songs kept in the car, empty
 const SAVED_TEXT = 'No songs are kept in the car yet.';
@@ -868,4 +877,4 @@ function area(s) {
 
 module.exports = {
     SAVED_TEXT: SAVED_TEXT, SAVED_HOW: SAVED_HOW, noAnswer: noAnswer, SCREENS: SCREENS, ERRORS: ERRORS, initial: initial, reduce: reduce, top: top, wantsLoginCode: wantsLoginCode, trackOn: trackOn, seekable: seekable,
-    area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, WAIT_TEXT: WAIT_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, CAPTION_MENUS: CAPTION_MENUS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };
+    area: area, playable: playable, canShuffle: canShuffle, captionButtons: captionButtons, captionOn: captionOn, playingIs: playingIs, OLD_SERVICE_TEXT: OLD_SERVICE_TEXT, TOO_OLD_TEXT: TOO_OLD_TEXT, older: older, WAIT_TEXT: WAIT_TEXT, NP_VIEWS: NP_VIEWS, QUEUE_BTN: QUEUE_BTN, ROW_MENU_ITEMS: ROW_MENU_ITEMS, CAPTION_MENUS: CAPTION_MENUS, cleanVideo: cleanVideo, NO_SERVICE_TEXT: NO_SERVICE_TEXT, SEARCH_KINDS: SEARCH_KINDS, MIN_QUERY: MIN_QUERY, MAX_QUERY: MAX_QUERY };

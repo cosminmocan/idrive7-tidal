@@ -5,7 +5,9 @@
  *
  *   BANDS            what stands under each slider; MAX: the most a band is raised or lowered by, in dB
  *   parse(text)      the levels kept in the setting `eq` ("3 0 0 0 0 0 0 0 0 -2") -> ten whole numbers; anything else: all 0
- *   createEqualizer({ settings, send, now?, sendMs?, keepMs? }) -> eq
+ *   createEqualizer({ settings, send, event?, note?, now?, sendMs?, keepMs? }) -> eq
+ *     event(name, fields)   for the debug log: the page opened, and the levels: once they rest, or changed from elsewhere
+ *     note()         what the page says in place of its title (a service too old for it), or null
  *     eq.levels()    what the service is to play with: the sliders' levels, all 0 while it is off
  *     eq.changed(k)  a setting changed: taken over and sent when it is one of these (-> true) and not the page's own doing
  *     eq.row         for ctx.settingsRow: the row "Equalizer" in Settings, its page behind it
@@ -37,6 +39,7 @@ function createEqualizer(o) {
     let db = none(), on = false, sendTimer = null, keepTimer = null, sentAt = -Infinity, keeping = false;
     const load = () => { db = parse(settings.get('eq')); on = settings.get('eqOn') === true; };
     const levels = () => (on ? db.slice() : none());
+    const tell = (name, f) => { if (o.event) o.event(name, Object.assign(f, { equalizer: on ? db.join(' ') : 'off' })); };
     const clear = () => { clearTimeout(sendTimer); clearTimeout(keepTimer); sendTimer = keepTimer = null; };
     function send() { clearTimeout(sendTimer); sendTimer = null; sentAt = now(); o.send(levels()); }
     function keep() {
@@ -46,6 +49,7 @@ function createEqualizer(o) {
             if (settings.get('eq') !== db.join(' ')) settings.set('eq', db.join(' '), 'app');
             if ((settings.get('eqOn') === true) !== on) settings.set('eqOn', on, 'app');
         } finally { keeping = false; }
+        tell('equalizer', {});
     }
     /** something moved on the page */
     function touched() {
@@ -67,6 +71,7 @@ function createEqualizer(o) {
         let focus = BUTTONS, controller = false, editing = false, drag = null, foot = FOOT;
         const levelAt = (y) => MAX - (y - TRACK) / (foot - TRACK) * 2 * MAX;
         const bandAt = (x) => { const i = Math.round((x - X0) / STEP); return i >= 0 && i < N ? i : -1; };
+        tell('screen', { screen: 'EQUALIZER' });
         const buttons = [() => { flip(); return null; }, () => { flat(); return null; }, () => 'close'];
         return {
             title: 'Equalizer',
@@ -75,7 +80,8 @@ function createEqualizer(o) {
                 const y = (v) => TRACK + (MAX - v) / (2 * MAX) * (foot - TRACK);
                 foot = FOOT + (r.extra || 0);
                 r.clear(t.bg);
-                r.text('Equalizer', 44, TOP + 42, 32, t.text, { font: 'bold' });
+                const note = o.note && o.note();
+                if (note) r.text(note, 44, TOP + 40, 24, t.warn || t.text); else r.text('Equalizer', 44, TOP + 42, 32, t.text, { font: 'bold' });
                 [{ label: on ? 'On' : 'Off', x: 1030 }, { label: 'Flat', x: 1220 }, { label: 'Back', x: 1410 }].forEach((b, i) => {
                     const here = controller && focus === i;
                     const lit = i === 0 && on;
@@ -135,7 +141,7 @@ function createEqualizer(o) {
         levels: levels,
         changed(k) {
             if (k !== 'eq' && k !== 'eqOn') return false;
-            if (!keeping) { clear(); load(); send(); }
+            if (!keeping) { clear(); load(); send(); tell('equalizer', {}); }
             return true;
         },
         row: { label: 'Equalizer', value: () => (on ? 'On' : 'Off'), open: page },

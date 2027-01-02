@@ -406,6 +406,18 @@ function createApp(ctx, kit) {
         polledAt = t; playedKey = key;
         routes.update(audio.state());
     }
+    /** the service is older than this app: said each time the app is opened, at the first page that shows messages
+     *  (not offline, an error, the login: P.message(); an error's page has the message as its title) */
+    const tooOld = () => M.older(s.service.version, ctx.spec && ctx.spec.version);
+    let oldSaid = false;
+    function warnOld() {
+        if (!tooOld() || (ctx.ui.isVisible && !ctx.ui.isVisible('MAIN'))) { oldSaid = false; return; }
+        if (oldSaid || P.message(s)) return;
+        oldSaid = true;
+        // (the same words from the last time would not be shown anew)
+        if (s.message === M.TOO_OLD_TEXT) dispatch({ type: 'dismiss' });
+        dispatch({ type: 'notice', text: M.TOO_OLD_TEXT });
+    }
     let polling = false, heightSent = false, normalizeSent = false, keepSent = false, eqSentAt = -Infinity;
     function poll() {
         if (polling || stopped) return;
@@ -431,6 +443,7 @@ function createApp(ctx, kit) {
                 if (Array.isArray(hasE) && Math.abs(now() - eqSentAt) >= EQ_AGAIN_MS && eq.levels().join() !== hasE.join()) sendEq(eq.levels());
                 debugLog.poll(s.service.prefs, ask);
                 checkFile();
+                warnOld();
             } else if (a.error === 'no-service') dispatch({ type: 'no-service' });
             audio.update(s.player);
             watchRoute();
@@ -629,7 +642,7 @@ function createApp(ctx, kit) {
     function sendKeep() { if (s.service.prefs && typeof s.service.prefs.keepSongs === 'boolean') ask('prefs', { keepSongs: keepSetting() }); }
     /** the equalizer (contract 10), sent only to a service that has it; the song playing takes it at once */
     function sendEq(levels) { if (s.service.prefs && Array.isArray(s.service.prefs.eq)) { eqSentAt = now(); ask('prefs', { eq: levels }); } }
-    const eq = createEqualizer({ settings: ctx.settings, send: sendEq });
+    const eq = createEqualizer({ settings: ctx.settings, send: sendEq, event: debugLog.event, note: () => (tooOld() ? M.TOO_OLD_TEXT : null) });
     if (ctx.settingsRow) ctx.settingsRow(eq.row);
     if (ctx.settings.onChange) ctx.settings.onChange((k) => { if (k === 'videoHeight') sendVideoHeight(); else if (k === 'normalize') sendNormalize(); else if (k === 'keepSongs') sendKeep(); else if (!eq.changed(k)) debugLog.changed(k, s.service.prefs, ask); });
 

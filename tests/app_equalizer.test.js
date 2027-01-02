@@ -18,6 +18,8 @@ const P = require('./fakes/protocol');
 const decodeJpeg = require('../apps/cmocan_tidal/jpeg');
 const { createApp } = require('../apps/cmocan_tidal/tidal');
 const E = require('../apps/cmocan_tidal/equalizer');
+const M = require('../apps/cmocan_tidal/model');
+const { createCleaner } = require('../native/cmocan-tidal/debugclean');
 const { Display } = require('../kit/runtime/display');
 const { listSheet } = require('../kit/runtime/sheet');
 const { Recorder } = require('../kit/runtime/record');
@@ -31,9 +33,11 @@ async function waitFor(fn, ms, what) {
     while (Date.now() < end) { if (fn()) return; await sleep(20); }
     throw new Error('waited in vain for ' + what);
 }
-async function withApp(sets, prefs, fn) {
+async function withApp(sets, prefs, fn, opts) {
+    const o = opts || {};
     const sock = path.join(os.tmpdir(), 'cmocan-eq-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.sock');
-    const svc = await createFakeService({ socketPath: sock, state: { login: 'logged-in', prefs: prefs } });
+    const svc = await createFakeService({ socketPath: sock, state: Object.assign({ login: 'logged-in', prefs: prefs }, o.service ? { version: o.service } : {}) });
+    const seen = { visible: true, ahead: 0 };
     const values = {}, setL = [], errors = [], rows = [];
     SPEC.settings.forEach((x) => { values[x.key] = x.default; });
     Object.assign(values, sets);
@@ -41,15 +45,16 @@ async function withApp(sets, prefs, fn) {
     const ctx = {
         dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-data-')),
         log: { info() {}, debug() {}, warn() {}, error(m, e) { errors.push(m + ' ' + ((e && e.stack) || e || '')); } },
-        ui: { onClick() {}, image: () => Promise.resolve(), isVisible: () => true, onVisible() {}, close() {} },
+        ui: { onClick() {}, image: () => Promise.resolve(), isVisible: () => seen.visible, onVisible() {}, close() {} },
         settings: { get: (k) => values[k], onChange: (f) => setL.push(f), set(k, v) { values[k] = v; setL.forEach((f) => f(k, v)); } },
-        theme: () => themes.theme('m_tricolour'), canvas: (w, h) => spyCanvas(w, h), loop: () => ({ stop() {}, kick() {} }),
+        theme: () => themes.theme('m_tricolour'), canvas: (w, h) => (seen.cv = spyCanvas(w, h)), loop: () => ({ stop() {}, kick() {} }),
         signals: { watch: () => Promise.resolve({ available: true }), proxy: none, call: none, on: none, onAvailable() {} },
         controller: { grab() {}, onInput() {} }, onTap() {}, settingsRow(r) { rows.push(r); },
+        spec: o.app ? { id: SPEC.id, version: o.app } : undefined,
     };
-    const app = createApp(ctx, { socketPath: sock, pollMs: 100, parked: parkedKit.watch(ctx, ctx.log), setImage() {}, decodeJpeg: decodeJpeg });
+    const app = createApp(ctx, { socketPath: sock, pollMs: 100, now: () => Date.now() + seen.ahead, parked: parkedKit.watch(ctx, ctx.log), setImage() {}, decodeJpeg: decodeJpeg });
     const sent = () => svc.requests.filter((r) => r.cmd === 'prefs' && r.eq !== undefined);
-    try { await waitFor(() => app.state().screen === 'LIBRARY', 3000, 'the library'); await fn({ ctx: ctx, sent: sent, svc: svc, rows: rows, values: values }); assert.deepStrictEqual(errors, []); } finally { app.stop(); await svc.close(); }
+    try { await waitFor(() => app.state().screen === 'LIBRARY', 3000, 'the library'); await fn({ ctx: ctx, sent: sent, svc: svc, rows: rows, values: values, app: app, seen: seen }); assert.deepStrictEqual(errors, []); } finally { app.stop(); await svc.close(); }
 }
 const PREFS = (eq) => Object.assign({ quality: 'HIGH', videoHeight: 720, normalize: false }, eq ? { eq: eq } : {});
 
@@ -78,7 +83,8 @@ function open(values, opts) {
     const o = Object.assign({}, opts), sent = [], writes = [], rec = new Recorder(1600, 520), L = [];
     const v = Object.assign({ eq: text(OFF), eqOn: false }, values);
     const settings = { schema: [], get: (k) => v[k], set(k, x, by) { v[k] = x; writes.push([k, x, by]); L.forEach((f) => f(k)); } };
-    const eq = E.createEqualizer({ settings: settings, send: (l) => sent.push(l), sendMs: o.sendMs || 30, keepMs: o.keepMs || 60 });
+    const told = [];
+    const eq = E.createEqualizer({ settings: settings, send: (l) => sent.push(l), sendMs: o.sendMs || 30, keepMs: o.keepMs || 60, note: o.note, event: (n, f) => told.push([n, f]) });
     L.push((k) => eq.changed(k));
     const d = Object.create(Display.prototype);
     let targets = [];
@@ -92,7 +98,7 @@ function open(values, opts) {
     let knob = 0;
     const ccu = (x) => d._ccu(Object.assign({ frontRotaryEncoderOperation: knob, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 }, x));
     const h = {
-        d: d, eq: eq, sent: sent, values: v, writes: writes, settings: settings,
+        d: d, eq: eq, sent: sent, told: told, values: v, writes: writes, settings: settings,
         // (a tap's and a press's result is handled a moment later, as in the car)
         later: () => sleep(1),
         down: (x, y) => d._touch(1, x, y), to: (x, y) => d._touch(2, x, y), up: (x, y) => d._touch(3, x, y),
@@ -241,6 +247,7 @@ test('settings put back from outside (Reset settings, their history) are taken o
     const h = await open({ eq: text(first(5)), eqOn: true });
     h.settings.set('eqOn', false); h.settings.set('eq', text(OFF));
     assert.deepStrictEqual([h.sent, h.shown(), h.eq.row.value()], [[OFF, OFF], OFF.map(String), 'Off']);
+    assert.deepStrictEqual(h.told.slice(1), [['equalizer', { equalizer: 'off' }], ['equalizer', { equalizer: 'off' }]], 'for the debug log');
     assert.strictEqual(h.eq.changed('wheel'), false);
 });
 
@@ -280,5 +287,89 @@ test('a service without an equalizer is never sent one', () => withApp({ eq: tex
     await sleep(400); x.ctx.settings.set('eqOn', false); await sleep(300);
     assert.deepStrictEqual(x.sent(), []);
 }));
+
+test('the page says what the app has to say about the service for as long as it is so, then its title again', async () => {
+    let note = M.TOO_OLD_TEXT;
+    const h = await open({ eq: text(first(5)), eqOn: true }, { note: () => note });
+    assert.deepStrictEqual([h.texts().slice(0, 2), h.texts().indexOf('Equalizer'), h.shown()[0]], [[M.TOO_OLD_TEXT, 'On'], -1, '+5']);
+    note = null;
+    assert.deepStrictEqual([h.texts()[0], h.texts().indexOf(M.TOO_OLD_TEXT)], ['Equalizer', -1]);
+});
+
+test('for the debug log: the page opened, with its levels; then the levels once they rest, not each step on the way', async () => {
+    const h = await open({ eq: text(first(5)) });
+    assert.deepStrictEqual(h.told, [['screen', { screen: 'EQUALIZER', equalizer: 'off' }]]);
+    await h.press(); h.turn(1); h.turn(1); h.turn(1);
+    assert.strictEqual(h.told.length, 1, 'while it moves');
+    await waitFor(() => h.told.length > 1, 2000, 'the levels');
+    await sleep(100);
+    assert.deepStrictEqual(h.told.slice(1), [['equalizer', { equalizer: text(h.eq.levels()) }]]);
+    assert.notDeepStrictEqual(h.eq.levels(), OFF);
+    // (what the service lets through: its debugclean.js)
+    const c = createCleaner({ sessionFile: path.join(os.tmpdir(), 'cmocan-none.json') });
+    h.told.forEach((x) => assert.deepStrictEqual(c.fields(x[1]), x[1]));
+});
+
+test('with the debug log on the service gets the page\'s event from the app itself', () => withApp({ debugShown: true, debugLog: true }, Object.assign(PREFS(OFF), { debugLog: true }), async (x) => {
+    const lines = () => x.svc.requests.filter((r) => r.cmd === 'debug').reduce((l, r) => l.concat(r.lines), []).filter((l) => l.data && l.data.screen === 'EQUALIZER');
+    await waitFor(() => x.app.state().service.prefs, 3000, 'the service\'s settings');
+    x.rows[0].open();
+    await waitFor(() => lines().length > 0, 3000, 'the event');
+    assert.deepStrictEqual(lines().map((l) => [l.text, l.data.equalizer]), [['screen', 'off']]);
+}));
+
+test('a version before another: number by number; what is no version is not older', () => {
+    [['0.1.9', '0.1.11'], ['0.1.11', '0.2.0'], ['0.9.9', '1.0.0']].forEach((v) => assert.deepStrictEqual([M.older(v[0], v[1]), M.older(v[1], v[0])], [true, false], v.join()));
+    [['0.1.11', '0.1.11'], [null, '0.1.11'], ['0.1.9', undefined], ['0.0.0-fake', '0.1.11'], ['', '']].forEach((v) => assert.strictEqual(M.older(v[0], v[1]), false, String(v)));
+});
+
+const TELLS = { service: '0.1.9', app: '0.1.11' };
+test('a service older than the app: said each time the app is opened, not again and again, and on the equalizer\'s page; no more once it is the new one', () => withApp({}, PREFS(null), async (x) => {
+    const said = () => x.app.state().message === M.TOO_OLD_TEXT, page = () => { const r = new Recorder(1600, 520), out = []; r.text = (s) => { out.push(String(s)); }; x.rows[0].open().draw(r, themes.theme('m_tricolour')); return out[0]; };
+    await waitFor(said, 3000, 'the warning');
+    assert.strictEqual(page(), M.TOO_OLD_TEXT);
+    x.app.act({ type: 'dismiss' });
+    await sleep(350);
+    assert.ok(!said(), 'once while it is open');
+    x.seen.visible = false; await sleep(350);
+    assert.ok(!said(), 'nobody looks');
+    x.seen.visible = true;
+    await waitFor(said, 3000, 'opened again');
+    // it is there for some seconds; opened again after them, the same words are shown anew
+    const drawn = () => { x.app.draw(); return x.seen.cv.has(M.TOO_OLD_TEXT); };
+    assert.ok(drawn(), 'on the screen');
+    x.seen.visible = false; x.seen.ahead = 6000; await sleep(350);
+    assert.ok(!drawn(), 'its time is over');
+    x.seen.visible = true;
+    await waitFor(drawn, 3000, 'said anew');
+    x.svc.state.version = '0.1.11'; x.app.act({ type: 'dismiss' });
+    x.seen.visible = false; await sleep(350); x.seen.visible = true; await sleep(350);
+    assert.deepStrictEqual([said(), page()], [false, 'Equalizer']);
+}, TELLS));
+
+test('opened on a page that shows no messages (no internet, an error, nothing playing): said at the next page that does, and the page stays as it is', () => withApp({}, PREFS(null), async (x) => {
+    const screen = () => x.app.state().screen, drawn = (w) => { x.app.draw(); return x.seen.cv.has(w); };
+    const again = async () => { x.seen.visible = false; await sleep(350); x.seen.visible = true; await sleep(350); };
+    await waitFor(() => drawn(M.TOO_OLD_TEXT), 3000, 'the warning');
+    x.seen.visible = false; x.svc.state.online = false;
+    await waitFor(() => screen() === 'OFFLINE', 3000, 'offline');
+    await again();
+    assert.deepStrictEqual([screen(), drawn('No internet'), drawn(M.TOO_OLD_TEXT)], ['OFFLINE', true, false]);
+    x.svc.state.online = true;
+    await waitFor(() => screen() === 'LIBRARY' && drawn(M.TOO_OLD_TEXT), 3000, 'said once online');
+    x.app.act({ type: 'error', code: 'tidal-error' });
+    await again(); await again();
+    assert.deepStrictEqual([screen(), drawn('TIDAL error'), drawn(M.TOO_OLD_TEXT)], ['ERROR', true, false]);
+    x.app.act({ type: 'back' });
+    await waitFor(() => screen() === 'LIBRARY' && drawn(M.TOO_OLD_TEXT), 3000, 'said after the error');
+    x.app.act({ type: 'open-now-playing' });
+    await again();
+    assert.deepStrictEqual([screen(), x.app.state().message === M.TOO_OLD_TEXT], ['NOW_PLAYING', false]);
+}, TELLS));
+
+test('a service as new as the app, newer, or one that does not say: no warning', () => Promise.all(['0.1.11', '0.1.12', '0.0.0-fake'].map((v) => withApp({}, PREFS(OFF), async (x) => {
+    await sleep(500);
+    assert.notStrictEqual(x.app.state().message, M.TOO_OLD_TEXT, v);
+}, { service: v, app: '0.1.11' }))));
 
 run();
