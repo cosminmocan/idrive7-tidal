@@ -6,6 +6,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+## App 0.1.11, service 0.1.11 (2027-01-02)
+
 ### What's new
 
 - A ten-band equalizer, at the bottom of Settings: a slider each from 31 Hz to 16 kHz, 12 dB up or down, by touch or with the
