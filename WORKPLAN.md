@@ -608,7 +608,7 @@ buttons as a mock picture (docs/ui-mock) for the owner to see: favourite, shuffl
   stays free; the car's free storage is still to be seen in a log.) Two parts. (1) Look-ahead, in RAM: while a track plays, the next two are fetched
   whole (about 10 MB each at AAC 320), so next starts at once and a tunnel does not stop the music; for a video,
   the next video's first segments only. (2) The kept cache, on flash, if C0 shows a place for it: played tracks
-  stay, least recently played out first, under a cap (proposed 2 GB, a setting); favourites can be played from
+  stay, least recently played out first (since 0.1.11 the ones listened to most, `docs/keeping-songs.md`), under a cap (proposed 2 GB, a setting); favourites can be played from
   it with no internet. Flash wear: a track is written once, whole, never rewritten. If C0 shows no flash to
   write, only part 1 is built. Depends on C0's log.
 - **K7 The cluster card's background**: the cover, zoomed and blurred, behind the card's right part, where BMW's

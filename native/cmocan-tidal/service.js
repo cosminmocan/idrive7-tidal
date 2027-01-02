@@ -735,7 +735,7 @@ function createService(opts) {
             conns.slice().forEach((c) => c.destroy());
             if (server) { try { server.close(); } catch (e) { /* closed */ } }
             resolve();
-        }).then(() => pb.close()).then(() => saved.close()).then(() => (link ? link.stop() : null)).then(() => { dbg.close(); o.exit(code || 0); });
+        }).then(() => { saved.ending(); return pb.close(); }).then(() => saved.close()).then(() => (link ? link.stop() : null)).then(() => { dbg.close(); o.exit(code || 0); });
         return stopping;
     }
 

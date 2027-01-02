@@ -139,7 +139,7 @@ const OLD_SERVICE_TEXT = 'The TIDAL service needs an update';
 const WAIT_TEXT = 'TIDAL asked to wait a moment. Try again shortly.';   // rate-limited: a list, the queue, the error page
 // the list of the songs kept in the car, empty
 const SAVED_TEXT = 'No songs are kept in the car yet.';
-const SAVED_HOW = 'With "Keep songs" on in Settings, a song played to its end twice is kept.';
+const SAVED_HOW = 'With "Keep songs" on in Settings, songs you listen to are kept in the car. The ones you play most stay.';
 const FAV_OWN_WORDS = ['offline', 'rate-limited', 'busy', 'timeout', 'disconnected'];
 /** goes with a message that reports something done; a new one each time, so that reduce() knows it from the last note's */
 const DONE = () => ({});

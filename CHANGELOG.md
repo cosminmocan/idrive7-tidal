@@ -13,6 +13,11 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
   stay as they are. What you raise does not distort: the rest gets quieter instead, so turn the volume up if you need to. Off at
   first.
 
+- "Keep songs" chooses better. Until now a song was kept after you played it to its end twice. Now a song is kept the first time you
+  really listen to it (30 seconds or more) while there is room. When the 2 GB are full, the songs you play most stay, and what
+  you play these weeks counts for more than what you played months ago. Songs you skip at once are never kept. It is still
+  off until you turn it on in Settings, 1 GB of the car's storage always stays free, and the songs kept so far stay.
+
 - For developers: with the debug log on, the app and the service also tell how long things take (drawing, a press to its picture, start-up, answers) and
   more of how the head unit does (storage and network traffic, signal strength, memory limits). `node tools/perf-report.js` puts two
   releases next to each other and says what got slower or fails more often. It also tells what
