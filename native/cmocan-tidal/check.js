@@ -1,17 +1,21 @@
 'use strict';
 /**
- * check.js - the deploy tool's check after an install: the service answers `status` on its control socket (exit 0),
- * else exit 1 after 10 tries a second apart. Adapted from aurelm-tvhplayer's check.js (aurelmarius, GPL-3.0-or-later).
+ * check.js - the deploy tool's check after an install: this version of the service (the component.json beside this file)
+ * answers `status` on its control socket (exit 0), else exit 1 after 10 tries a second apart: the deploy tool then goes
+ * back to the version before. Another version answering is the old one, still running. Adapted from aurelm-tvhplayer's check.js (aurelmarius, GPL-3.0-or-later).
  * The connection starts the service (socket activation); it ends again 10 minutes later by itself.
  *
  *   node check.js [socket]       CMOCAN_CHECK_TRIES, CMOCAN_CHECK_WAIT_MS (tests)
  * Node 8.9.4.
  */
+const fs = require('fs');
 const net = require('net');
+const path = require('path');
 
 const sockPath = process.argv[2] || '/run/cmocan-tidal.sock';
 const TRIES = Number(process.env.CMOCAN_CHECK_TRIES) || 10;
 const WAIT_MS = Number(process.env.CMOCAN_CHECK_WAIT_MS) || 1000;
+const VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'component.json'), 'utf8')).version;
 let tries = 0;
 
 function attempt() {
@@ -31,6 +35,7 @@ function attempt() {
         let a;
         try { a = JSON.parse(buf.slice(0, i)); } catch (e) { a = null; }
         if (a && a.id === 1 && a.ok === true && a.state) {
+            if (a.state.version !== VERSION) { retry('version ' + a.state.version + ' answers, not ' + VERSION); return; }
             console.log('cmocan-tidal ' + a.state.version + ' answers: ' + a.state.login + ', ' + (a.state.online ? 'online' : 'offline'));
             process.exit(0);
         }

@@ -69,11 +69,6 @@
   "check": [
     "check.js"
   ],
-  "deactivate": [
-    "node",
-    "cleanup.js",
-    "--remove"
-  ],
   "crashNames": [
     "tidal-player",
     "tidal-video"
@@ -89,6 +84,6 @@
     "cmocan-tidal"
   ],
   "restart": [
-    "cmocan-tidal.socket"
+    "cmocan-tidal.service"
   ]
 }
