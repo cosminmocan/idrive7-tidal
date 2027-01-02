@@ -122,8 +122,8 @@ restart it the same way.
 
 **Coming from 0.1.11 or older**, two things still go the old way, because the Store runs the installed version's own steps:
 
-- Installing this from **another source** than the one it came from fails, and the app then finds no service until the
-  head unit restarts. Update from the usual source first; from then on any source works. (A stick made with
+- Installing this from **another source** than the one it came from fails, and the app then finds no service (and no update
+  works) until the head unit restarts. Update from the usual source first; from then on any source works. (A stick made with
   `FROM=github:...`, below, counts as the GitHub source.)
 - **Undo update** back to 0.1.11 or older leaves the newer service running. Restart the head unit afterwards.
 

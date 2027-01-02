@@ -204,7 +204,19 @@ test('cleanup.js (the service\'s ExecStopPost), with any argument, twice as once
             }
         } finally { rmrf(d); }
     });
-    assert.strictEqual(cleanup([], { CMOCAN_STATE: path.join(os.tmpdir(), 'cmocan-nothing', 'here'), CMOCAN_FRAME: path.join(os.tmpdir(), 'cmocan-no-frame') }).status, 0, 'nothing there: never fails');
+    // no state folder: the frame file a video left goes all the same, and with that gone too it still does not fail
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cmocan-clean-'));
+    try {
+        const sock = path.join(d, 'cmocan-tidal.sock'), frame = path.join(d, 'mgu-video-cmocan-tidal');
+        fs.writeFileSync(sock, ''); fs.writeFileSync(frame, 'MGVF');
+        for (let i = 0; i < 2; i++) {
+            const r = cleanup([], { CMOCAN_SOCK: sock, CMOCAN_STATE: path.join(d, 'nothing', 'here'), CMOCAN_FRAME: frame });
+            assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+            assert.deepStrictEqual(fs.readdirSync(d), ['cmocan-tidal.sock']);
+        }
+    } finally { rmrf(d); }
+    // nor the real one, whose path no test can look at: its code names no socket
+    assert.ok(!/sock/i.test(fs.readFileSync(path.join(DIR, 'cleanup.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')), 'cleanup.js names a socket');
 });
 
 /* ---------- check.js ---------- */
