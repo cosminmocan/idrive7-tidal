@@ -6,6 +6,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+## App 0.1.12, service 0.1.12 (2027-01-02)
+
 ### Bug fixes
 
 - An update now takes effect at once. Until now the old TIDAL service could go on running after an update, until it had not been used for
