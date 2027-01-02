@@ -6,6 +6,8 @@ shows it on the release page. Releases before 0.1.5 are in the git history only.
 
 ## Unreleased
 
+## App 0.1.13, service 0.1.13 (2027-01-02)
+
 ### What's new
 
 - The app now tells you when the TIDAL service is an older version than the app, and what to do: update it in the Store, or

@@ -50,7 +50,7 @@ const { createCar } = require('./debugcar');
 const { createSound, createWake } = require('./debugsound');
 const DEST = require('./debugdest');
 
-const VERSION = '0.1.12';
+const VERSION = '0.1.13';
 const MAX_LINE = 64 * 1024;
 const LEASE = '/run/mgu-uplink/lease.json';
 const STATE_DIR = '/var/opt/cmocan-tidal/state';
